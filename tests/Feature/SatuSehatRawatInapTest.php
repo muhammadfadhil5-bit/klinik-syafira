@@ -1,0 +1,366 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Bed;
+use App\Models\Dokter;
+use App\Models\Icd10;
+use App\Models\Kunjungan;
+use App\Models\Obat;
+use App\Models\Outlet;
+use App\Models\Pasien;
+use App\Models\Penjamin;
+use App\Models\Poli;
+use App\Models\RawatInap;
+use App\Models\Ruang;
+use App\Models\SatuSehatLog;
+use App\Models\Tindakan;
+use App\Models\User;
+use App\Services\SatuSehat\SatuSehatRawatInap;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class SatuSehatRawatInapTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const ORG = '10000099';
+
+    private Poli $poli;
+
+    private Dokter $dokter;
+
+    private User $drUser;
+
+    private Penjamin $umum;
+
+    private Pasien $pasien;
+
+    private Ruang $vip;
+
+    private Ruang $k3;
+
+    private Obat $obat;
+
+    private Tindakan $tindakan;
+
+    private Icd10 $icd;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => self::ORG]);
+        Outlet::aktif()->update(['rawat_inap' => true, 'kapasitas_tt' => 6, 'ss_org_id' => self::ORG]);
+        $this->poli = Poli::create(['kode' => 'A', 'nama' => 'Poli Umum']);
+        $this->drUser = $this->user('dokter');
+        $this->dokter = Dokter::create([
+            'poli_id' => $this->poli->id,
+            'nama' => 'dr. DPJP',
+            'nik' => '3201000000000011',
+            'tarif_konsul' => 100000,
+            'user_id' => $this->drUser->id,
+        ]);
+        $this->umum = Penjamin::create(['nama' => 'Umum', 'jenis' => 'umum']);
+        $this->pasien = Pasien::create([
+            'no_rm' => 'A-000001',
+            'nik' => '3201000000000123',
+            'nama' => 'Budi Rawat',
+            'jenis_kelamin' => 'L',
+            'tanggal_lahir' => '1980-01-01',
+            'penjamin_id' => $this->umum->id,
+        ]);
+        $this->vip = Ruang::create(['kode' => 'VIP', 'nama' => 'Anggrek', 'kelas' => 'vip', 'tarif_harian' => 500000]);
+        $this->vip->beds()->create(['kode' => 'VIP-1']);
+        $this->k3 = Ruang::create(['kode' => 'K3', 'nama' => 'Mawar', 'kelas' => '3', 'tarif_harian' => 200000]);
+        $this->k3->beds()->createMany([['kode' => 'K3-1'], ['kode' => 'K3-2']]);
+        $this->obat = Obat::create([
+            'kode' => 'OB1',
+            'nama' => 'Ceftriaxone 1 g',
+            'kfa_kode' => '93000001',
+            'satuan' => 'Vial',
+            'harga_beli' => 20000,
+            'harga_jual' => 50000,
+            'stok' => 0,
+        ]);
+        $this->obat->mutasi(20, 'masuk', 'Stok awal');
+        $this->tindakan = Tindakan::create(['kode' => 'T1', 'nama' => 'Injeksi IV', 'icd9_kode' => '99.29', 'tarif' => 50000]);
+        $this->icd = Icd10::create(['kode' => 'A09', 'nama' => 'Diare dan gastroenteritis']);
+    }
+
+    private function user(string $role): User
+    {
+        return User::create([
+            'name' => ucfirst($role),
+            'username' => $role.uniqid(),
+            'email' => uniqid().'@t.test',
+            'password' => 'password',
+            'role' => $role,
+        ]);
+    }
+
+    private function admisi(Bed $bed, array $extra = []): RawatInap
+    {
+        $this->actingAs($this->user('pendaftaran'))->post('/rawat-inap', $extra + [
+            'pasien_id' => $this->pasien->id,
+            'dokter_id' => $this->dokter->id,
+            'penjamin_id' => $this->umum->id,
+            'bed_id' => $bed->id,
+            'asal' => 'igd',
+            'diagnosa_masuk' => 'GEA dehidrasi sedang',
+        ])->assertSessionHasNoErrors();
+
+        return RawatInap::latest('id')->firstOrFail();
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function payload(string $resource, string $method = 'POST'): array
+    {
+        return SatuSehatLog::where('endpoint', 'like', $resource.'%')
+            ->where('method', $method)
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($l) => json_decode($l->request, true))
+            ->all();
+    }
+
+    public function test_alur_lengkap_bridging_satusehat_rawat_inap(): void
+    {
+        $this->travelTo(now()->setTime(9, 0));
+        $bedAwal = $this->k3->beds->first();
+        $ri = $this->admisi($bedAwal);
+
+        // 1. Admisi otomatis mengirim Location (Ward + Bed) dan Encounter IMP in-progress
+        $this->assertSame('berjalan', $ri->ss_status, (string) $ri->ss_error);
+        $this->assertNotNull($ri->ss_encounter_id);
+        $this->assertNotNull($this->k3->fresh()->ss_location_id);
+        $this->assertNotNull($bedAwal->fresh()->ss_location_id);
+
+        [$encAwal] = $this->payload('Encounter', 'POST');
+        $this->assertSame('IMP', $encAwal['class']['code']);
+        $this->assertSame('in-progress', $encAwal['status']);
+        $this->assertSame('emd', $encAwal['hospitalization']['admitSource']['coding'][0]['code']);
+        $this->assertSame('Location/'.$bedAwal->fresh()->ss_location_id, $encAwal['location'][0]['location']['reference']);
+
+        // 2. CPPT dengan tanda vital otomatis menyinkronkan Observation
+        $perawat = $this->user('perawat');
+        $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/cppt", [
+            'profesi' => 'perawat',
+            'waktu' => now()->format('Y-m-d H:i'),
+            'tekanan_darah' => '120/80',
+            'nadi' => 84,
+            'suhu' => 37.2,
+            'subjektif' => 'Keluhan membaik',
+        ])->assertSessionHasNoErrors();
+
+        $ri->refresh();
+        $this->assertCount(4, $ri->ss_resources['observation']);
+
+        // 3. Pindah kamar memperbarui Encounter.location via PUT
+        $bedVip = $this->vip->beds->first();
+        $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/pindah", [
+            'bed_id' => $bedVip->id,
+            'alasan' => 'Naik kelas',
+        ])->assertSessionHasNoErrors();
+
+        $puts = $this->payload('Encounter/', 'PUT');
+        $this->assertCount(1, $puts);
+        $this->assertCount(2, $puts[0]['location']);
+        $this->assertSame('completed', $puts[0]['location'][0]['status']);
+        $this->assertSame('active', $puts[0]['location'][1]['status']);
+
+        // 4. Order tindakan (ICD-9-CM) & obat (KFA), lalu pulang → terkirim lengkap
+        $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/order", [
+            'jenis' => 'tindakan',
+            'tanggal' => today()->toDateString(),
+            'tindakan_id' => $this->tindakan->id,
+            'qty' => 1,
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/order", [
+            'jenis' => 'obat',
+            'tanggal' => today()->toDateString(),
+            'obat_id' => $this->obat->id,
+            'qty' => 2,
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/pulang", [
+            'cara_pulang' => 'membaik',
+            'icd10_id' => $this->icd->id,
+            'resume' => 'Pasien membaik setelah rehidrasi dan antibiotik.',
+            'obat_pulang' => 'Oralit bila perlu',
+            'instruksi_pulang' => 'Minum cukup air',
+            'tanggal_kontrol' => today()->addDays(5)->toDateString(),
+        ])->assertSessionHasNoErrors();
+
+        $ri->refresh();
+        $this->assertSame('terkirim', $ri->ss_status, (string) $ri->ss_error);
+        $this->assertCount(1, $ri->ss_resources['procedure']);
+        $this->assertCount(1, $ri->ss_resources['medication']);
+        $this->assertCount(1, $ri->ss_resources['medication_request']);
+        $this->assertCount(1, $ri->ss_resources['medication_dispense']);
+        $this->assertNotEmpty($ri->ss_resources['condition']);
+        $this->assertNotEmpty($ri->ss_resources['composition']);
+        $this->assertTrue($ri->ss_resources['finished']);
+
+        $encAkhir = collect($this->payload('Encounter/', 'PUT'))->last();
+        $this->assertSame('finished', $encAkhir['status']);
+        $this->assertSame('Condition/'.$ri->ss_resources['condition'], $encAkhir['diagnosis'][0]['condition']['reference']);
+        $this->assertSame('home', $encAkhir['hospitalization']['dischargeDisposition']['coding'][0]['code']);
+
+        [$comp] = $this->payload('Composition', 'POST');
+        $this->assertSame('18842-5', $comp['type']['coding'][0]['code']);
+        $this->assertCount(3, $comp['section']);
+
+        [$mr] = $this->payload('MedicationRequest', 'POST');
+        $this->assertSame('inpatient', $mr['category'][0]['coding'][0]['code']);
+
+        [$md] = $this->payload('MedicationDispense', 'POST');
+        $this->assertSame('inpatient', $md['category']['coding'][0]['code']);
+
+        // 5. Idempoten: kirim ulang tidak membuat resource baru
+        $jumlahPost = SatuSehatLog::where('method', 'POST')->count();
+        app(SatuSehatRawatInap::class)->kirim($ri);
+        $this->assertSame($jumlahPost, SatuSehatLog::where('method', 'POST')->count());
+
+        // 6. Halaman detail & daftar rawat inap menampilkan status SATUSEHAT
+        $this->actingAs($this->drUser)->get("/rawat-inap/{$ri->id}")
+            ->assertOk()
+            ->assertSee('SATUSEHAT')
+            ->assertSee('Terkirim lengkap');
+        $this->actingAs($this->drUser)->get('/rawat-inap?tab=pulang')
+            ->assertOk()
+            ->assertSee('Terkirim lengkap');
+    }
+
+    public function test_admisi_dari_rawat_jalan_menautkan_part_of_encounter(): void
+    {
+        $k = Kunjungan::create([
+            'no_registrasi' => 'REG-A-001',
+            'pasien_id' => $this->pasien->id,
+            'poli_id' => $this->poli->id,
+            'dokter_id' => $this->dokter->id,
+            'penjamin_id' => $this->umum->id,
+            'tanggal' => today(),
+            'no_antrian' => 1,
+            'status' => 'selesai',
+            'ss_status' => 'terkirim',
+            'ss_encounter_id' => 'enc-rj-12345',
+        ]);
+
+        $ri = $this->admisi($this->k3->beds->first(), ['kunjungan_id' => $k->id, 'asal' => 'poli']);
+        $this->assertSame('berjalan', $ri->ss_status);
+
+        [$enc] = $this->payload('Encounter', 'POST');
+        $this->assertSame('Encounter/enc-rj-12345', $enc['partOf']['reference']);
+    }
+
+    public function test_tanpa_kode_kfa_atau_icd9_status_sebagian_lalu_dilengkapi_manual(): void
+    {
+        $this->obat->update(['kfa_kode' => null]);
+        $this->tindakan->update(['icd9_kode' => null]);
+
+        $ri = $this->admisi($this->k3->beds->first());
+        $perawat = $this->user('perawat');
+        $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/order", [
+            'jenis' => 'tindakan',
+            'tanggal' => today()->toDateString(),
+            'tindakan_id' => $this->tindakan->id,
+            'qty' => 1,
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/order", [
+            'jenis' => 'obat',
+            'tanggal' => today()->toDateString(),
+            'obat_id' => $this->obat->id,
+            'qty' => 1,
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/pulang", [
+            'cara_pulang' => 'sembuh',
+            'icd10_id' => $this->icd->id,
+            'resume' => 'Sembuh',
+        ])->assertSessionHasNoErrors();
+
+        $ri->refresh();
+        $this->assertSame('sebagian', $ri->ss_status);
+        $this->assertStringContainsString('kode KFA kosong', (string) $ri->ss_error);
+        $this->assertStringContainsString('kode ICD-9-CM kosong', (string) $ri->ss_error);
+        $this->actingAs($this->drUser)->get("/rawat-inap/{$ri->id}")
+            ->assertOk()
+            ->assertSee('Sinkron SATUSEHAT');
+
+        // Lengkapi kode, lalu kirim ulang manual dari tombol rawat inap
+        $this->obat->update(['kfa_kode' => '93000001']);
+        $this->tindakan->update(['icd9_kode' => '99.29']);
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/satusehat")->assertSessionHas('success');
+
+        $ri->refresh();
+        $this->assertSame('terkirim', $ri->ss_status);
+        $this->assertNull($ri->ss_error);
+        $this->assertCount(1, $ri->ss_resources['procedure']);
+        $this->assertCount(1, $ri->ss_resources['medication_dispense']);
+    }
+
+    public function test_batal_admisi_membatalkan_encounter_satusehat(): void
+    {
+        $ri = $this->admisi($this->k3->beds->first());
+        $this->assertNotNull($ri->ss_encounter_id);
+
+        $this->actingAs($this->user('perawat'))->post("/rawat-inap/{$ri->id}/batal")->assertRedirect('/rawat-inap');
+
+        $ri->refresh();
+        $this->assertSame('batal', $ri->status);
+        $this->assertSame('batal', $ri->ss_status);
+
+        $puts = $this->payload('Encounter/', 'PUT');
+        $this->assertCount(1, $puts);
+        $this->assertSame('cancelled', $puts[0]['status']);
+    }
+
+    public function test_halaman_satusehat_kirim_semua_dan_pemetaan_lokasi_ruang_bed(): void
+    {
+        // Episode lama / hasil seeder dengan ss_status null tetap tampil dan dapat dikirim massal
+        $bed = $this->k3->beds->first();
+        $ri = RawatInap::create([
+            'no_ranap' => 'RI-A-990001',
+            'pasien_id' => $this->pasien->id,
+            'penjamin_id' => $this->umum->id,
+            'dokter_id' => $this->dokter->id,
+            'bed_id' => $bed->id,
+            'asal' => 'poli',
+            'diagnosa_masuk' => 'Observasi febris',
+            'masuk_at' => now()->subDay(),
+            'status' => 'dirawat',
+            'ss_status' => null,
+        ]);
+        $ri->kamars()->create(['bed_id' => $bed->id, 'kelas' => $this->k3->kelas, 'tarif_harian' => $this->k3->tarif_harian, 'mulai' => $ri->masuk_at, 'alasan' => 'Admisi']);
+
+        $this->actingAs($this->drUser)->get('/satusehat')
+            ->assertOk()
+            ->assertSee('RI-A-990001')
+            ->assertSee('Belum dikirim');
+
+        $this->actingAs($this->drUser)->post('/satusehat/kirim-semua')->assertSessionHas('success');
+        $this->assertSame('berjalan', $ri->fresh()->ss_status);
+
+        // Pemetaan Location Ruang & Bed di halaman referensi SATUSEHAT
+        $admin = $this->user('admin');
+        $this->actingAs($admin)->get('/satusehat/referensi')
+            ->assertOk()
+            ->assertSee('Ruang &amp; Bed Rawat Inap', false)
+            ->assertSee('Anggrek')
+            ->assertSee('VIP-1');
+
+        $bedVip = $this->vip->beds->first();
+        $this->actingAs($admin)->put('/satusehat/referensi', [
+            'lokasi_ruang' => [$this->vip->id => 'loc-ward-vip'],
+            'lokasi_bed' => [$bedVip->id => 'loc-bed-vip-1'],
+        ])->assertSessionHas('success');
+        $this->assertSame('loc-ward-vip', $this->vip->fresh()->ss_location_id);
+        $this->assertSame('loc-bed-vip-1', $bedVip->fresh()->ss_location_id);
+
+        // Sinkron referensi otomatis membuat Location untuk bed yang belum terpetakan
+        $bedK3Dua = $this->k3->beds[1];
+        $this->assertNull($bedK3Dua->ss_location_id);
+        $this->actingAs($admin)->post('/satusehat/referensi/sinkron')->assertSessionHas('success');
+        $this->assertNotNull($bedK3Dua->fresh()->ss_location_id);
+    }
+}

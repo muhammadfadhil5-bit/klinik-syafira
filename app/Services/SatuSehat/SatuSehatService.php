@@ -1,0 +1,382 @@
+<?php
+
+namespace App\Services\SatuSehat;
+
+use App\Models\Dokter;
+use App\Models\Kunjungan;
+use App\Models\Pasien;
+use App\Models\Poli;
+use Illuminate\Support\Carbon;
+
+/**
+ * Pengiriman data rawat jalan ke SATUSEHAT (FHIR R4):
+ *   Location (poli) → Patient & Practitioner (IHS lewat NIK) → Encounter (in-progress)
+ *   → Condition (ICD-10) → Observation (tanda vital, LOINC) → Encounter finished + diagnosis.
+ * Id resource yang sudah terkirim disimpan, sehingga kirim ulang hanya melanjutkan langkah yang belum.
+ */
+class SatuSehatService
+{
+    public const NIK = 'https://fhir.kemkes.go.id/id/nik';
+    public const KFA = 'http://sys-ids.kemkes.go.id/kfa';
+    public const ICD9 = 'http://hl7.org/fhir/sid/icd-9-cm';
+
+    /** Rute pemberian vaksin → kode rute (sistem WHO ATC sesuai panduan SATUSEHAT Imunisasi). Periksa ulang terhadap Playbook terbaru. */
+    public const RUTE = ['IM' => ['inj.intramuscular', 'Injection Intramuscular'], 'SC' => ['inj.subcutaneous', 'Injection Subcutaneous'],
+        'ID' => ['inj.intradermal', 'Injection Intradermal'], 'PO' => ['O', 'Oral']];
+    public const SITE = ['LA' => 'left arm', 'RA' => 'right arm', 'LT' => 'left thigh', 'RT' => 'right thigh', 'MO' => 'mouth'];
+    /** Alasan imunisasi (program). Kode mengikuti CodeSystem immunization-reason Kemenkes — verifikasi di sandbox. */
+    public const PROGRAM = ['rutin' => ['IM-Program', 'Imunisasi Program'], 'lanjutan' => ['IM-Program', 'Imunisasi Program'],
+        'bias' => ['IM-Program', 'Imunisasi Program'], 'catch_up' => ['IM-Program-Catch-Up', 'Imunisasi Kejar'],
+        'pilihan' => ['IM-Pilihan', 'Imunisasi Pilihan']];
+
+    /** [kolom pemeriksaan, LOINC, display, unit UCUM, satuan tampilan] */
+    public const VITAL = [
+        'sistol' => ['8480-6', 'Systolic blood pressure', 'mm[Hg]', 'mmHg'],
+        'diastol' => ['8462-4', 'Diastolic blood pressure', 'mm[Hg]', 'mmHg'],
+        'nadi' => ['8867-4', 'Heart rate', '/min', 'beats/minute'],
+        'respirasi' => ['9279-1', 'Respiratory rate', '/min', 'breaths/minute'],
+        'suhu' => ['8310-5', 'Body temperature', 'Cel', 'C'],
+        'spo2' => ['59408-5', 'Oxygen saturation in Arterial blood by Pulse oximetry', '%', '%'],
+        'berat_badan' => ['29463-7', 'Body weight', 'kg', 'kg'],
+        'tinggi_badan' => ['8302-2', 'Body height', 'cm', 'cm'],
+    ];
+
+    public function __construct(private SatuSehatClient $client) {}
+
+    public function client(): SatuSehatClient { return $this->client; }
+
+    public function autoSync(): bool { return (bool) config('satusehat.auto_sync') && \App\Models\Outlet::aktif()->modul('satusehat'); }
+
+    private function org(): string { return $this->client->orgId(); }
+
+    /** IHS Number pasien berdasarkan NIK (disimpan ke data pasien). */
+    public function ihsPasien(Pasien $pasien, ?int $kunjunganId = null): string
+    {
+        if ($pasien->ihs_number) return $pasien->ihs_number;
+        if (! preg_match('/^\d{16}$/', (string) $pasien->nik)) {
+            throw new SatuSehatException("NIK pasien {$pasien->nama} belum diisi / tidak valid (16 digit).");
+        }
+        $res = $this->client->get('Patient?identifier='.self::NIK.'|'.$pasien->nik, $kunjunganId);
+        $id = $res->ok() ? ($res->entries()[0]['id'] ?? null) : null;
+        if (! $id) {
+            throw new SatuSehatException($res->ok() ? "Pasien {$pasien->nama} (NIK {$pasien->nik}) tidak ditemukan di SATUSEHAT." : 'Cari pasien gagal: '.$res->error());
+        }
+        $pasien->update(['ihs_number' => $id]);
+        return $id;
+    }
+
+    /** IHS Number dokter/tenaga kesehatan berdasarkan NIK. */
+    public function ihsPraktisi(Dokter $dokter, ?int $kunjunganId = null): string
+    {
+        if ($dokter->ihs_number) return $dokter->ihs_number;
+        if (! preg_match('/^\d{16}$/', (string) $dokter->nik)) {
+            throw new SatuSehatException("NIK {$dokter->nama} belum diisi di Master Dokter.");
+        }
+        $res = $this->client->get('Practitioner?identifier='.self::NIK.'|'.$dokter->nik, $kunjunganId);
+        $id = $res->ok() ? ($res->entries()[0]['id'] ?? null) : null;
+        if (! $id) {
+            throw new SatuSehatException($res->ok() ? "{$dokter->nama} (NIK {$dokter->nik}) tidak terdaftar sebagai tenaga kesehatan di SATUSEHAT." : 'Cari praktisi gagal: '.$res->error());
+        }
+        $dokter->update(['ihs_number' => $id]);
+        return $id;
+    }
+
+    /** Location untuk poli — dibuat otomatis bila belum ada. */
+    public function lokasi(Poli $poli, ?int $kunjunganId = null): string
+    {
+        if ($poli->ss_location_id) return $poli->ss_location_id;
+        $res = $this->client->post('Location', [
+            'resourceType' => 'Location',
+            'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/location/'.$this->org(), 'value' => $poli->kode]],
+            'status' => 'active',
+            'name' => $poli->nama,
+            'description' => $poli->nama.' — rawat jalan',
+            'mode' => 'instance',
+            'physicalType' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/location-physical-type', 'code' => 'ro', 'display' => 'Room']]],
+            'managingOrganization' => ['reference' => 'Organization/'.$this->org()],
+        ], $kunjunganId);
+        if (! $res->ok() || ! $res->id()) {
+            throw new SatuSehatException("Membuat Location {$poli->nama} gagal: ".$res->error());
+        }
+        $poli->update(['ss_location_id' => $res->id()]);
+        return $res->id();
+    }
+
+    public function kirimKunjungan(Kunjungan $k): Kunjungan
+    {
+        $k->loadMissing(['pasien', 'dokter', 'poli', 'pemeriksaan', 'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'imunisasis.vaksin']);
+        if (! $k->pemeriksaan?->isFinal()) {
+            throw new SatuSehatException('Rekam medis kunjungan ini belum difinalisasi.');
+        }
+        if ($k->diagnosas->isEmpty()) {
+            throw new SatuSehatException('Kunjungan belum memiliki diagnosa.');
+        }
+
+        $ids = $k->ss_resources ?? [];
+        try {
+            $patient = $this->ihsPasien($k->pasien, $k->id);
+            $practitioner = $this->ihsPraktisi($k->dokter, $k->id);
+            $location = $this->lokasi($k->poli, $k->id);
+
+            [$tiba, $mulai, $selesai] = $this->waktu($k);
+            $ref = [
+                'subject' => ['reference' => "Patient/$patient", 'display' => $k->pasien->nama],
+                'participant' => [['type' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType', 'code' => 'ATND', 'display' => 'attender']]]],
+                    'individual' => ['reference' => "Practitioner/$practitioner", 'display' => $k->dokter->nama]]],
+                'location' => [['location' => ['reference' => "Location/$location", 'display' => $k->poli->nama]]],
+            ];
+
+            // 1. Encounter (in-progress)
+            if (empty($ids['encounter'])) {
+                $res = $this->client->post('Encounter', $this->encounter($k, $ref, 'in-progress', $tiba, $mulai, $selesai), $k->id);
+                if (! $res->ok() || ! $res->id()) throw new SatuSehatException('Encounter: '.$res->error());
+                $ids['encounter'] = $res->id();
+                $this->simpan($k, $ids);
+            }
+            $enc = ['reference' => 'Encounter/'.$ids['encounter'], 'display' => 'Kunjungan '.$k->pasien->nama.' '.$k->tanggal->translatedFormat('d F Y')];
+
+            // 2. Condition per diagnosa
+            foreach ($k->diagnosas as $d) {
+                $kode = $d->icd10->kode;
+                if (! empty($ids['condition'][$kode])) continue;
+                $res = $this->client->post('Condition', [
+                    'resourceType' => 'Condition',
+                    'clinicalStatus' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/condition-clinical', 'code' => 'active', 'display' => 'Active']]],
+                    'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/condition-category', 'code' => 'encounter-diagnosis', 'display' => 'Encounter Diagnosis']]]],
+                    'code' => ['coding' => [['system' => 'http://hl7.org/fhir/sid/icd-10', 'code' => $kode, 'display' => $d->icd10->nama]]],
+                    'subject' => $ref['subject'],
+                    'encounter' => $enc,
+                    'onsetDateTime' => $mulai->toIso8601String(),
+                    'recordedDate' => $selesai->toIso8601String(),
+                ], $k->id);
+                if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Condition $kode: ".$res->error());
+                $ids['condition'][$kode] = $res->id();
+                $this->simpan($k, $ids);
+            }
+
+            // 3. Observation tanda vital
+            foreach ($this->vital($k) as $key => $nilai) {
+                if (! empty($ids['observation'][$key])) continue;
+                [$loinc, $display, $unit, $tampil] = self::VITAL[$key];
+                $res = $this->client->post('Observation', [
+                    'resourceType' => 'Observation',
+                    'status' => 'final',
+                    'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/observation-category', 'code' => 'vital-signs', 'display' => 'Vital Signs']]]],
+                    'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => $loinc, 'display' => $display]]],
+                    'subject' => ['reference' => "Patient/$patient"],
+                    'performer' => [['reference' => "Practitioner/$practitioner"]],
+                    'encounter' => $enc,
+                    'effectiveDateTime' => $mulai->toIso8601String(),
+                    'issued' => $selesai->toIso8601String(),
+                    'valueQuantity' => ['value' => $nilai, 'unit' => $tampil, 'system' => 'http://unitsofmeasure.org', 'code' => $unit],
+                ], $k->id);
+                if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Observation $display: ".$res->error());
+                $ids['observation'][$key] = $res->id();
+                $this->simpan($k, $ids);
+            }
+
+            // 4. Encounter finished + diagnosis
+            if (empty($ids['finished'])) {
+                $body = ['id' => $ids['encounter']] + $this->encounter($k, $ref, 'finished', $tiba, $mulai, $selesai);
+                $body['diagnosis'] = $k->diagnosas->sortBy(fn ($d) => $d->jenis === 'primer' ? 0 : 1)->values()->map(fn ($d, $i) => [
+                    'condition' => ['reference' => 'Condition/'.$ids['condition'][$d->icd10->kode], 'display' => $d->icd10->nama],
+                    'use' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/diagnosis-role', 'code' => 'DD', 'display' => 'Discharge diagnosis']]],
+                    'rank' => $i + 1,
+                ])->all();
+                $res = $this->client->put('Encounter/'.$ids['encounter'], $body, $k->id);
+                if (! $res->ok()) throw new SatuSehatException('Encounter selesai: '.$res->error());
+                $ids['finished'] = true;
+            }
+
+            // 5. Procedure per tindakan (ICD-9-CM)
+            $lewati = [];
+            foreach ($k->tindakans as $t) {
+                if (! empty($ids['procedure'][$t->id])) continue;
+                if (! $t->tindakan->icd9_kode) { $lewati[] = "tindakan {$t->tindakan->nama} (kode ICD-9-CM kosong)"; continue; }
+                $res = $this->client->post('Procedure', [
+                    'resourceType' => 'Procedure',
+                    'status' => 'completed',
+                    'category' => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => '103693007', 'display' => 'Diagnostic procedure']], 'text' => $t->tindakan->kategori ?? 'Tindakan'],
+                    'code' => ['coding' => [['system' => self::ICD9, 'code' => $t->tindakan->icd9_kode, 'display' => $t->tindakan->nama]]],
+                    'subject' => $ref['subject'],
+                    'encounter' => $enc,
+                    'performedPeriod' => ['start' => $mulai->toIso8601String(), 'end' => $selesai->toIso8601String()],
+                    'performer' => [['actor' => ['reference' => "Practitioner/$practitioner", 'display' => $k->dokter->nama]]],
+                    'reasonCode' => $k->diagnosas->map(fn ($d) => ['coding' => [['system' => 'http://hl7.org/fhir/sid/icd-10', 'code' => $d->icd10->kode, 'display' => $d->icd10->nama]]])->values()->all(),
+                    'note' => $t->qty > 1 ? [['text' => "Dilakukan {$t->qty} kali"]] : [],
+                ], $k->id);
+                if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Procedure {$t->tindakan->nama}: ".$res->error());
+                $ids['procedure'][$t->id] = $res->id();
+                $this->simpan($k, $ids);
+            }
+
+            // 5b. Imunisasi (vaksin KFA, batch, rute, lokasi, dosis ke-, program)
+            foreach ($k->imunisasis as $im) {
+                if (! empty($ids['immunization'][$im->id])) continue;
+                $v = $im->vaksin;
+                if (! $v->kfa_kode) { $lewati[] = "vaksin {$v->nama} (kode KFA kosong)"; continue; }
+                [$ruteKode, $ruteDisplay] = self::RUTE[$im->rute] ?? self::RUTE['IM'];
+                $body = [
+                    'resourceType' => 'Immunization',
+                    'status' => 'completed',
+                    'vaccineCode' => ['coding' => [['system' => self::KFA, 'code' => $v->kfa_kode, 'display' => $v->nama]]],
+                    'patient' => ['reference' => "Patient/$patient", 'display' => $k->pasien->nama],
+                    'encounter' => ['reference' => $enc['reference']],
+                    'occurrenceDateTime' => $mulai->toIso8601String(),
+                    'recorded' => $selesai->toIso8601String(),
+                    'primarySource' => true,
+                    'location' => ['reference' => "Location/$location", 'display' => $k->poli->nama],
+                    'lotNumber' => $im->no_batch,
+                    'expirationDate' => $im->kedaluwarsa?->toDateString(),
+                    'route' => ['coding' => [['system' => 'http://www.whocc.no/atc', 'code' => $ruteKode, 'display' => $ruteDisplay]]],
+                    'performer' => [['function' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v2-0443', 'code' => 'AP', 'display' => 'Administering Provider']]],
+                        'actor' => ['reference' => "Practitioner/$practitioner"]]],
+                    'reasonCode' => [['coding' => [['system' => 'http://terminology.kemkes.go.id/CodeSystem/immunization-reason', 'code' => self::PROGRAM[$im->program][0], 'display' => self::PROGRAM[$im->program][1]]]]],
+                    'protocolApplied' => [['doseNumberPositiveInt' => (int) $im->dosis_ke]],
+                ];
+                if ($im->lokasi) {
+                    $body['site'] = ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-ActSite', 'code' => $im->lokasi, 'display' => self::SITE[$im->lokasi] ?? $im->lokasi]]];
+                }
+                if ($v->dosis_ml) {
+                    $body['doseQuantity'] = ['value' => $v->dosis_ml, 'unit' => 'mL', 'system' => 'http://unitsofmeasure.org', 'code' => 'mL'];
+                }
+                if ($im->catatan) {
+                    $body['note'] = [['text' => $im->catatan]];
+                }
+                $res = $this->client->post('Immunization', $body, $k->id);
+                if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Immunization {$v->nama}: ".$res->error());
+                $ids['immunization'][$im->id] = $res->id();
+                $this->simpan($k, $ids);
+            }
+
+            // 6. Resep: Medication (KFA) + MedicationRequest per item; MedicationDispense bila sudah diserahkan
+            if ($k->resep) {
+                $resep = $k->resep;
+                foreach ($resep->items as $no => $item) {
+                    $obat = $item->obat;
+                    if (! $obat->kfa_kode) { $lewati[] = "obat {$obat->nama} (kode KFA kosong)"; continue; }
+
+                    if (empty($ids['medication'][$item->id])) {
+                        $res = $this->client->post('Medication', [
+                            'resourceType' => 'Medication',
+                            'meta' => ['profile' => ['https://fhir.kemkes.go.id/r4/StructureDefinition/Medication']],
+                            'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/medication/'.$this->org(), 'use' => 'official', 'value' => $resep->no_resep.'-'.($no + 1)]],
+                            'code' => ['coding' => [['system' => self::KFA, 'code' => $obat->kfa_kode, 'display' => $obat->nama]]],
+                            'status' => 'active',
+                            'extension' => [['url' => 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
+                                'valueCodeableConcept' => ['coding' => [['system' => 'http://terminology.kemkes.go.id/CodeSystem/medication-type', 'code' => 'NC', 'display' => 'Non-compound']]]]],
+                        ], $k->id);
+                        if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Medication {$obat->nama}: ".$res->error());
+                        $ids['medication'][$item->id] = $res->id();
+                        $this->simpan($k, $ids);
+                    }
+                    $med = ['reference' => 'Medication/'.$ids['medication'][$item->id], 'display' => $obat->nama];
+                    $rxId = [
+                        ['system' => 'http://sys-ids.kemkes.go.id/prescription/'.$this->org(), 'use' => 'official', 'value' => $resep->no_resep],
+                        ['system' => 'http://sys-ids.kemkes.go.id/prescription-item/'.$this->org(), 'use' => 'official', 'value' => $resep->no_resep.'-'.($no + 1)],
+                    ];
+
+                    if (empty($ids['medication_request'][$item->id])) {
+                        $res = $this->client->post('MedicationRequest', [
+                            'resourceType' => 'MedicationRequest',
+                            'identifier' => $rxId,
+                            'status' => 'completed',
+                            'intent' => 'order',
+                            'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/medicationrequest-category', 'code' => 'outpatient', 'display' => 'Outpatient']]]],
+                            'medicationReference' => $med,
+                            'subject' => $ref['subject'],
+                            'encounter' => $enc,
+                            'authoredOn' => $selesai->toIso8601String(),
+                            'requester' => ['reference' => "Practitioner/$practitioner", 'display' => $k->dokter->nama],
+                            'reasonCode' => [['coding' => [['system' => 'http://hl7.org/fhir/sid/icd-10', 'code' => $k->diagnosas->first()->icd10->kode, 'display' => $k->diagnosas->first()->icd10->nama]]]],
+                            'dosageInstruction' => [['sequence' => 1, 'text' => $item->aturan_pakai ?: 'Sesuai petunjuk dokter']],
+                            'dispenseRequest' => [
+                                'quantity' => ['value' => (int) $item->qty, 'unit' => $obat->satuan],
+                                'performer' => ['reference' => 'Organization/'.$this->org()],
+                            ],
+                        ], $k->id);
+                        if (! $res->ok() || ! $res->id()) throw new SatuSehatException("MedicationRequest {$obat->nama}: ".$res->error());
+                        $ids['medication_request'][$item->id] = $res->id();
+                        $this->simpan($k, $ids);
+                    }
+
+                    if ($resep->status === 'diserahkan' && empty($ids['medication_dispense'][$item->id])) {
+                        $res = $this->client->post('MedicationDispense', [
+                            'resourceType' => 'MedicationDispense',
+                            'identifier' => $rxId,
+                            'status' => 'completed',
+                            'category' => ['coding' => [['system' => 'http://terminology.hl7.org/fhir/CodeSystem/medicationdispense-category', 'code' => 'outpatient', 'display' => 'Outpatient']]],
+                            'medicationReference' => $med,
+                            'subject' => $ref['subject'],
+                            'context' => $enc,
+                            'performer' => [['actor' => ['reference' => "Practitioner/$practitioner", 'display' => $k->dokter->nama]]],
+                            'location' => ['reference' => "Location/$location", 'display' => $k->poli->nama],
+                            'authorizingPrescription' => [['reference' => 'MedicationRequest/'.$ids['medication_request'][$item->id]]],
+                            'quantity' => ['value' => (int) $item->qty, 'unit' => $obat->satuan],
+                            'whenPrepared' => ($resep->diserahkan_at ?? now())->toIso8601String(),
+                            'whenHandedOver' => ($resep->diserahkan_at ?? now())->toIso8601String(),
+                            'dosageInstruction' => [['sequence' => 1, 'text' => $item->aturan_pakai ?: 'Sesuai petunjuk dokter']],
+                        ], $k->id);
+                        if (! $res->ok() || ! $res->id()) throw new SatuSehatException("MedicationDispense {$obat->nama}: ".$res->error());
+                        $ids['medication_dispense'][$item->id] = $res->id();
+                        $this->simpan($k, $ids);
+                    }
+                }
+            }
+        } catch (SatuSehatException $e) {
+            $k->update(['ss_status' => 'gagal', 'ss_resources' => $ids ?: null, 'ss_error' => mb_substr($e->getMessage(), 0, 500), 'ss_synced_at' => now()]);
+            throw $e;
+        }
+
+        $k->update([
+            'ss_status' => $lewati ? 'sebagian' : 'terkirim', 'ss_encounter_id' => $ids['encounter'], 'ss_resources' => $ids,
+            'ss_error' => $lewati ? mb_substr('Belum terkirim: '.implode('; ', $lewati).'.', 0, 500) : null, 'ss_synced_at' => now(),
+        ]);
+        return $k;
+    }
+
+    private function simpan(Kunjungan $k, array $ids): void
+    {
+        $k->update(['ss_resources' => $ids, 'ss_encounter_id' => $ids['encounter'] ?? null]);
+    }
+
+    private function encounter(Kunjungan $k, array $ref, string $status, Carbon $tiba, Carbon $mulai, Carbon $selesai): array
+    {
+        $history = [
+            ['status' => 'arrived', 'period' => ['start' => $tiba->toIso8601String(), 'end' => $mulai->toIso8601String()]],
+            ['status' => 'in-progress', 'period' => ['start' => $mulai->toIso8601String()] + ($status === 'finished' ? ['end' => $selesai->toIso8601String()] : [])],
+        ];
+        if ($status === 'finished') {
+            $history[] = ['status' => 'finished', 'period' => ['start' => $selesai->toIso8601String(), 'end' => $selesai->toIso8601String()]];
+        }
+
+        return [
+            'resourceType' => 'Encounter',
+            'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/encounter/'.$this->org(), 'value' => $k->no_registrasi]],
+            'status' => $status,
+            'class' => ['system' => 'http://terminology.hl7.org/CodeSystem/v3-ActCode', 'code' => 'AMB', 'display' => 'ambulatory'],
+            'period' => ['start' => $tiba->toIso8601String()] + ($status === 'finished' ? ['end' => $selesai->toIso8601String()] : []),
+            'statusHistory' => $history,
+            'serviceProvider' => ['reference' => 'Organization/'.$this->org()],
+        ] + $ref;
+    }
+
+    /** @return array{0:Carbon,1:Carbon,2:Carbon} waktu tiba, mulai diperiksa, selesai */
+    private function waktu(Kunjungan $k): array
+    {
+        $tiba = $k->created_at->copy();
+        $mulai = ($k->dipanggil_at ?? $tiba)->copy()->max($tiba);
+        $selesai = ($k->selesai_periksa_at ?? $k->pemeriksaan->final_at ?? $mulai)->copy()->max($mulai);
+        return [$tiba, $mulai, $selesai];
+    }
+
+    /** Tanda vital yang terisi. */
+    private function vital(Kunjungan $k): array
+    {
+        $pm = $k->pemeriksaan;
+        return collect([
+            'sistol' => $pm->sistol, 'diastol' => $pm->diastol, 'nadi' => $pm->nadi, 'respirasi' => $pm->respirasi,
+            'suhu' => $pm->suhu, 'spo2' => $pm->spo2, 'berat_badan' => $pm->berat_badan, 'tinggi_badan' => $pm->tinggi_badan,
+        ])->filter(fn ($v) => $v !== null && $v !== '' && (float) $v > 0)->map(fn ($v) => $v + 0)->all();
+    }
+}

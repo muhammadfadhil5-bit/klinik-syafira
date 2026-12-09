@@ -1,0 +1,102 @@
+import Alpine from 'alpinejs';
+import Chart from 'chart.js/auto';
+
+window.Chart = Chart;
+window.Alpine = Alpine;
+
+window.rupiah = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+
+/** Komponen autocomplete generik: x-data="lookup('/lookup/pasien')" */
+Alpine.data('lookup', (url, extra = {}) => ({
+    q: '', items: [], open: false, loading: false, active: 0, ...extra,
+    async search() {
+        if (this.q.length < 1) { this.items = []; this.open = false; return; }
+        this.loading = true;
+        const res = await fetch(url + (url.includes('?') ? '&' : '?') + 'q=' + encodeURIComponent(this.q), { headers: { Accept: 'application/json' } });
+        this.items = await res.json();
+        this.loading = false; this.open = true; this.active = 0;
+    },
+    move(d) { if (this.items.length) this.active = (this.active + d + this.items.length) % this.items.length; },
+}));
+
+/** Odontogram interaktif (FDI, 5 permukaan). Logika temuan & DMF sama dengan App\Models\Odontogram. */
+Alpine.data('odontogram', (init, kp, kg, mahkota) => ({
+    od: JSON.parse(JSON.stringify(init || {})), tool: 'car',
+    get json() { return JSON.stringify(this.od); },
+    t(n) { return this.od[n] || {}; },
+    fill(n, p) { const c = this.t(n).s?.[p]; return c && kp[c] ? kp[c][1] : '#ffffff'; },
+    crown(n) { return mahkota[this.t(n).k] || 'none'; },
+    sym(n) { const k = this.t(n).k; return k && !mahkota[k] && kg[k] ? kg[k][1] : ''; },
+    symSize(n) { const l = [...this.sym(n)].length; return l <= 1 ? 24 : (l === 2 ? 13 : 10); },
+    klik(n, p) {
+        const cur = this.t(n);
+        const t = { k: cur.k || null, s: { ...(cur.s || {}) } };
+        if (this.tool === 'hapus') { if (t.s[p]) delete t.s[p]; else t.k = null; }
+        else if (kp[this.tool]) { if (t.s[p] === this.tool) delete t.s[p]; else t.s[p] = this.tool; }
+        else if (kg[this.tool]) { t.k = t.k === this.tool ? null : this.tool; }
+        const od = { ...this.od };
+        if (!t.k && !Object.keys(t.s).length) delete od[n];
+        else od[n] = Object.fromEntries(Object.entries({ k: t.k, s: Object.keys(t.s).length ? t.s : null }).filter(([, v]) => v));
+        this.od = od;
+    },
+    reset() { if (confirm('Kosongkan seluruh tanda odontogram?')) this.od = {}; },
+    nama(n, p) { return p === 'O' && [1, 2, 3].includes(n % 10) ? 'I' : p; },
+    get temuan() {
+        return Object.keys(this.od).map(Number).sort((a, b) => a - b).map(n => {
+            const t = this.od[n], bagian = [];
+            if (t.k) bagian.push(kg[t.k]?.[0] ?? t.k);
+            const per = {};
+            Object.entries(t.s || {}).forEach(([p, c]) => (per[c] ??= []).push(this.nama(n, p)));
+            Object.entries(per).forEach(([c, ps]) => bagian.push(`${kp[c]?.[0] ?? c} (${ps.join(', ')})`));
+            return { gigi: n, teks: bagian.join('; ') };
+        }).filter(r => r.teks);
+    },
+    get dmf() {
+        const r = { D: 0, M: 0, F: 0, d: 0, e: 0, f: 0 };
+        Object.entries(this.od).forEach(([n, t]) => {
+            const tetap = Math.floor(n / 10) <= 4, s = Object.values(t.s || {}), k = t.k;
+            if (k === 'mis') r[tetap ? 'M' : 'e']++;
+            else if (s.includes('car') || k === 'rrx') r[tetap ? 'D' : 'd']++;
+            else if (s.some(c => ['amf', 'cof', 'gic'].includes(c)) || mahkota[k]) r[tetap ? 'F' : 'f']++;
+        });
+        return { ...r, DMF: r.D + r.M + r.F, def: r.d + r.e + r.f };
+    },
+}));
+
+/** Form rujukan lanjut (referensi spesialis/sarana/khusus & pencarian faskes dari PCare). */
+Alpine.data('rujukanForm', (init, opts) => ({
+    f: { ...init }, opts, list: { spesialis: [], sub: [], sarana: [], khusus: [] }, faskes: [], loading: false, err: '',
+    async get(url) {
+        const r = await fetch(url, { headers: { Accept: 'application/json' } });
+        const j = await r.json();
+        if (!r.ok || j.error) throw new Error(j.error || 'Gagal memuat data dari BPJS.');
+        return j;
+    },
+    async init() {
+        if (!opts.bpjs) return;
+        try {
+            [this.list.spesialis, this.list.sarana, this.list.khusus] = await Promise.all(['spesialis', 'sarana', 'khusus'].map(j => this.get(`${opts.ref}/${j}`)));
+            if (this.f.kd_spesialis) this.list.sub = await this.get(`${opts.ref}/subspesialis?kode=${encodeURIComponent(this.f.kd_spesialis)}`);
+        } catch (e) { this.err = e.message; }
+    },
+    nama(list, k, n, v) { return list.find(x => String(x[k]) === String(v))?.[n] ?? ''; },
+    async pilihSpesialis() {
+        this.f.nm_spesialis = this.nama(this.list.spesialis, 'kdSpesialis', 'nmSpesialis', this.f.kd_spesialis);
+        this.f.kd_subspesialis = ''; this.f.nm_subspesialis = ''; this.list.sub = []; this.resetPpk();
+        if (!this.f.kd_spesialis) return;
+        try { this.list.sub = await this.get(`${opts.ref}/subspesialis?kode=${encodeURIComponent(this.f.kd_spesialis)}`); } catch (e) { this.err = e.message; }
+    },
+    resetPpk() { Object.assign(this.f, { kd_ppk: '', nm_ppk: '', alamat_ppk: '', telp_ppk: '' }); this.faskes = []; },
+    pilihPpk(p) { Object.assign(this.f, { kd_ppk: p.kdppk, nm_ppk: p.nmppk, alamat_ppk: p.alamatPpk || '', telp_ppk: p.telpPpk || '' }); this.faskes = []; },
+    async cariFaskes() {
+        this.err = ''; this.loading = true; this.faskes = [];
+        try {
+            const q = new URLSearchParams({ jenis: this.f.jenis, tgl: this.f.tgl, kd_subspesialis: this.f.kd_subspesialis || '', kd_sarana: this.f.kd_sarana || '', kd_khusus: this.f.kd_khusus || '' });
+            this.faskes = await this.get(`${opts.faskes}?${q}`);
+            if (!this.faskes.length) this.err = 'Tidak ada faskes rujukan tersedia untuk pilihan & tanggal ini.';
+        } catch (e) { this.err = e.message; }
+        this.loading = false;
+    },
+}));
+
+Alpine.start();

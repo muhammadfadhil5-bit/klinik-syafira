@@ -1,0 +1,50 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\HasGlobalId;
+use App\Models\Concerns\MilikOutlet;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+
+class Pasien extends Model
+{
+    use HasGlobalId, MilikOutlet;
+
+    protected $fillable = ['outlet_id', 'no_rm', 'nik', 'nama', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'golongan_darah',
+        'agama', 'pekerjaan', 'status_nikah', 'alamat', 'telepon', 'penjamin_id', 'no_kartu', 'ihs_number', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'];
+    protected $casts = ['tanggal_lahir' => 'date'];
+
+    public function penjamin() { return $this->belongsTo(Penjamin::class); }
+    public function odontogramTerakhir() { return $this->hasOne(Odontogram::class)->latestOfMany(); }
+    public function imunisasis() { return $this->hasMany(Imunisasi::class); }
+    public function rmeAkses() { return $this->hasMany(RmeAkses::class)->latest('id'); }
+    public function kunjungans() { return $this->hasMany(Kunjungan::class)->latest('tanggal')->latest('id'); }
+
+    public function getUmurAttribute(): string
+    {
+        $d = $this->tanggal_lahir->diff(now());
+        return $d->y > 0 ? "{$d->y} th" : "{$d->m} bln";
+    }
+
+    /**
+     * Nomor RM berikutnya untuk outlet server ini, mis. "A-000124".
+     * Urutan dihitung per outlet sehingga outlet lain (online/offline) tidak pernah bentrok.
+     * Panggil di dalam transaksi.
+     */
+    public static function nextNoRm(?Outlet $outlet = null): string
+    {
+        $outlet ??= Outlet::aktif();
+        $awal = $outlet->kode.'-';
+        $last = DB::table('pasiens')->where('no_rm', 'like', $awal.'%')->lockForUpdate()
+            ->max(DB::raw('CAST(SUBSTRING(no_rm, '.(strlen($awal) + 1).') AS UNSIGNED)'));
+        return $awal.str_pad(((int) $last) + 1, 6, '0', STR_PAD_LEFT);
+    }
+
+    public function scopeCari($q, ?string $s)
+    {
+        if (! $s) return $q;
+        return $q->where(fn ($w) => $w->where('nama', 'like', "%$s%")->orWhere('no_rm', 'like', "%$s%")->orWhere('no_rm', 'like', '%-'.ltrim($s, '0'))
+            ->orWhere('nik', 'like', "%$s%")->orWhere('no_kartu', 'like', "%$s%"));
+    }
+}
