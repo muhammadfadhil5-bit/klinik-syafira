@@ -13,7 +13,7 @@
                     <tr>
                         <td class="font-mono font-semibold text-brand-700">{{ $p->no_rm }}</td>
                         <td><div class="font-semibold">{{ $p->nama }}</div><div class="text-xs text-slate-400">{{ $p->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan' }}, {{ $p->umur }}</div>
-                            @if($p->alergi)<div class="mt-0.5 text-xs font-semibold text-rose-600">Alergi: {{ $p->alergi }}</div>@endif</td>
+                            @if($p->alergi_lengkap)<div class="mt-0.5 text-xs font-semibold text-rose-600">Alergi: {{ $p->alergi_lengkap }}</div>@endif</td>
                         <td class="text-sm">{{ $p->penjamin?->nama ?? '—' }}</td>
                         <td>{{ $p->jumlah_kunjungan }}×</td>
                         <td class="whitespace-nowrap text-sm">{{ $p->kunjungan_terakhir ? \Illuminate\Support\Carbon::parse($p->kunjungan_terakhir)->format('d/m/Y') : '—' }}</td>

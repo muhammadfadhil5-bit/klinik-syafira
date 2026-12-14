@@ -37,6 +37,16 @@
         @endif
         @if($r?->error)<div class="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 ring-1 ring-rose-200">{{ $r->error }}</div>@endif
 
+        <div>
+            <label class="label">Dirujuk untuk <span class="text-rose-500">*</span></label>
+            <select class="input" name="rujukan[tujuan_perawatan]">
+                <option value="">— pilih —</option>
+                @foreach(['rawat_jalan' => 'Rawat jalan', 'rawat_inap' => 'Rawat inap'] as $nilai => $label)
+                    <option value="{{ $nilai }}" @selected($v('tujuan_perawatan') === $nilai)>{{ $label }}</option>
+                @endforeach
+            </select>
+        </div>
+
         @if($isBpjs)
             <input type="hidden" name="rujukan[jenis]" :value="f.jenis">
             <div class="grid grid-cols-2 gap-2">

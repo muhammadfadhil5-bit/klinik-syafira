@@ -1,0 +1,114 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Dokter;
+use App\Models\Icd10;
+use App\Models\Kunjungan;
+use App\Models\Outlet;
+use App\Models\Pasien;
+use App\Models\Penjamin;
+use App\Models\Poli;
+use App\Models\SatuSehatLog;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class RiwayatSatuSehatTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Kunjungan $kunjungan;
+
+    private Icd10 $icd;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
+        Outlet::aktif()->update(['layanan' => ['rawat_jalan']]);
+        $poli = Poli::create(['kode' => 'A', 'nama' => 'Poli Umum']);
+        $dokter = Dokter::create(['poli_id' => $poli->id, 'nama' => 'dr. Uji', 'nik' => '3201000000000011', 'tarif_konsul' => 50000]);
+        $umum = Penjamin::create(['nama' => 'Umum', 'jenis' => 'umum']);
+        $pasien = Pasien::create(['no_rm' => '000001', 'nik' => '3201000000000123', 'nama' => 'Ahmad', 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1980-01-01', 'penjamin_id' => $umum->id]);
+        $this->icd = Icd10::create(['kode' => 'R50.9', 'nama' => 'Demam']);
+
+        $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', ['pasien_id' => $pasien->id, 'poli_id' => $poli->id, 'dokter_id' => $dokter->id, 'penjamin_id' => $umum->id]);
+        $this->kunjungan = Kunjungan::latest('id')->firstOrFail();
+    }
+
+    private function user(string $role): User
+    {
+        return User::create(['name' => $role, 'username' => $role.uniqid(), 'email' => uniqid().'@t.test', 'password' => 'password', 'role' => $role]);
+    }
+
+    private function selesai(array $riwayat)
+    {
+        return $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => [
+                'riwayat' => $riwayat,
+                'kode' => [
+                    'rpd' => [['kode' => '161527007', 'nama' => 'diabaikan', 'status' => 'inactive'], ['kode' => '999', 'nama' => 'palsu']],
+                    'rpk' => [['kode' => '160357008']],
+                    'obat_rutin' => [['kode' => '92000407', 'nama' => 'Amlodipine Besilate 10 mg Tablet'], ['kode' => '123', 'nama' => 'bukan KFA']],
+                ],
+            ],
+        ]);
+    }
+
+    private function payload(string $resource): array
+    {
+        return SatuSehatLog::where('method', 'POST')->where('endpoint', $resource)->get()->map(fn ($l) => json_decode($l->request, true))->all();
+    }
+
+    public function test_riwayat_berkode_dikirim_tanpa_dobel(): void
+    {
+        $this->selesai(['rpd' => 'ya', 'rpk' => 'ya', 'obat_rutin' => 'ya'])->assertSessionHasNoErrors();
+
+        $riwayat = collect($this->payload('Condition'))->where('category.0.coding.0.code', 'previous-condition')->values();
+        $this->assertCount(1, $riwayat);
+        $this->assertSame('161527007', $riwayat[0]['code']['coding'][0]['code']);
+        $this->assertSame(config('snomed_riwayat.161527007'), $riwayat[0]['code']['coding'][0]['display']);
+        $this->assertSame('inactive', $riwayat[0]['clinicalStatus']['coding'][0]['code']);
+
+        [$keluarga] = $this->payload('FamilyMemberHistory');
+        $this->assertSame(['FAMMEMB', '160357008'], [$keluarga['relationship']['coding'][0]['code'], $keluarga['condition'][0]['code']['coding'][0]['code']]);
+
+        $obat = $this->payload('MedicationStatement');
+        $this->assertCount(1, $obat);
+        $this->assertSame(['active', '92000407', 'community'], [$obat[0]['status'], $obat[0]['medicationCodeableConcept']['coding'][0]['code'], $obat[0]['category']['coding'][0]['code']]);
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+
+        $this->actingAs($this->user('admin'))->post("/satusehat/kunjungan/{$this->kunjungan->id}");
+        $this->assertCount(1, $this->payload('MedicationStatement'));
+        $this->assertCount(1, $this->payload('FamilyMemberHistory'));
+    }
+
+    public function test_jawaban_tidak_tidak_mengirim_riwayat(): void
+    {
+        $this->selesai(['rpd' => 'tidak', 'rpk' => 'tidak'])->assertSessionHasNoErrors();
+
+        $this->assertSame([], $this->payload('FamilyMemberHistory'));
+        $this->assertSame([], $this->payload('MedicationStatement'));
+        $this->assertArrayNotHasKey('kode', $this->kunjungan->asesmenAwal->data);
+    }
+
+    public function test_nama_indonesia_bisa_dicari_dan_tercatat_di_rekam_medis(): void
+    {
+        $this->actingAs($this->user('dokter'))->getJson('/lookup/riwayat?jenis=rpd&q=asma')->assertOk()
+            ->assertJsonPath('0.kode', '161527007')->assertJsonPath('0.label', 'Asma');
+
+        $this->selesai(['rpd' => 'ya', 'rpd_ket' => 'maag', 'rpk' => 'tidak'])->assertSessionHasNoErrors();
+
+        $this->assertSame('maag; Asma', $this->kunjungan->asesmenAwal->data['riwayat']['rpd_ket']);
+        $riwayat = collect($this->payload('Condition'))->firstWhere('category.0.coding.0.code', 'previous-condition');
+        $this->assertSame(config('snomed_riwayat.161527007'), $riwayat['code']['coding'][0]['display']);
+    }
+
+    public function test_pencarian_riwayat(): void
+    {
+        $this->actingAs($this->user('dokter'))->getJson('/lookup/riwayat?jenis=rpd&q=asthma')->assertOk()->assertJsonFragment(['kode' => '161527007']);
+        $this->actingAs($this->user('dokter'))->getJson('/lookup/riwayat?jenis=rpk&q=hypertens')->assertOk()->assertJsonFragment(['kode' => '160357008']);
+    }
+}

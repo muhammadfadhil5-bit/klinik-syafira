@@ -1,0 +1,153 @@
+<?php
+
+namespace App\Services\SatuSehat;
+
+use App\Models\IgdTriase;
+use App\Models\Kunjungan;
+use Illuminate\Support\Carbon;
+
+/**
+ * Triase & gawat darurat (Playbook Pelayanan IGD bab 3): Observation kedatangan, level triase (CTAS),
+ * penilaian ABC, tanda vital saat triase, Procedure triase, dan Composition "Triage note".
+ * Belum dikirim karena belum ada padanan resminya: warna triase, ABCDE bagian D & E, surat pengantar
+ * rujukan, kendaraan selain ambulans, dan GCS.
+ */
+class SatuSehatIgd
+{
+    private const LOINC = 'http://loinc.org';
+
+    private const SNOMED = 'http://snomed.info/sct';
+
+    private const KEMKES = 'http://terminology.kemkes.go.id';
+
+    /** Level triase 1–5 → jawaban CTAS */
+    private const CTAS = [1 => 'LA6112-2', 2 => 'LA6113-0', 3 => 'LA6114-8', 4 => 'LA6115-5', 5 => 'LA10137-0'];
+
+    public function __construct(private SatuSehatClient $client) {}
+
+    /**
+     * Idempoten lewat ss_resources['triase']. Dokumen triase diperbarui bila disposisi berubah.
+     *
+     * @param  array<string, mixed>  $ids
+     * @param  array{subject:array<string,mixed>, encounter:array<string,mixed>, dokter:array<string,mixed>, org:string}  $ref
+     */
+    public function kirim(Kunjungan $k, array &$ids, array $ref, callable $simpan): void
+    {
+        $t = $k->triase;
+        if (! $t || $t->level === null) {
+            return;
+        }
+        $waktu = ($t->triase_at ?? $t->tiba_at)->copy();
+
+        $post = function (string $kunci, string $resource, array $body, string $nama) use (&$ids, $k, $simpan) {
+            if (empty($ids['triase'][$kunci])) {
+                $res = $this->client->post($resource, $body, $k->id);
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException("Triase $nama: ".$res->error());
+                }
+                $ids['triase'][$kunci] = $res->id();
+                $simpan($ids);
+            }
+
+            return ['reference' => "$resource/".$ids['triase'][$kunci]];
+        };
+
+        $kode = fn (string $system, string $code, string $display) => ['coding' => [['system' => $system, 'code' => $code, 'display' => $display]]];
+        $obs = fn (string $kategori, array $code, Carbon $pada) => [
+            'resourceType' => 'Observation',
+            'status' => 'final',
+            'category' => [$kode('http://terminology.hl7.org/CodeSystem/observation-category', $kategori, ucwords(str_replace('-', ' ', $kategori)))],
+            'code' => $code,
+            'subject' => $ref['subject'],
+            'performer' => [$ref['dokter']],
+            'encounter' => $ref['encounter'],
+            'effectiveDateTime' => $pada->toIso8601String(),
+            'issued' => $pada->toIso8601String(),
+        ];
+
+        // Kedatangan: sarana transportasi (hanya ambulans yang pasti) & kondisi saat tiba
+        $datang = [];
+        if ($t->cara_datang === 'ambulans') {
+            $datang[] = $post('transportasi', 'Observation', $obs('survey', $kode(self::LOINC, '74286-6', 'Transport mode to hospital'), $t->tiba_at)
+                + ['valueCodeableConcept' => $kode(self::LOINC, 'LA9315-8', 'Ground ambulance')], 'sarana transportasi');
+        }
+        $level = (int) $t->level;
+        $ctas = $post('ctas', 'Observation', $obs('survey', $kode(self::LOINC, '75910-0', 'Canadian triage and acuity scale [CTAS]'), $waktu)
+            + ['valueCodeableConcept' => $level === 0
+                ? $kode(self::SNOMED, '63238001', 'Dead on arrival at hospital')
+                : $kode(self::LOINC, self::CTAS[$level], (string) $level)], 'level');
+        $datang[] = $ctas;
+
+        // Penilaian ABC
+        $komponen = [];
+        foreach ([['airway', IgdTriase::AIRWAY, '69046-1', 'Airway status'], ['breathing', IgdTriase::BREATHING, '103776-1', 'Breathing'],
+            ['circulation', IgdTriase::CIRCULATION, '28256-6', 'Circulation status [OMAHA]']] as [$kolom, $opsi, $loinc, $nama]) {
+            if (isset($opsi[$t->$kolom])) {
+                $komponen[] = ['code' => $kode(self::LOINC, $loinc, $nama), 'valueString' => $opsi[$t->$kolom]];
+            }
+        }
+        $abc = $komponen ? $post('abcde', 'Observation', $obs('exam', $kode(self::KEMKES, 'TK000316', 'Penilaian ABCDE'), $waktu) + ['component' => $komponen], 'penilaian ABCDE') : null;
+
+        // Tanda vital saat triase (pengukuran tersendiri, bukan yang di layar dokter)
+        $vital = [];
+        foreach (['sistol' => 'td_sistolik', 'diastol' => 'td_diastolik', 'nadi' => 'nadi', 'respirasi' => 'respirasi', 'suhu' => 'suhu', 'spo2' => 'spo2'] as $kunci => $kolom) {
+            if ($t->$kolom === null || (float) $t->$kolom <= 0) {
+                continue;
+            }
+            [$loinc, $display, $unit, $tampil] = SatuSehatService::VITAL[$kunci];
+            $vital[] = $post("vital_$kunci", 'Observation', $obs('vital-signs', $kode(self::LOINC, $loinc, $display), $waktu)
+                + ['valueQuantity' => ['value' => $t->$kolom + 0, 'unit' => $tampil, 'system' => 'http://unitsofmeasure.org', 'code' => $unit]], $display);
+        }
+
+        $prosedur = $post('prosedur', 'Procedure', [
+            'resourceType' => 'Procedure',
+            'status' => 'completed',
+            'category' => $kode(self::KEMKES, 'TK000028', 'Diagnostic procedure'),
+            'code' => $kode(self::SNOMED, '225390008', 'Triage'),
+            'subject' => $ref['subject'],
+            'encounter' => $ref['encounter'],
+            'performedPeriod' => ['start' => $t->tiba_at->toIso8601String(), 'end' => $waktu->copy()->max($t->tiba_at)->toIso8601String()],
+            'performer' => [['actor' => $ref['dokter']]],
+        ], 'prosedur');
+
+        $bagian = fn (string $judul, array $code, array $entry) => ['title' => $judul, 'code' => $code, 'entry' => $entry];
+        $section = [$bagian('Kedatangan', $kode(self::LOINC, '11459-5', 'Mode of arrival'), $datang)];
+        if (! empty($ids['keluhan'])) {
+            $section[] = $bagian('Keluhan utama', $kode(self::LOINC, '10154-3', 'Chief complaint'), [['reference' => 'Condition/'.$ids['keluhan']]]);
+        }
+        if ($abc) {
+            $section[] = $bagian('Penilaian ABCDE', $kode(self::KEMKES, 'TK000316', 'Penilaian ABCDE'), [$abc]);
+        }
+        if ($vital) {
+            $section[] = $bagian('Tanda Vital', $kode(self::LOINC, '8716-3', 'Vital signs'), $vital);
+        }
+        $section[] = $bagian('Triase', $kode(self::LOINC, '11283-9', 'Acuity assessment'), [$ctas, $prosedur]);
+        if ($t->disposisi) {
+            $section[] = $bagian('Rencana / Disposisi IGD', $kode(self::LOINC, '11302-7', 'ED disposition'), [['reference' => $ref['encounter']['reference']]]);
+        }
+
+        $dokumen = [
+            'resourceType' => 'Composition',
+            'identifier' => ['system' => 'http://sys-ids.kemkes.go.id/composition/'.$ref['org'], 'value' => $k->no_registrasi.'-TRIASE'],
+            'status' => 'final',
+            'type' => $kode(self::LOINC, '75500-9', 'Triage note'),
+            'category' => [$kode(self::LOINC, 'LP173421-1', 'Report')],
+            'subject' => $ref['subject'],
+            'encounter' => $ref['encounter'],
+            'date' => $waktu->toIso8601String(),
+            'author' => [$ref['dokter']],
+            'title' => 'Dokumen Triase IGD',
+            'custodian' => ['reference' => 'Organization/'.$ref['org']],
+            'section' => $section,
+        ];
+        $baru = empty($ids['triase']['dokumen']);
+        $post('dokumen', 'Composition', $dokumen, 'dokumen');
+        if (! $baru && ($ids['triase']['dokumen_disposisi'] ?? null) !== $t->disposisi) {
+            $res = $this->client->put('Composition/'.$ids['triase']['dokumen'], ['id' => $ids['triase']['dokumen']] + $dokumen, $k->id);
+            if (! $res->ok()) {
+                throw new SatuSehatException('Triase dokumen: '.$res->error());
+            }
+        }
+        $ids['triase']['dokumen_disposisi'] = $t->disposisi;
+    }
+}

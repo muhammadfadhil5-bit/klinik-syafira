@@ -8,11 +8,15 @@
     $awal = old('asesmen_awal') ? Asesmen::bersihkan((array) old('asesmen_awal')) : ($asesmen?->data ?? []);
     // Isi otomatis dari data pasien bila asesmen belum pernah diisi
     if (! $asesmen && ! old('asesmen_awal')) {
-        if ($p->alergi) { $awal['riwayat']['alergi'] = 'ya'; $awal['riwayat']['alergi_ket'] = $p->alergi; }
+        if ($p->alergi_lengkap) { $awal['riwayat']['alergi'] = 'ya'; $awal['riwayat']['alergi_ket'] = $p->alergi_lengkap; }
         if ($p->riwayat_penyakit) { $awal['riwayat']['rpd'] = 'ya'; $awal['riwayat']['rpd_ket'] = $p->riwayat_penyakit; }
         if ($p->riwayat_keluarga) { $awal['riwayat']['rpk'] = 'ya'; $awal['riwayat']['rpk_ket'] = $p->riwayat_keluarga; }
         if ($p->pekerjaan) { $awal['psikososial']['pekerjaan'] = $p->pekerjaan; }
         if ($kunjungan->keluhan) { $awal['riwayat']['rps'] = $kunjungan->keluhan; }
+    }
+    // Nama pilihan berkode sudah tampil sebagai daftar, jadi tidak diulang di kotak ketik
+    foreach ($awal['kode'] ?? [] as $item => $baris) {
+        $awal['riwayat'][$item.'_ket'] = implode('; ', array_diff(array_filter(array_map('trim', explode(';', $awal['riwayat'][$item.'_ket'] ?? ''))), array_column($baris, 'label')));
     }
     $wajib = collect($katalog)->flatMap(fn ($d, $b) => collect($d['item'])->filter(fn ($i) => $i['wajib'] ?? false)->keys()->map(fn ($k) => "$b.$k"))->values();
 @endphp
@@ -91,7 +95,8 @@
                                     <input name="{{ $nama }}" list="{{ $listId }}" :value="nilai('{{ $b }}', '{{ $k }}') ?? ''" @input="set('{{ $b }}', '{{ $k }}', $event.target.value)" class="input py-1.5" placeholder="Ketik atau pilih saran…" autocomplete="off">
                                 @endif
 
-                                @if(($item['ket'] ?? false) || ($item['tipe'] === 'teks' && isset($item['saran'])))
+                                @php $berkode = $b === 'riwayat' && array_key_exists($k, Asesmen::DAFTAR_KODE); @endphp
+                                @if(! $berkode && (($item['ket'] ?? false) || ($item['tipe'] === 'teks' && isset($item['saran']))))
                                     @if($item['ket'] ?? false)
                                         <input name="asesmen_awal[{{ $b }}][{{ $k }}_ket]" list="{{ $listId }}" :value="nilai('{{ $b }}', '{{ $k }}_ket') ?? ''" @input="set('{{ $b }}', '{{ $k }}_ket', $event.target.value)"
                                                x-show="{{ $item['tipe'] === 'yt' ? "nilai('$b', '$k') === 'ya'" : "nilai('$b', '$k') === 'Tidak normal'" }}" x-cloak
@@ -100,6 +105,46 @@
                                     @isset($item['saran'])
                                         <datalist id="{{ $listId }}">@foreach($item['saran'] as $s)<option value="{{ $s }}"></option>@endforeach</datalist>
                                     @endisset
+                                @endif
+
+                                {{-- Satu kotak: yang dipilih dari daftar dikirim ke SATUSEHAT, ketikan lain hanya jadi catatan --}}
+                                @if($berkode)
+                                    <div x-show="nilai('riwayat', '{{ $k }}') === 'ya'" x-cloak class="space-y-1.5" @click.outside="hasil = []"
+                                         x-data="{ hasil: [], async cari(teks) {
+                                             const q = teks.split(';').pop().trim();
+                                             if (q.length < 3 && (q !== '' || '{{ $k }}' === 'obat_rutin')) { this.hasil = []; return; }
+                                             const res = await fetch('{{ route('lookup.riwayat') }}?' + new URLSearchParams({ jenis: '{{ $k }}', q }), { headers: { Accept: 'application/json' } });
+                                             this.hasil = res.ok ? await res.json() : [];
+                                         } }">
+                                        <template x-for="(t, n) in (nilai('kode', '{{ $k }}') ?? [])" :key="t.kode">
+                                            <div class="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-sm ring-1 ring-slate-200">
+                                                <input type="hidden" :name="`asesmen_awal[kode][{{ $k }}][${n}][kode]`" :value="t.kode">
+                                                <input type="hidden" :name="`asesmen_awal[kode][{{ $k }}][${n}][nama]`" :value="t.nama">
+                                                <span class="flex-1"><span class="block" x-text="t.kode + ' · ' + t.nama"></span><span class="block text-xs text-slate-500" x-show="t.label && t.label !== t.nama" x-text="t.label"></span></span>
+                                                @if($k === 'rpd')
+                                                    <select :name="`asesmen_awal[kode][rpd][${n}][status]`" x-model="t.status" class="input w-44 py-1" aria-label="Status penyakit">
+                                                        <option value="active">Masih berlangsung</option>
+                                                        <option value="inactive">Sudah berakhir</option>
+                                                    </select>
+                                                @endif
+                                                <button type="button" @click="set('kode', '{{ $k }}', nilai('kode', '{{ $k }}').filter(x => x.kode !== t.kode))" class="text-xs font-semibold text-rose-600">Hapus</button>
+                                            </div>
+                                        </template>
+                                        <input name="asesmen_awal[riwayat][{{ $k }}_ket]" @if($k === 'obat_rutin') list="{{ $listId }}" @endif @focus="cari($event.target.value)" :value="nilai('riwayat', '{{ $k }}_ket') ?? ''" class="input py-1.5" autocomplete="off"
+                                               @input="set('riwayat', '{{ $k }}_ket', $event.target.value)" @input.debounce.400ms="cari($event.target.value)" @keydown.enter.prevent
+                                               placeholder="{{ $k === 'obat_rutin' ? 'Ketik nama obat, mis. amlodipine' : 'Ketik nama penyakit, mis. asma' }}">
+                                        @if($k === 'obat_rutin')<datalist id="{{ $listId }}">@foreach($item['saran'] as $s)<option value="{{ $s }}"></option>@endforeach</datalist>@endif
+                                        <div x-show="hasil.length" class="max-h-48 overflow-auto rounded-xl border border-slate-200">
+                                            <template x-for="i in hasil" :key="i.kode">
+                                                <button type="button" class="block w-full px-3 py-1.5 text-left text-sm hover:bg-slate-50" 
+                                                        @click="set('kode', '{{ $k }}', [...(nilai('kode', '{{ $k }}') ?? []).filter(x => x.kode !== i.kode), { ...i, status: 'active' }]);
+                                                                set('riwayat', '{{ $k }}_ket', (nilai('riwayat', '{{ $k }}_ket') ?? '').split(';').slice(0, -1).join(';')); hasil = []">
+                                                    <span class="block" x-text="i.kode + ' · ' + i.nama"></span><span class="block text-xs text-slate-500" x-show="i.label && i.label !== i.nama" x-text="i.label"></span>
+                                                </button>
+                                            </template>
+                                        </div>
+                                        <p x-show="(nilai('riwayat', '{{ $k }}_ket') ?? '').trim()" class="text-xs text-amber-700">Ketikan yang tidak dipilih dari daftar disimpan sebagai catatan, <b>tidak dikirim ke SATUSEHAT</b>.</p>
+                                    </div>
                                 @endif
                             </div>
                         </div>

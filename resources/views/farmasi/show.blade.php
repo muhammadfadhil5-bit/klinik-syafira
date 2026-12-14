@@ -31,7 +31,7 @@
                         <a href="{{ route('farmasi.etiket', $resep) }}" target="_blank" class="btn btn-secondary btn-sm"><x-icon name="printer" class="size-4" /> Etiket</a>
                     </div>
                 </div>
-                @if($k->pasien->alergi)<div class="mx-5 mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">⚠ Alergi: {{ $k->pasien->alergi }}</div>@endif
+                @if($k->pasien->alergi_lengkap)<div class="mx-5 mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">⚠ Alergi: {{ $k->pasien->alergi_lengkap }}</div>@endif
 
                 <div x-show="!edit">
                     <table class="table mt-2">

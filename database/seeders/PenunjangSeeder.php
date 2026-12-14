@@ -31,12 +31,31 @@ class PenunjangSeeder extends Seeder
             ['LAB-006', 'Widal', 50000, [['S. typhi O', null, null, null, '< 1/80'], ['S. typhi H', null, null, null, '< 1/80']]],
             ['LAB-007', 'Tes kehamilan (HCG urine)', 30000, [['HCG', null, null, null, 'Negatif']]],
         ];
+        // Kode LOINC (lampiran LOINC Laboratorium SATUSEHAT): [jenis sampel, kode panel, kode tiap parameter]
+        $loinc = [
+            'TD-001' => ['darah', null, ['2345-7']],
+            'TD-002' => ['darah', null, ['2093-3']],
+            'TD-003' => ['darah', null, ['3084-1']],
+            'LAB-001' => ['darah', '58410-2', ['718-7', '26464-8', '26515-7', '20570-8', '26453-1']],
+            'LAB-002' => ['urine', '24356-8', ['5778-6', '2887-8', '2349-9', '20455-2', '32776-7']],
+            'LAB-003' => ['darah', null, ['1558-6']],
+            'LAB-004' => ['darah', null, ['4548-4']],
+            'LAB-005' => ['darah', null, ['1920-8', '1742-6']],
+            'LAB-006' => ['darah', null, ['17566-1', '22529-2']],
+            'LAB-007' => ['urine', null, ['2112-1']],
+        ];
         foreach ($lab as $i => [$kode, $nama, $tarif, $parameter]) {
             $t = Tindakan::updateOrCreate(['kode' => $kode], ['nama' => $nama, 'kategori' => 'Laboratorium', 'jenis_penunjang' => 'lab', 'tarif' => $tarif, 'icd9_kode' => '90.59']);
             if ($t->parameters()->doesntExist()) {
                 foreach ($parameter as $u => $p) {
                     $t->parameters()->create(['nama' => $p[0], 'satuan' => $p[1], 'rujukan_min' => $p[2], 'rujukan_max' => $p[3], 'rujukan_teks' => $p[4] ?? null, 'urutan' => $u]);
                 }
+            }
+            // Hanya mengisi yang masih kosong, supaya kode yang diubah lewat layar master tidak tertimpa
+            [$spesimen, $panel, $kodeParameter] = $loinc[$kode];
+            $t->update(['spesimen' => $t->spesimen ?? $spesimen, 'loinc' => $t->loinc ?? $panel]);
+            foreach ($parameter as $u => $p) {
+                $t->parameters()->where('nama', $p[0])->whereNull('loinc')->update(['loinc' => $kodeParameter[$u]]);
             }
         }
 

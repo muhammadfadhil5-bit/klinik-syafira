@@ -11,7 +11,7 @@ class Rujukan extends Model
 
     protected $fillable = ['kunjungan_id', 'jenis', 'kd_spesialis', 'nm_spesialis', 'kd_subspesialis', 'nm_subspesialis', 'kd_sarana', 'nm_sarana',
         'kd_khusus', 'nm_khusus', 'kd_ppk', 'nm_ppk', 'alamat_ppk', 'telp_ppk', 'tgl_est_rujuk', 'tgl_akhir_rujuk', 'kd_tacc', 'alasan_tacc',
-        'catatan', 'no_rujukan', 'status', 'error', 'user_id'];
+        'catatan', 'tujuan_perawatan', 'no_rujukan', 'status', 'error', 'user_id'];
     protected $casts = ['tgl_est_rujuk' => 'date', 'tgl_akhir_rujuk' => 'date', 'kd_tacc' => 'integer'];
 
     /** Rujukan FKTP berlaku 90 hari sejak tanggal rencana rujuk. */

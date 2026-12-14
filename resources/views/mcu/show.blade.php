@@ -20,7 +20,7 @@
                 @if($m->instansi)<span>{{ $m->instansi }}@if($m->jabatan) · {{ $m->jabatan }}@endif</span>@endif
                 <span>{{ $k->penjamin->nama }}</span>
             </div>
-            @if($pasien->alergi)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $pasien->alergi }}</div>@endif
+            @if($pasien->alergi_lengkap)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $pasien->alergi_lengkap }}</div>@endif
         </div>
         <div class="flex flex-wrap gap-2">
             @if(! $k->pembayaran && in_array($k->status, ['menunggu', 'dipanggil', 'diperiksa'], true))

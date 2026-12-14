@@ -11,6 +11,18 @@ class Pasien extends Model
 {
     use HasGlobalId, MilikOutlet;
 
+    /** Alergi untuk ditampilkan ke petugas: teks bebas lama ditambah alergi berkode, tanpa dobel. */
+    public function getAlergiLengkapAttribute(): ?string
+    {
+        return collect([$this->alergi])->merge($this->alergis->pluck('nama'))->filter()
+            ->unique(fn ($a) => mb_strtolower($a))->implode(', ') ?: null;
+    }
+
+    public function alergis()
+    {
+        return $this->hasMany(PasienAlergi::class);
+    }
+
     protected $fillable = ['outlet_id', 'no_rm', 'nik', 'no_kk', 'nama_ayah', 'nama_kepala_keluarga', 'nama', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'golongan_darah',
         'agama', 'pekerjaan', 'status_nikah', 'alamat', 'telepon', 'penjamin_id', 'no_kartu', 'ihs_number', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'];
 

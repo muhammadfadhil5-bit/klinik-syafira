@@ -6,6 +6,8 @@ use App\Models\OrderPenunjang;
 use App\Models\OrderPenunjangItem;
 use App\Models\Outlet;
 use App\Services\Notif;
+use App\Services\SatuSehat\SatuSehatException;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -135,6 +137,16 @@ class PenunjangController extends Controller
             }
             $order->save();
         });
+
+        // Validasi setelah pemeriksaan terkirim: langsung susulkan ke SATUSEHAT. Sebelum itu ikut saat "Selesai".
+        $satusehat = app(SatuSehatService::class);
+        if ($data['aksi'] === 'validasi' && $jenis === 'lab' && $satusehat->autoSync() && $order->kunjungan->fresh()->ss_encounter_id) {
+            try {
+                $satusehat->kirimKunjungan($order->kunjungan->fresh());
+            } catch (SatuSehatException $e) {
+                session()->flash('warning', 'Hasil tersimpan, tetapi pengiriman ke SATUSEHAT gagal: '.$e->getMessage());
+            }
+        }
 
         return $data['aksi'] === 'validasi'
             ? redirect()->route('penunjang.index', $jenis)->with('success', 'Hasil '.$order->no_order.' divalidasi.')

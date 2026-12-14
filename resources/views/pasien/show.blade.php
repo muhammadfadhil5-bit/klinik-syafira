@@ -21,8 +21,8 @@
                         <div class="mt-1 font-mono text-sm text-brand-100">RM {{ $pasien->no_rm }}</div>
                     </div>
                 </div>
-                @if($pasien->alergi)
-                    <div class="mt-4 flex items-center gap-2 rounded-xl bg-rose-500/90 px-3 py-2 text-xs font-semibold"><x-icon name="alert" class="size-4" /> Alergi: {{ $pasien->alergi }}</div>
+                @if($pasien->alergi_lengkap)
+                    <div class="mt-4 flex items-center gap-2 rounded-xl bg-rose-500/90 px-3 py-2 text-xs font-semibold"><x-icon name="alert" class="size-4" /> Alergi: {{ $pasien->alergi_lengkap }}</div>
                 @endif
             </div>
             <dl class="divide-y divide-slate-100 text-sm">
@@ -51,6 +51,46 @@
                     <button class="btn btn-secondary btn-sm w-full"><x-icon name="search" class="size-4" /> Cek IHS Number di SATUSEHAT</button>
                 </form>
             @endif
+        </div>
+
+        <div class="card" x-data="{ kategori: 'food', q: '', items: [], kode: '', nama: '', pesan: '',
+                async cari() {
+                    this.kode = ''; this.pesan = '';
+                    if (this.q.length < 3) { this.items = []; return; }
+                    const res = await fetch('{{ route('lookup.alergi') }}?' + new URLSearchParams({ kategori: this.kategori, q: this.q }), { headers: { Accept: 'application/json' } });
+                    const data = await res.json();
+                    this.items = res.ok ? data : [];
+                    this.pesan = res.ok ? (this.items.length ? '' : 'Tidak ditemukan') : (data.message ?? 'Pencarian gagal');
+                } }">
+            <div class="card-head"><div class="card-title">Alergi berkode (SATUSEHAT)</div></div>
+            <div class="card-body space-y-3 text-sm">
+                @forelse($pasien->alergis as $al)
+                    <form method="POST" action="{{ route('pasien.alergi.destroy', [$pasien, $al]) }}" class="flex items-center justify-between gap-2" onsubmit="return confirm('Hapus alergi ini?')">
+                        @csrf @method('DELETE')
+                        <span>{{ $al->nama }} <span class="text-xs text-slate-400">{{ \App\Models\PasienAlergi::KATEGORI[$al->kategori] }} · {{ strtoupper($al->sistem) }} {{ $al->kode }}{{ $al->ss_id ? ' · terkirim' : '' }}</span></span>
+                        <button class="text-xs font-semibold text-rose-600">Hapus</button>
+                    </form>
+                @empty
+                    <p class="text-slate-400">Belum ada.</p>
+                @endforelse
+                <form method="POST" action="{{ route('pasien.alergi.store', $pasien) }}" class="space-y-2">
+                    @csrf
+                    <select name="kategori" class="input" x-model="kategori" @change="q = ''; items = []; kode = ''; pesan = ''" aria-label="Jenis alergen">
+                        @foreach(\App\Models\PasienAlergi::KATEGORI as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
+                    </select>
+                    <input type="search" class="input" x-model="q" @input.debounce.400ms="cari()" placeholder="Cari (bahasa Inggris), mis. shrimp / amox" aria-label="Cari alergen">
+                    <div x-show="items.length && !kode" class="max-h-48 overflow-auto rounded-xl border border-slate-200">
+                        <template x-for="i in items" :key="i.kode">
+                            <button type="button" class="block w-full px-3 py-1.5 text-left hover:bg-slate-50" @click="kode = i.kode; nama = i.nama; q = i.nama" x-text="i.nama"></button>
+                        </template>
+                    </div>
+                    <p x-show="pesan" x-text="pesan" class="text-xs text-slate-400"></p>
+                    <input type="hidden" name="kode" :value="kode">
+                    <input type="hidden" name="nama" :value="nama">
+                    @error('kode')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                    <button class="btn btn-primary" :disabled="!kode">Tambah alergi</button>
+                </form>
+            </div>
         </div>
 
         <div class="space-y-6 xl:col-span-2">

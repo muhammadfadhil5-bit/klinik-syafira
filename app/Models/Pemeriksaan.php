@@ -10,7 +10,7 @@ class Pemeriksaan extends Model
     use HasGlobalId;
 
     protected $fillable = ['kunjungan_id', 'tekanan_darah', 'nadi', 'suhu', 'respirasi', 'spo2', 'berat_badan', 'tinggi_badan',
-        'subjektif', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'tanggal_kontrol', 'user_id', 'final_at', 'final_by', 'hash'];
+        'subjektif', 'keluhan_snomed', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'tanggal_kontrol', 'user_id', 'final_at', 'final_by', 'hash'];
     protected $casts = ['tanggal_kontrol' => 'date', 'final_at' => 'datetime'];
 
     public function kunjungan() { return $this->belongsTo(Kunjungan::class); }

@@ -53,7 +53,7 @@ class RujukanTest extends TestCase
     {
         return $this->actingAs($this->dr)->put("/pemeriksaan/{$k->id}", [
             'tekanan_darah' => '170/100', 'subjektif' => 'Pusing', 'tindak_lanjut' => 'rujuk',
-            'diagnosa' => [['icd10_id' => $dx->id, 'jenis' => 'primer']], 'rujukan' => $rujukan, 'aksi' => $aksi,
+            'diagnosa' => [['icd10_id' => $dx->id, 'jenis' => 'primer']], 'rujukan' => $rujukan + ['tujuan_perawatan' => 'rawat_jalan'], 'aksi' => $aksi,
         ]);
     }
 

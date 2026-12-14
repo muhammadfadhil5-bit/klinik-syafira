@@ -69,7 +69,7 @@ class AsesmenTest extends TestCase
         $this->actingAs($this->dokter)->get("/pemeriksaan/{$this->kunjungan->id}")->assertOk()
             ->assertSee('Asesmen awal rawat jalan')->assertSee('Skrining gizi (MST)')->assertSee('Semua normal')
             ->assertSee('Amoksisilin')->assertSee('Guru')
-            ->assertSee('<datalist id="saran_riwayat_rpd">', false)
+            ->assertSee('<datalist id="saran_riwayat_obat_rutin">', false)
             ->assertSee('Hari pertama haid terakhir', false);
     }
 

@@ -25,7 +25,7 @@
         </table>
 
         <div class="mt-4 grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-3 print:ring-1 print:ring-slate-300">
-            <div><div class="text-xs font-bold text-rose-700">Alergi</div>{{ $pasien->alergi ?: 'Tidak ada' }}</div>
+            <div><div class="text-xs font-bold text-rose-700">Alergi</div>{{ $pasien->alergi_lengkap ?: 'Tidak ada' }}</div>
             <div><div class="text-xs font-bold text-slate-600">Riwayat penyakit dahulu</div>{{ $pasien->riwayat_penyakit ?: '-' }}</div>
             <div><div class="text-xs font-bold text-slate-600">Riwayat keluarga</div>{{ $pasien->riwayat_keluarga ?: '-' }}</div>
         </div>

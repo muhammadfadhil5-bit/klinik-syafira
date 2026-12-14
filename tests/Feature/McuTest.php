@@ -44,8 +44,8 @@ class McuTest extends TestCase
         $this->dokter = Dokter::create(['poli_id' => $poli->id, 'user_id' => $this->dokterUser->id, 'nama' => 'dr. Okupasi', 'tarif_konsul' => 75000, 'jam_praktek' => '08:00-12:00']);
         $this->umum = Penjamin::create(['nama' => 'Umum', 'jenis' => 'umum']);
         Icd10::create(['kode' => 'Z00.0', 'nama' => 'Pemeriksaan kesehatan umum']);
-        $this->darah = Tindakan::create(['kode' => 'LAB-001', 'nama' => 'Darah rutin', 'kategori' => 'Laboratorium', 'jenis_penunjang' => 'lab', 'tarif' => 60000]);
-        $this->darah->parameters()->create(['nama' => 'Hemoglobin', 'satuan' => 'g/dL', 'rujukan_min' => 12, 'rujukan_max' => 17.5]);
+        $this->darah = Tindakan::create(['kode' => 'LAB-001', 'nama' => 'Darah rutin', 'kategori' => 'Laboratorium', 'jenis_penunjang' => 'lab', 'tarif' => 60000, 'loinc' => '58410-2', 'spesimen' => 'darah']);
+        $this->darah->parameters()->create(['nama' => 'Hemoglobin', 'satuan' => 'g/dL', 'loinc' => '718-7', 'rujukan_min' => 12, 'rujukan_max' => 17.5]);
         $this->thorax = Tindakan::create(['kode' => 'RAD-001', 'nama' => 'Rontgen thorax', 'kategori' => 'Radiologi', 'jenis_penunjang' => 'rad', 'tarif' => 150000]);
         $this->paket = Tindakan::create(['kode' => 'MCU-02', 'nama' => 'MCU Karyawan', 'kategori' => Tindakan::PAKET_MCU, 'tarif' => 400000]);
         $this->paket->paketItems()->sync([$this->darah->id, $this->thorax->id]);

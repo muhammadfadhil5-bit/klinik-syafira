@@ -14,7 +14,7 @@ class Tindakan extends Model
     /** Kategori tindakan yang berupa paket medical check-up (isi paket: item lab/radiologi di mcu_paket_items). */
     public const PAKET_MCU = 'Paket MCU';
 
-    protected $fillable = ['kode', 'nama', 'kategori', 'jenis_penunjang', 'icd9_kode', 'tarif', 'is_active'];
+    protected $fillable = ['kode', 'nama', 'kategori', 'jenis_penunjang', 'icd9_kode', 'loinc', 'spesimen', 'tarif', 'is_active'];
 
     protected $casts = ['is_active' => 'boolean', 'tarif' => 'decimal:2'];
 

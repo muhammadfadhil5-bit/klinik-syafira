@@ -23,7 +23,7 @@
                 <span>Masuk {{ $p->masuk_at->format('d/m H:i') }}</span><span>{{ $k->dokter->nama }}</span><span>{{ $k->penjamin->nama }}</span>
             </div>
             <div class="mt-1 text-sm"><b>Keluhan:</b> {{ $k->keluhan }}</div>
-            @if($ibu->alergi)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $ibu->alergi }}</div>@endif
+            @if($ibu->alergi_lengkap)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $ibu->alergi_lengkap }}</div>@endif
         </div>
         <div class="flex flex-wrap gap-2">
             <a href="{{ route('pemeriksaan.edit', $k) }}" class="btn btn-secondary"><x-icon name="stethoscope" class="size-4" /> Pemeriksaan & tindakan</a>

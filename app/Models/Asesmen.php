@@ -127,8 +127,48 @@ class Asesmen extends Model
                     $hasil[$bagian][$kode] = $nilai;
                 }
                 if ($ket !== null && ($item['ket'] ?? false)) {
-                    $hasil[$bagian][$kode.'_ket'] = mb_substr($ket, 0, 300);
+                    $hasil[$bagian][$kode.'_ket'] = mb_substr($ket, 0, array_key_exists($kode, self::DAFTAR_KODE) ? 1000 : 300);
                 }
+            }
+        }
+
+        $kode = self::bersihkanKode((array) ($isian['kode'] ?? []), $hasil['riwayat'] ?? []);
+
+        // Nama pilihan berkode ikut tercatat di keterangan, supaya terbaca di resume & cetakan
+        foreach ($kode as $item => $baris) {
+            $teks = array_filter(array_map('trim', explode(';', $hasil['riwayat'][$item.'_ket'] ?? '')));
+            $hasil['riwayat'][$item.'_ket'] = mb_substr(implode('; ', array_unique([...$teks, ...array_column($baris, 'label')])), 0, 1000);
+        }
+
+        return $hasil + ($kode ? ['kode' => $kode] : []);
+    }
+
+    /** Daftar resmi untuk isian riwayat berkode (obat memakai pencarian KFA). */
+    public const DAFTAR_KODE = ['rpd' => 'snomed_riwayat', 'rpk' => 'snomed_riwayat_keluarga', 'obat_rutin' => null];
+
+    /**
+     * Kode SATUSEHAT untuk riwayat; hanya disimpan bila jawabannya "ya". Nama SNOMED diambil dari daftar resmi.
+     *
+     * @return array<string, list<array<string, string>>>
+     */
+    private static function bersihkanKode(array $isian, array $riwayat): array
+    {
+        $hasil = [];
+        foreach (self::DAFTAR_KODE as $item => $daftar) {
+            if (($riwayat[$item] ?? null) !== 'ya') {
+                continue;
+            }
+            foreach (array_slice(array_values((array) ($isian[$item] ?? [])), 0, 20) as $baris) {
+                $kode = (string) ($baris['kode'] ?? '');
+                $nama = $daftar ? config("$daftar.$kode") : (preg_match('/^9[23]\d{6}$/', $kode) ? mb_substr(trim((string) ($baris['nama'] ?? '')), 0, 200) : null);
+                if (! $nama) {
+                    continue;
+                }
+                $hasil[$item][$kode] = ['kode' => $kode, 'nama' => $nama, 'label' => config("snomed_riwayat_id.$item.$kode", $nama)]
+                    + ($item === 'rpd' ? ['status' => ($baris['status'] ?? '') === 'inactive' ? 'inactive' : 'active'] : []);
+            }
+            if (isset($hasil[$item])) {
+                $hasil[$item] = array_values($hasil[$item]);
             }
         }
 

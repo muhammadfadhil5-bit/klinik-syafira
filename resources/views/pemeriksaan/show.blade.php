@@ -12,7 +12,7 @@
             <div><span class="inline-block w-28 text-slate-500">Poli</span>: {{ $kunjungan->poli->nama }}</div>
             <div><span class="inline-block w-28 text-slate-500">JK / Umur</span>: {{ $p->jenis_kelamin }} / {{ $p->umur }}</div>
             <div><span class="inline-block w-28 text-slate-500">Dokter</span>: {{ $kunjungan->dokter->nama }}</div>
-            <div><span class="inline-block w-28 text-slate-500">Alergi</span>: {{ $p->alergi ?: '-' }}</div>
+            <div><span class="inline-block w-28 text-slate-500">Alergi</span>: {{ $p->alergi_lengkap ?: '-' }}</div>
             <div><span class="inline-block w-28 text-slate-500">Penjamin</span>: {{ $kunjungan->penjamin->nama }}</div>
         </div>
         @if($pm)

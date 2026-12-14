@@ -191,4 +191,26 @@ class PersalinanTest extends TestCase
         $this->actingAs($this->bidan)->get('/persalinan')->assertNotFound();
         $this->actingAs($this->bidan)->get('/dashboard')->assertOk()->assertDontSee(route('persalinan.index'));
     }
+
+    public function test_data_persalinan_ibu_dikirim_ke_satusehat_tanpa_ganda(): void
+    {
+        config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
+        $this->dokter->update(['nik' => '3201000000000011']);
+        $p = $this->datang(['nik' => '3201000000000123']);
+        $p->update(['lengkap_at' => now(), 'lahir_at' => now(), 'plasenta_at' => now(), 'jenis_persalinan' => 'spontan']);
+
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$p->kunjungan_id}", [
+            'aksi' => 'selesai', 'tindak_lanjut' => 'pulang',
+            'diagnosa' => [['icd10_id' => Icd10::create(['kode' => 'O80.9', 'nama' => 'Single spontaneous delivery'])->id, 'jenis' => 'primer']],
+        ])->assertSessionHasNoErrors();
+        $k = $p->kunjungan->fresh();
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+
+        $kode = fn () => \App\Models\SatuSehatLog::where('method', 'POST')->where('endpoint', 'like', 'Observation%')->get()
+            ->map(fn ($l) => json_decode($l->request, true)['code']['coding'][0]['code'])->all();
+        $this->assertEqualsCanonicalizing(['18185-9', '93857-1', '11996-6', '11977-6', '69043-8', '57071-3', '249160009', 'OC000018', 'OC000019'], $kode());
+
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k->fresh());
+        $this->assertCount(9, $kode());
+    }
 }

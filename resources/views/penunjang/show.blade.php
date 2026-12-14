@@ -19,7 +19,7 @@
             </div>
             @if($k->diagnosas->isNotEmpty())<div class="mt-1 text-xs text-slate-500">Diagnosa: {{ $k->diagnosas->map(fn ($d) => $d->icd10->kode.' '.$d->icd10->nama)->implode('; ') }}</div>@endif
             @if($order->catatan_klinis)<div class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Catatan klinis: {{ $order->catatan_klinis }}</div>@endif
-            @if($p->alergi)<div class="mt-2 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $p->alergi }}</div>@endif
+            @if($p->alergi_lengkap)<div class="mt-2 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $p->alergi_lengkap }}</div>@endif
         </div>
         <div class="flex flex-wrap gap-2">
             @if($order->status === 'diminta')

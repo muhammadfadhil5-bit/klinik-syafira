@@ -108,6 +108,7 @@ class PemeriksaanController extends Controller
             'berat_badan' => 'nullable|numeric|between:0.5,400',
             'tinggi_badan' => 'nullable|numeric|between:30,250',
             'subjektif' => 'nullable|string|max:3000',
+            'keluhan_snomed' => ['nullable', Rule::in(array_keys(config('snomed_keluhan')))],
             'objektif' => 'nullable|string|max:3000',
             'asesmen' => 'nullable|string|max:3000',
             'plan' => 'nullable|string|max:3000',
@@ -206,7 +207,7 @@ class PemeriksaanController extends Controller
 
             $kunjungan->pemeriksaan()->updateOrCreate([], collect($data)->only([
                 'tekanan_darah', 'nadi', 'suhu', 'respirasi', 'spo2', 'berat_badan', 'tinggi_badan',
-                'subjektif', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'tanggal_kontrol',
+                'subjektif', 'keluhan_snomed', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'tanggal_kontrol',
             ])->all() + ['user_id' => auth()->id()]);
 
             $kunjungan->diagnosas()->delete();
@@ -329,6 +330,7 @@ class PemeriksaanController extends Controller
             $p.'alamat_ppk' => 'nullable|string|max:255',
             $p.'telp_ppk' => 'nullable|string|max:30',
             $p.'catatan' => 'nullable|string|max:1000',
+            $p.'tujuan_perawatan' => "$wajib|in:rawat_jalan,rawat_inap",
         ];
         if ($jenis === 'manual') {
             $rules[$p.'nm_spesialis'] = "$wajib|string|max:100";
@@ -349,6 +351,7 @@ class PemeriksaanController extends Controller
         }
 
         $r = $request->validate($rules, [
+            $p.'tujuan_perawatan.required' => 'Pilih rujukan untuk rawat jalan atau rawat inap.',
             $p.'nm_ppk.required' => 'Pilih / isi faskes tujuan rujukan.',
             $p.'kd_ppk.required' => 'Pilih faskes rujukan dari daftar PCare.',
             $p.'kd_subspesialis.required' => 'Pilih spesialis / sub-spesialis tujuan.',

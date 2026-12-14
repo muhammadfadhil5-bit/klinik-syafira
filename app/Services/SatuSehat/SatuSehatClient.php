@@ -80,6 +80,50 @@ class SatuSehatClient
     public function post(string $path, array $body, ?int $kunjunganId = null): SatuSehatResponse { return $this->request('POST', $path, $body, $kunjunganId); }
     public function put(string $path, array $body, ?int $kunjunganId = null): SatuSehatResponse { return $this->request('PUT', $path, $body, $kunjunganId); }
 
+    /** Zat aktif obat (kode KFA 91…) yang namanya cocok, diambil dari produk KFA. */
+    public function zatAktifKfa(string $q): array
+    {
+        $url = str_replace('/fhir-r4/v1', '/kfa-v2', $this->baseUrl()).'/products/all?'
+            .http_build_query(['page' => 1, 'size' => 100, 'product_type' => 'farmasi', 'keyword' => $q]);
+        try {
+            [$status, $raw] = ($this->transport)('GET', $url, ['Authorization' => 'Bearer '.$this->token(), 'Accept' => 'application/json'], null, false);
+        } catch (ConnectionException $e) {
+            throw new SatuSehatException('Tidak dapat terhubung ke KFA.', 0, $e);
+        }
+        if ($status >= 300) {
+            throw new SatuSehatException("Pencarian KFA gagal ($status).");
+        }
+
+        return collect(json_decode($raw, true)['items']['data'] ?? [])->flatMap(fn ($p) => $p['active_ingredients'] ?? [])
+            ->filter(fn ($z) => mb_stripos($z['zat_aktif'] ?? '', $q) !== false)->unique('kfa_code')
+            ->map(fn ($z) => ['kode' => (string) $z['kfa_code'], 'nama' => Str::title(mb_strtolower($z['zat_aktif']))])->values()->all();
+    }
+
+    /**
+     * Obat KFA untuk riwayat pengobatan: templat (92, tanpa merek) lalu produk (93, bermerek).
+     *
+     * @return list<array{kode:string, nama:string}>
+     */
+    public function obatKfa(string $q): array
+    {
+        $url = str_replace('/fhir-r4/v1', '/kfa-v2', $this->baseUrl()).'/products/all?'
+            .http_build_query(['page' => 1, 'size' => 50, 'product_type' => 'farmasi', 'keyword' => $q]);
+        try {
+            [$status, $raw] = ($this->transport)('GET', $url, ['Authorization' => 'Bearer '.$this->token(), 'Accept' => 'application/json'], null, false);
+        } catch (ConnectionException $e) {
+            throw new SatuSehatException('Tidak dapat terhubung ke KFA.', 0, $e);
+        }
+        if ($status >= 300) {
+            throw new SatuSehatException("Pencarian KFA gagal ($status).");
+        }
+        $produk = collect(json_decode($raw, true)['items']['data'] ?? []);
+        $templat = $produk->pluck('product_template')->filter()->unique('kfa_code')
+            ->map(fn ($t) => ['kode' => (string) $t['kfa_code'], 'nama' => (string) ($t['display_name'] ?? $t['name'])]);
+
+        return $templat->concat($produk->map(fn ($p) => ['kode' => (string) ($p['kfa_code'] ?? ''), 'nama' => (string) ($p['name'] ?? '')]))
+            ->filter(fn ($o) => $o['kode'] !== '')->values()->all();
+    }
+
     public function request(string $method, string $path, ?array $body = null, ?int $kunjunganId = null, bool $retry = true): SatuSehatResponse
     {
         $token = $this->token();

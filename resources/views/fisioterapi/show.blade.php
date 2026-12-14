@@ -22,7 +22,7 @@
                 @if($p->fisioterapis)<span>Fisioterapis {{ $p->fisioterapis->name }}</span>@endif
             </div>
             <div class="mt-1 text-sm"><b>Diagnosa:</b> {{ $p->diagnosa_medis }}@if($p->icd10) <span class="font-mono text-xs text-brand-700">({{ $p->icd10->kode }})</span>@endif</div>
-            @if($pasien->alergi)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $pasien->alergi }}</div>@endif
+            @if($pasien->alergi_lengkap)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $pasien->alergi_lengkap }}</div>@endif
         </div>
         <div class="flex flex-wrap gap-2">
             @if($aktif)<a href="{{ route('fisioterapi.edit', $p) }}" class="btn btn-secondary"><x-icon name="edit" class="size-4" /> Ubah program</a>@endif

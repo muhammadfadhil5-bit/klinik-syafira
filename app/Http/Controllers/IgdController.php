@@ -10,6 +10,8 @@ use App\Models\Pasien;
 use App\Models\Penjamin;
 use App\Models\Poli;
 use App\Services\Notif;
+use App\Services\SatuSehat\SatuSehatException;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -199,6 +201,17 @@ class IgdController extends Controller
         ], ['catatan_disposisi.required_if' => 'Isi keterangan (tujuan rujukan / waktu & sebab kematian / alasan APS).']);
 
         $kunjungan->triase()->firstOrFail()->update($data + ['disposisi_at' => now()]);
+
+        // Keputusan akhir setelah data terkirim: susulkan ke SATUSEHAT. Gagal kirim tidak menghentikan pelayanan.
+        $satusehat = app(SatuSehatService::class);
+        $k = $kunjungan->fresh();
+        if ($satusehat->autoSync() && $k->ss_encounter_id) {
+            try {
+                $satusehat->kirimKunjungan($k);
+            } catch (SatuSehatException $e) {
+                session()->flash('warning', 'Disposisi tersimpan, tetapi pengiriman ke SATUSEHAT gagal: '.$e->getMessage());
+            }
+        }
 
         if ($data['disposisi'] === 'rawat_inap' && Outlet::aktif()->rawat_inap) {
             return redirect()->route('rawat-inap.create', ['kunjungan_id' => $kunjungan->id]);

@@ -43,7 +43,7 @@
                 <span>{{ $kunjungan->poli->nama }} · {{ $kunjungan->dokter->nama }}</span>
             </div>
         </div>
-        @if($p->alergi)<div class="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 ring-1 ring-rose-200"><x-icon name="alert" class="size-4" /> Alergi: {{ $p->alergi }}</div>@endif
+        @if($p->alergi_lengkap)<div class="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 ring-1 ring-rose-200"><x-icon name="alert" class="size-4" /> Alergi: {{ $p->alergi_lengkap }}</div>@endif
     </div>
 
     @if($s = $kunjungan->skrining)
@@ -110,6 +110,21 @@
                     <div class="card">
                         <div class="card-head"><div class="card-title">Catatan SOAP</div></div>
                         <div class="card-body grid gap-4 md:grid-cols-2">
+                            {{-- Keluhan utama berkode SNOMED CT untuk SATUSEHAT (opsional) --}}
+                            <div class="md:col-span-2" x-data="{ cari: '' }">
+                                <label class="label" for="keluhan_snomed">Keluhan utama (SNOMED CT, untuk SATUSEHAT)</label>
+                                <div class="grid gap-2 md:grid-cols-2">
+                                    <input type="search" class="input" x-model="cari" placeholder="Cari, mis. demam atau fever" aria-label="Cari keluhan utama">
+                                    <select id="keluhan_snomed" name="keluhan_snomed" class="input">
+                                        <option value="">— tidak diisi —</option>
+                                        @foreach(collect(config('snomed_keluhan'))->sortBy(fn ($v) => mb_strtolower($v[1] ?: $v[0])) as $kode => [$nama, $arti])
+                                            <option value="{{ $kode }}" @selected((string) old('keluhan_snomed', $pm?->keluhan_snomed) === (string) $kode)
+                                                :hidden="cari && ! {{ Js::from(mb_strtolower($arti.' '.$nama)) }}.includes(cari.toLowerCase())">{{ $arti ?: $nama }} ({{ $nama }})</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                @error('keluhan_snomed')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+                            </div>
                             <x-field name="subjektif" label="S — Subjektif (anamnesa)" type="textarea" rows="4" :value="$pm?->subjektif ?? $kunjungan->keluhan" />
                             <x-field name="objektif" label="O — Objektif (pemeriksaan fisik)" type="textarea" rows="4" :value="$pm?->objektif" />
                             <x-field name="asesmen" label="A — Asesmen" type="textarea" rows="4" :value="$pm?->asesmen" />
@@ -260,7 +275,7 @@
                 <div x-show="tab==='rx'" x-cloak class="card">
                     <div class="card-head"><div class="card-title">Resep obat</div><span class="text-sm font-bold text-slate-700" x-text="rupiah(totalRx)"></span></div>
                     <div class="card-body">
-                        @if($p->alergi)<div class="mb-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">⚠ Perhatikan alergi pasien: {{ $p->alergi }}</div>@endif
+                        @if($p->alergi_lengkap)<div class="mb-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">⚠ Perhatikan alergi pasien: {{ $p->alergi_lengkap }}</div>@endif
                         <div x-data="lookup('{{ route('lookup.obat') }}')" class="relative">
                             <input x-model="q" @input.debounce.250ms="search" @click.outside="open=false" class="input" placeholder="Cari nama obat…">
                             <div x-show="open" x-cloak class="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200">

@@ -14,7 +14,7 @@
     </x-page-header>
 
     @if($errors->any())<div class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200">@foreach($errors->all() as $e)<div>{{ $e }}</div>@endforeach</div>@endif
-    @if($p->alergi)<div class="mb-4 flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 ring-1 ring-rose-200"><x-icon name="alert" class="size-4" /> Alergi: {{ $p->alergi }}</div>@endif
+    @if($p->alergi_lengkap)<div class="mb-4 flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 ring-1 ring-rose-200"><x-icon name="alert" class="size-4" /> Alergi: {{ $p->alergi_lengkap }}</div>@endif
 
     <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-stat label="Tempat tidur" :value="$ri->bed?->kode ?? '—'" icon="layers" color="sky" :sub="$ri->bed ? $ri->bed->ruang->nama.' · '.$ri->bed->ruang->kelasLabel() : null" />

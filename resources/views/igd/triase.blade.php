@@ -17,7 +17,7 @@
                 <span>Tiba {{ $t->tiba_at->format('H:i') }} ({{ $t->tiba_at->diffForHumans() }})</span><span>{{ \App\Models\IgdTriase::CARA_DATANG[$t->cara_datang] ?? '' }}</span>
             </div>
             <div class="mt-1 text-sm"><b>Keluhan:</b> {{ $kunjungan->keluhan }}</div>
-            @if($p->alergi)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $p->alergi }}</div>@endif
+            @if($p->alergi_lengkap)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $p->alergi_lengkap }}</div>@endif
         </div>
     </div>
 

@@ -129,7 +129,7 @@ class SatuSehatService
 
     public function kirimKunjungan(Kunjungan $k): Kunjungan
     {
-        $k->loadMissing(['pasien', 'dokter', 'poli', 'pemeriksaan', 'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'imunisasis.vaksin', 'skrining']);
+        $k->loadMissing(['pasien', 'dokter', 'poli', 'pemeriksaan', 'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'imunisasis.vaksin', 'skrining', 'triase', 'persalinan']);
         if (! $k->pemeriksaan?->isFinal()) {
             throw new SatuSehatException('Rekam medis kunjungan ini belum difinalisasi.');
         }
@@ -215,7 +215,11 @@ class SatuSehatService
                 $ids = $this->kirimSkrining($k, $ids, $patient, $practitioner, $enc, $tiba);
             }
 
-            // 4. Encounter finished + diagnosis
+            // 4. Encounter finished + diagnosis (dikirim ulang bila keputusan akhir IGD berubah)
+            $disposisi = $k->poli?->igd ? $k->triase?->disposisi : null;
+            if (($ids['disposisi'] ?? null) !== $disposisi) {
+                unset($ids['finished']);
+            }
             if (empty($ids['finished'])) {
                 $body = ['id' => $ids['encounter']] + $this->encounter($k, $ref, 'finished', $tiba, $mulai, $selesai);
                 $body['diagnosis'] = $k->diagnosas->sortBy(fn ($d) => $d->jenis === 'primer' ? 0 : 1)->values()->map(fn ($d, $i) => [
@@ -228,6 +232,9 @@ class SatuSehatService
                     throw new SatuSehatException('Encounter selesai: '.$res->error());
                 }
                 $ids['finished'] = true;
+                if ($disposisi) {
+                    $ids['disposisi'] = $disposisi;
+                }
             }
 
             // 5. Procedure per tindakan (ICD-9-CM)
@@ -412,6 +419,69 @@ class SatuSehatService
                 $ids['careplan'] = $res->id();
                 $this->simpan($k, $ids);
             }
+
+            // 8. Keluhan utama (Condition problem-list-item, SNOMED CT). Bukan diagnosa kunjungan.
+            $keluhan = $k->pemeriksaan->keluhan_snomed;
+            if ($keluhan && isset(config('snomed_keluhan')[$keluhan]) && empty($ids['keluhan'])) {
+                $res = $this->client->post('Condition', [
+                    'resourceType' => 'Condition',
+                    'clinicalStatus' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/condition-clinical', 'code' => 'active', 'display' => 'Active']]],
+                    'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/condition-category', 'code' => 'problem-list-item', 'display' => 'Problem List Item']]]],
+                    'code' => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => (string) $keluhan, 'display' => config('snomed_keluhan')[$keluhan][0]]]]
+                        + (filled($k->keluhan) ? ['text' => $k->keluhan] : []),
+                    'subject' => $ref['subject'],
+                    'encounter' => $enc,
+                    'recordedDate' => $selesai->toIso8601String(),
+                ], $k->id);
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException('Keluhan utama: '.$res->error());
+                }
+                $ids['keluhan'] = $res->id();
+                $this->simpan($k, $ids);
+            }
+
+            // 9. Alergi berkode, sekali per pasien (id disimpan di baris alerginya)
+            foreach ($k->pasien->alergis()->whereNull('ss_id')->get() as $al) {
+                $res = $this->client->post('AllergyIntolerance', [
+                    'resourceType' => 'AllergyIntolerance',
+                    'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/allergy/'.$this->org(), 'use' => 'official', 'value' => $al->uuid]],
+                    'clinicalStatus' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical', 'code' => 'active', 'display' => 'Active']]],
+                    'category' => [$al->kategori],
+                    'code' => ['coding' => [['system' => $al->sistem === 'kfa' ? self::KFA : 'http://snomed.info/sct', 'code' => $al->kode, 'display' => $al->nama]]],
+                    'patient' => $ref['subject'],
+                    'encounter' => $enc,
+                    'recordedDate' => $selesai->toIso8601String(),
+                    'recorder' => ['reference' => "Practitioner/$practitioner"],
+                ], $k->id);
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException("Alergi {$al->nama}: ".$res->error());
+                }
+                $al->update(['ss_id' => $res->id()]);
+                $ids['alergi'][$al->id] = $res->id();
+                $this->simpan($k, $ids);
+            }
+
+            // 10. Rencana tindak lanjut (kontrol / rujukan keluar)
+            $dokter = ['reference' => "Practitioner/$practitioner", 'display' => $k->dokter->nama];
+            array_push($lewati, ...$this->kirimTindakLanjut($k, $ids, $ref['subject'], $enc, $dokter, $location, $selesai));
+
+            // 11. Riwayat penyakit pribadi, keluarga, dan pengobatan (berkode) dari asesmen awal
+            $this->kirimRiwayat($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
+
+            // 12. Hasil laboratorium yang sudah divalidasi
+            array_push($lewati, ...(new SatuSehatLab($this->client))->kirim($k, [
+                'subject' => $ref['subject'], 'encounter' => $enc, 'practitioner' => ['reference' => "Practitioner/$practitioner"],
+            ]));
+
+            // 13. Persalinan (data ibu)
+            array_push($lewati, ...(new SatuSehatPersalinan($this->client))->kirim($k, $ids, ['subject' => $ref['subject'], 'encounter' => $enc, 'dokter' => $dokter],
+                fn (array $baru) => $this->simpan($k, $baru)));
+
+            // 14. Triase IGD
+            if ($k->poli?->igd) {
+                (new SatuSehatIgd($this->client))->kirim($k, $ids, ['subject' => $ref['subject'], 'encounter' => $enc, 'dokter' => $dokter, 'org' => $this->org()],
+                    fn (array $baru) => $this->simpan($k, $baru));
+            }
         } catch (SatuSehatException $e) {
             $k->update(['ss_status' => 'gagal', 'ss_resources' => $ids ?: null, 'ss_error' => mb_substr($e->getMessage(), 0, 500), 'ss_synced_at' => now()]);
             throw $e;
@@ -533,8 +603,10 @@ class SatuSehatService
 
     private function encounter(Kunjungan $k, array $ref, string $status, Carbon $tiba, Carbon $mulai, Carbon $selesai): array
     {
+        $triase = $k->poli?->igd && $k->triase?->triase_at ? $k->triase->triase_at->copy()->max($tiba)->min($mulai) : null;
         $history = [
-            ['status' => 'arrived', 'period' => ['start' => $tiba->toIso8601String(), 'end' => $mulai->toIso8601String()]],
+            ['status' => 'arrived', 'period' => ['start' => $tiba->toIso8601String(), 'end' => ($triase ?? $mulai)->toIso8601String()]],
+            ...($triase ? [['status' => 'triaged', 'period' => ['start' => $triase->toIso8601String(), 'end' => $mulai->toIso8601String()]]] : []),
             ['status' => 'in-progress', 'period' => ['start' => $mulai->toIso8601String()] + ($status === 'finished' ? ['end' => $selesai->toIso8601String()] : [])],
         ];
         if ($status === 'finished') {
@@ -551,7 +623,164 @@ class SatuSehatService
             'period' => ['start' => $tiba->toIso8601String()] + ($status === 'finished' ? ['end' => $selesai->toIso8601String()] : []),
             'statusHistory' => $history,
             'serviceProvider' => ['reference' => 'Organization/'.$this->org()],
-        ] + $ref;
+        ] + ($status === 'finished' ? ($k->poli?->igd ? $this->caraKeluarIgd($k) : $this->caraKeluar($k)) : []) + $ref;
+    }
+
+    /** Playbook bab 3 (anamnesis) & contoh Postman resmi "03. Anamnesis". */
+    private function kirimRiwayat(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, Carbon $waktu): void
+    {
+        $kode = $k->asesmenAwal()->first()?->data['kode'] ?? [];
+        $snomed = fn (array $r) => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => $r['kode'], 'display' => $r['nama']]]];
+        $pada = $waktu->toIso8601String();
+        $kirim = [];
+
+        foreach ($kode['rpd'] ?? [] as $r) {
+            $kirim["rpd-{$r['kode']}"] = ['Condition', [
+                'clinicalStatus' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/condition-clinical', 'code' => $r['status'], 'display' => ucfirst($r['status'])]]],
+                'category' => [['coding' => [['system' => 'http://terminology.kemkes.go.id', 'code' => 'previous-condition', 'display' => 'Previous Condition']]]],
+                'code' => $snomed($r),
+                'subject' => $subject,
+                'encounter' => $enc,
+                'recordedDate' => $pada,
+                'recorder' => $dokter,
+            ]];
+        }
+        foreach ($kode['rpk'] ?? [] as $r) {
+            $kirim["rpk-{$r['kode']}"] = ['FamilyMemberHistory', [
+                'status' => 'completed',
+                'patient' => $subject,
+                'date' => $pada,
+                'relationship' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-RoleCode', 'code' => 'FAMMEMB', 'display' => 'family member']]],
+                'condition' => [['code' => $snomed($r)]],
+            ]];
+        }
+        foreach ($kode['obat_rutin'] ?? [] as $r) {
+            $kirim["obat-{$r['kode']}"] = ['MedicationStatement', [
+                'status' => 'active',
+                'category' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/medication-statement-category', 'code' => 'community', 'display' => 'Community']]],
+                'medicationCodeableConcept' => ['coding' => [['system' => 'http://sys-ids.kemkes.go.id/kfa', 'code' => $r['kode'], 'display' => $r['nama']]]],
+                'subject' => $subject,
+                'context' => ['reference' => $enc['reference']],
+                'effectiveDateTime' => $pada,
+                'dateAsserted' => $pada,
+                'informationSource' => $subject,
+            ]];
+        }
+
+        foreach ($kirim as $kunci => [$resource, $body]) {
+            if (! empty($ids['riwayat'][$kunci])) {
+                continue;
+            }
+            $res = $this->client->post($resource, ['resourceType' => $resource] + $body, $k->id);
+            if (! $res->ok() || ! $res->id()) {
+                throw new SatuSehatException("Riwayat $resource: ".$res->error());
+            }
+            $ids['riwayat'][$kunci] = $res->id();
+            $this->simpan($k, $ids);
+        }
+    }
+
+    /** Cara keluar rawat jalan (Playbook bab 26–27): dirujuk, atau pulang atas persetujuan dokter. */
+    private function caraKeluar(Kunjungan $k): array
+    {
+        [$kode, $nama] = $k->pemeriksaan->tindak_lanjut === 'rujuk' ? ['other-hcf', 'Other healthcare facility'] : ['home', 'Home'];
+
+        return ['hospitalization' => ['dischargeDisposition' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/discharge-disposition', 'code' => $kode, 'display' => $nama]]]]];
+    }
+
+    /** Playbook IGD bab 26–27. Rawat inap tidak punya kode cara keluar. */
+    private function caraKeluarIgd(Kunjungan $k): array
+    {
+        $t = $k->triase;
+        if ($t?->level === 0) {
+            return ['reasonCode' => [['coding' => [['system' => 'http://snomed.info/sct', 'code' => '63238001', 'display' => 'Dead on arrival at hospital']]]]];
+        }
+        $hl7 = 'http://terminology.hl7.org/CodeSystem/discharge-disposition';
+        $kemkes = 'http://terminology.kemkes.go.id/CodeSystem/discharge-disposition';
+        $baris = match ($t?->disposisi) {
+            'pulang' => [$hl7, 'home', 'Home'],
+            'aps' => [$hl7, 'aadvice', 'Left against advice'],
+            'rujuk' => [$hl7, 'other-hcf', 'Other healthcare facility'],
+            'meninggal' => $t->tiba_at->diffInHours($t->disposisi_at ?? now()) < 48
+                ? [$kemkes, 'exp-lt48h', 'Meninggal < 48 jam'] : [$kemkes, 'exp-gt48h', 'Meninggal > 48 jam'],
+            default => null,
+        };
+
+        return $baris ? ['hospitalization' => ['dischargeDisposition' => ['coding' => [['system' => $baris[0], 'code' => $baris[1], 'display' => $baris[2]]]]]] : [];
+    }
+
+    /**
+     * Rencana tindak lanjut (Playbook bab 24–25, contoh Postman resmi "18. Rencana Tindak Lanjut"):
+     * kontrol, atau rujukan keluar; rujukan rawat inap disertai Surat Perintah Rawat Inap.
+     *
+     * @return list<string> yang dilewati
+     */
+    private function kirimTindakLanjut(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, string $location, Carbon $waktu): array
+    {
+        // IGD memakai keputusan akhir (disposisi), bukan tindak lanjut di layar pemeriksaan
+        $rencana = $k->poli?->igd
+            ? ['rawat_inap' => 'rawat_inap', 'rujuk' => 'rujuk'][$k->triase?->disposisi ?? ''] ?? null
+            : $k->pemeriksaan->tindak_lanjut;
+        if (! in_array($rencana, ['kontrol', 'rujuk', 'rawat_inap'], true)) {
+            return [];
+        }
+        $rujukan = $rencana === 'rujuk' ? $k->rujukan()->first() : null;
+        if ($rencana === 'rujuk' && ! $rujukan?->tujuan_perawatan) {
+            return ['rencana rujukan (belum dipilih rawat jalan / rawat inap)'];
+        }
+
+        $snomed = fn (string $code, string $display) => [['system' => 'http://snomed.info/sct', 'code' => $code, 'display' => $display]];
+        $dasar = [
+            'resourceType' => 'ServiceRequest',
+            'status' => 'active',
+            'subject' => $subject,
+            'encounter' => $enc,
+            'authoredOn' => $waktu->toIso8601String(),
+            'requester' => $dokter,
+            'performer' => [$dokter],
+            'reasonCode' => $k->diagnosas->sortBy(fn ($d) => $d->jenis === 'primer' ? 0 : 1)->values()
+                ->map(fn ($d) => ['coding' => [['system' => 'http://hl7.org/fhir/sid/icd-10', 'code' => $d->icd10->kode, 'display' => $d->icd10->nama]]])->all(),
+        ];
+        $tanggal = ($rujukan ? $rujukan->tgl_est_rujuk : $k->pemeriksaan->tanggal_kontrol)?->copy()->startOfDay()->toIso8601String();
+        $inap = $rencana === 'rawat_inap' || $rujukan?->tujuan_perawatan === 'rawat_inap';
+        [$kode, $nama] = match (true) {
+            $inap => ['737481003', 'Inpatient care management'],
+            $rujukan === null => ['185389009', 'Follow-up visit'],
+            default => ['737492002', 'Outpatient care management'],
+        };
+
+        $kirim = ['tindak_lanjut' => [
+            'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/servicerequest/'.$this->org(), 'value' => $k->no_registrasi.'-TL']],
+            'intent' => 'original-order',
+            'category' => [['coding' => $snomed('3457005', 'Patient referral')]],
+            'code' => ['coding' => $snomed($kode, $nama)],
+        ] + ($tanggal ? ['occurrenceDateTime' => $tanggal] : [])
+          + ($rujukan
+                // Tujuan diketik bebas: dikirim sebagai teks (bab 25, "Lain-lain")
+                ? ['locationCode' => [['text' => implode(' · ', array_filter([$rujukan->nm_ppk, $rujukan->tujuanLabel()]))]]]
+                : ['locationReference' => [['reference' => "Location/$location", 'display' => $k->poli->nama]]])];
+        if ($inap) {
+            $kategori = fn (string $code, string $display) => ['coding' => [['system' => 'http://terminology.kemkes.go.id', 'code' => $code, 'display' => $display]]];
+            $kirim['spri'] = [
+                'intent' => 'order',
+                'category' => [$kategori('inpatient-admission', 'Admisi Rawat Inap')],
+                'code' => $kategori('spri', 'Surat Perintah Rawat Inap'),
+            ] + ($tanggal ? ['occurrencePeriod' => ['start' => $tanggal]] : []);
+        }
+
+        foreach ($kirim as $kunci => $body) {
+            if (! empty($ids[$kunci])) {
+                continue;
+            }
+            $res = $this->client->post('ServiceRequest', $dasar + $body, $k->id);
+            if (! $res->ok() || ! $res->id()) {
+                throw new SatuSehatException("Rencana tindak lanjut ($kunci): ".$res->error());
+            }
+            $ids[$kunci] = $res->id();
+            $this->simpan($k, $ids);
+        }
+
+        return [];
     }
 
     /** @return array{0:Carbon,1:Carbon,2:Carbon} waktu tiba, mulai diperiksa, selesai */

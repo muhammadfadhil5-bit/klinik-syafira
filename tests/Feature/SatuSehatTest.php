@@ -307,6 +307,38 @@ class SatuSehatTest extends TestCase
         $this->assertGreaterThan($id('MedicationRequest'), $id('CarePlan'), 'Kegagalan CarePlan tidak boleh menahan resep');
     }
 
+    public function test_keluhan_utama_snomed_terkirim_setelah_resep_dan_tidak_dobel(): void
+    {
+        $k = $this->selesai($this->resepTindakan() + ['keluhan_snomed' => '386661006']);
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $c = collect($this->payload('Condition'))->first(fn ($c) => $c['category'][0]['coding'][0]['code'] === 'problem-list-item');
+        $this->assertSame(['system' => 'http://snomed.info/sct', 'code' => '386661006', 'display' => 'Fever'], $c['code']['coding'][0]);
+        $this->assertSame('active', $c['clinicalStatus']['coding'][0]['code']);
+        $this->assertSame('Encounter/'.$k->ss_encounter_id, $c['encounter']['reference']);
+        $this->assertNotEmpty($k->ss_resources['keluhan']);
+        $this->assertCount(1, $k->ss_resources['condition'], 'Keluhan bukan diagnosa kunjungan');
+        $this->assertGreaterThan(SatuSehatLog::where('endpoint', 'MedicationRequest')->value('id'), SatuSehatLog::where('endpoint', 'Condition')->max('id'));
+
+        app(SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertCount(2, $this->payload('Condition'));
+    }
+
+    public function test_keluhan_utama_opsional_dan_kode_divalidasi(): void
+    {
+        $k = $this->selesai();
+        $this->assertArrayNotHasKey('keluhan', $k->ss_resources);
+        $this->assertCount(1, $this->payload('Condition'));
+
+        $u = User::create(['name' => 'l', 'username' => 'ldraf', 'email' => 'ldraf@t.test', 'password' => 'password', 'role' => 'pendaftaran']);
+        $this->actingAs($u)->post('/pendaftaran', ['pasien_id' => Pasien::create(['no_rm' => '000002', 'nama' => 'Draf', 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1990-01-01', 'penjamin_id' => $this->umum->id])->id,
+            'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id])->assertSessionHasNoErrors();
+        $k = Kunjungan::latest('id')->first();
+        $this->actingAs($this->dr)->get("/pemeriksaan/{$k->id}")->assertOk()->assertSee('Keluhan utama (SNOMED CT');
+        $this->actingAs($this->dr)->put("/pemeriksaan/{$k->id}", ['tindak_lanjut' => 'pulang', 'aksi' => 'simpan', 'keluhan_snomed' => '123'])
+            ->assertSessionHasErrors('keluhan_snomed');
+    }
+
     public function test_validasi_kode_di_master(): void
     {
         $admin = User::create(['name' => 'a', 'username' => 'a2', 'email' => 'a2@t.test', 'password' => 'password', 'role' => 'admin']);

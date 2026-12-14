@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Outlet;
 use App\Models\Pasien;
+use App\Models\PasienAlergi;
 use App\Models\Penjamin;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PasienController extends Controller
 {
@@ -68,6 +70,32 @@ class PasienController extends Controller
     public function kartu(Pasien $pasien)
     {
         return view('pasien.kartu', compact('pasien'));
+    }
+
+    public function tambahAlergi(Request $request, Pasien $pasien)
+    {
+        $data = $request->validate([
+            'kategori' => ['required', Rule::in(array_keys(PasienAlergi::KATEGORI))],
+            'kode' => ['required', 'string', Rule::unique('pasien_alergis', 'kode')->where('pasien_id', $pasien->id)],
+            'nama' => 'required|string|max:200',
+        ], ['kode.required' => 'Pilih alergen dari hasil pencarian.', 'kode.unique' => 'Alergi ini sudah tercatat.']);
+
+        $obat = $data['kategori'] === 'medication';
+        if ($obat ? ! preg_match('/^91\d{6}$/', $data['kode']) : ! isset(config('snomed_alergi')[$data['kode']])) {
+            throw ValidationException::withMessages(['kode' => 'Kode tidak sesuai jenis alergen. Pilih dari hasil pencarian.']);
+        }
+        $pasien->alergis()->create(['nama' => $obat ? $data['nama'] : config('snomed_alergi')[$data['kode']],
+            'sistem' => $obat ? 'kfa' : 'snomed', 'user_id' => auth()->id()] + $data);
+
+        return back()->with('success', 'Alergi dicatat.');
+    }
+
+    public function hapusAlergi(Pasien $pasien, PasienAlergi $alergi)
+    {
+        abort_unless($alergi->pasien_id === $pasien->id, 404);
+        $alergi->delete();
+
+        return back()->with('success', 'Alergi dihapus dari aplikasi.');
     }
 
     private function validated(Request $request, ?Pasien $pasien = null): array

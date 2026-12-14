@@ -28,6 +28,10 @@ class SatuSehatSimulator
             return [401, $this->outcome('Token tidak valid', 'login')];
         }
 
+        if (str_contains($url, '/kfa-v2/')) {
+            return [200, json_encode(['items' => ['data' => [['active_ingredients' => [['kfa_code' => '91000237', 'zat_aktif' => 'Amoxicillin']]]]]])];
+        }
+
         $path = Str::after($url, '/fhir-r4/v1/');
         $resource = Str::before(Str::before($path, '?'), '/');
         $data = $body ? json_decode($body, true) : null;
@@ -84,12 +88,14 @@ class SatuSehatSimulator
                 default => null,
             },
             'Condition' => ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') ? 'encounter wajib'
-                : (($d['code']['coding'][0]['system'] ?? '') !== 'http://hl7.org/fhir/sid/icd-10' ? 'code harus ICD-10' : null),
+                : (in_array($d['category'][0]['coding'][0]['code'] ?? '', ['problem-list-item', 'previous-condition'], true)
+                    ? (($d['code']['coding'][0]['system'] ?? '') !== 'http://snomed.info/sct' ? 'code harus SNOMED-CT' : null)
+                    : (($d['code']['coding'][0]['system'] ?? '') !== 'http://hl7.org/fhir/sid/icd-10' ? 'code harus ICD-10' : null)),
             'Observation' => match (true) {
                 ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') => 'encounter wajib',
-                ! in_array($d['code']['coding'][0]['system'] ?? '', ['http://loinc.org', 'http://snomed.info/sct', 'http://terminology.kemkes.go.id/CodeSystem/clinical-term'], true) => 'code harus LOINC / SNOMED-CT / clinical-term Kemenkes',
+                ! in_array($d['code']['coding'][0]['system'] ?? '', ['http://loinc.org', 'http://snomed.info/sct', 'http://terminology.kemkes.go.id/CodeSystem/clinical-term', 'http://terminology.kemkes.go.id'], true) => 'code harus LOINC / SNOMED-CT / clinical-term Kemenkes',
                 empty($d['category'][0]['coding'][0]['code']) => 'category wajib',
-                ! isset($d['valueQuantity']['value']) && ! isset($d['valueInteger']) && ! isset($d['valueBoolean']) && ! isset($d['valueCodeableConcept']) => 'value[x] wajib',
+                ! isset($d['valueQuantity']['value']) && ! isset($d['valueInteger']) && ! isset($d['valueString']) && ! isset($d['valueBoolean']) && ! isset($d['valueCodeableConcept']) && empty($d['component']) && ! isset($d['valueDateTime']) => 'value[x] wajib',
                 default => null,
             },
             'QuestionnaireResponse' => match (true) {
@@ -100,8 +106,9 @@ class SatuSehatSimulator
                 default => null,
             },
             'Procedure' => ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') ? 'encounter wajib'
+                : (($d['code']['coding'][0]['code'] ?? '') === '225390008' ? null
                 : (($d['code']['coding'][0]['system'] ?? '') !== 'http://hl7.org/fhir/sid/icd-9-cm' ? 'code harus ICD-9-CM'
-                : (! preg_match('/^\d{2}(\.\d{1,2})?$/', $d['code']['coding'][0]['code'] ?? '') ? 'kode ICD-9-CM tidak valid' : null)),
+                : (! preg_match('/^\d{2}(\.\d{1,2})?$/', $d['code']['coding'][0]['code'] ?? '') ? 'kode ICD-9-CM tidak valid' : null))),
             'Medication' => ($d['code']['coding'][0]['system'] ?? '') !== 'http://sys-ids.kemkes.go.id/kfa' ? 'code harus KFA'
                 : (! preg_match('/^9\d{7}$/', $d['code']['coding'][0]['code'] ?? '') ? 'kode KFA tidak dikenal' : null),
             'MedicationRequest' => ! str_starts_with($d['medicationReference']['reference'] ?? '', 'Medication/') ? 'medicationReference wajib'
@@ -115,6 +122,12 @@ class SatuSehatSimulator
                 empty($d['lotNumber']) => 'lotNumber (nomor batch) wajib',
                 empty($d['protocolApplied'][0]['doseNumberPositiveInt']) => 'protocolApplied.doseNumberPositiveInt wajib',
                 empty($d['occurrenceDateTime']) => 'occurrenceDateTime wajib',
+                default => null,
+            },
+            'AllergyIntolerance' => match (true) {
+                ! str_starts_with($d['patient']['reference'] ?? '', 'Patient/') => 'patient wajib',
+                ! in_array($d['code']['coding'][0]['system'] ?? '', ['http://snomed.info/sct', 'http://sys-ids.kemkes.go.id/kfa'], true) => 'code harus SNOMED-CT / KFA',
+                empty($d['category'][0]) => 'category wajib',
                 default => null,
             },
             'CarePlan' => empty($d['title']) ? 'title wajib' : null,

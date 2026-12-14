@@ -27,11 +27,11 @@ class OrderPenunjang extends Model
     ];
 
     protected $fillable = ['outlet_id', 'kunjungan_id', 'jenis', 'no_order', 'status', 'cito', 'catatan_klinis', 'dokter_id', 'diminta_oleh',
-        'diproses_at', 'diproses_oleh', 'selesai_at', 'divalidasi_oleh', 'kesimpulan', 'alasan_batal'];
+        'diproses_at', 'diproses_oleh', 'selesai_at', 'divalidasi_oleh', 'kesimpulan', 'alasan_batal', 'ss_resources'];
 
     protected function casts(): array
     {
-        return ['cito' => 'boolean', 'diproses_at' => 'datetime', 'selesai_at' => 'datetime'];
+        return ['cito' => 'boolean', 'ss_resources' => 'array', 'diproses_at' => 'datetime', 'selesai_at' => 'datetime'];
     }
 
     public function kunjungan()

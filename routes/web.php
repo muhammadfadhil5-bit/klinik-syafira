@@ -36,6 +36,8 @@ Route::middleware('auth')->group(function () {
 
     // Lookup JSON (autocomplete)
     Route::prefix('lookup')->name('lookup.')->group(function () {
+        Route::get('alergi', [Controllers\LookupController::class, 'alergi'])->middleware(['role:pendaftaran,perawat,bidan,dokter,fisioterapis', 'throttle:60,1'])->name('alergi');
+        Route::get('riwayat', [Controllers\LookupController::class, 'riwayat'])->middleware(['role:pendaftaran,perawat,bidan,dokter,fisioterapis', 'throttle:60,1'])->name('riwayat');
         Route::get('pasien', [Controllers\LookupController::class, 'pasien'])->middleware('role:pendaftaran,perawat,bidan,dokter,fisioterapis')->name('pasien');
         Route::get('icd10', [Controllers\LookupController::class, 'icd10'])->name('icd10');
         Route::get('obat', [Controllers\LookupController::class, 'obat'])->name('obat');
@@ -77,6 +79,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:pendaftaran,perawat,bidan,dokter,fisioterapis')->group(function () {
         Route::resource('pasien', Controllers\PasienController::class)->except('destroy');
         Route::get('pasien/{pasien}/kartu', [Controllers\PasienController::class, 'kartu'])->name('pasien.kartu');
+        Route::post('pasien/{pasien}/alergi', [Controllers\PasienController::class, 'tambahAlergi'])->name('pasien.alergi.store');
+        Route::delete('pasien/{pasien}/alergi/{alergi}', [Controllers\PasienController::class, 'hapusAlergi'])->name('pasien.alergi.destroy');
     });
     Route::middleware('role:pendaftaran')->group(function () {
         Route::get('pendaftaran', [Controllers\PendaftaranController::class, 'index'])->name('pendaftaran.index');
