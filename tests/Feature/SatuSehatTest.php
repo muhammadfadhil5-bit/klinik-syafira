@@ -269,6 +269,44 @@ class SatuSehatTest extends TestCase
         $this->assertSame(1, SatuSehatLog::where('endpoint', 'Condition')->count(), 'Condition tidak dikirim ulang');
     }
 
+    public function test_rencana_rawat_terkirim_sebagai_careplan_sekali(): void
+    {
+        $k = $this->selesai(['plan' => 'Kontrol tekanan darah, diet rendah garam']);
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        [$cp] = $this->payload('CarePlan');
+        $this->assertSame(['system' => 'http://snomed.info/sct', 'code' => '736271009', 'display' => 'Outpatient care plan'], $cp['category'][0]['coding'][0]);
+        $this->assertSame('Kontrol tekanan darah, diet rendah garam', $cp['description']);
+        $this->assertSame('Rencana Rawat Pasien', $cp['title']);
+        $this->assertSame('active', $cp['status']);
+        $this->assertSame('plan', $cp['intent']);
+        $this->assertSame('Encounter/'.$k->ss_encounter_id, $cp['encounter']['reference']);
+        $this->assertStringStartsWith('Patient/', $cp['subject']['reference']);
+        $this->assertStringStartsWith('Practitioner/', $cp['author']['reference']);
+        $this->assertNotEmpty($cp['created']);
+        $this->assertNotEmpty($k->ss_resources['careplan']);
+
+        app(SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertCount(1, $this->payload('CarePlan'), 'CarePlan tidak dikirim ulang');
+    }
+
+    public function test_rencana_rawat_kosong_tidak_dikirim(): void
+    {
+        $k = $this->selesai();
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $this->assertSame([], $this->payload('CarePlan'));
+        $this->assertArrayNotHasKey('careplan', $k->ss_resources);
+    }
+
+    public function test_rencana_rawat_dikirim_setelah_resep(): void
+    {
+        $this->selesai($this->resepTindakan() + ['plan' => 'Minum obat teratur']);
+
+        $id = fn (string $e) => SatuSehatLog::where('endpoint', $e)->where('method', 'POST')->value('id');
+        $this->assertGreaterThan($id('MedicationRequest'), $id('CarePlan'), 'Kegagalan CarePlan tidak boleh menahan resep');
+    }
+
     public function test_validasi_kode_di_master(): void
     {
         $admin = User::create(['name' => 'a', 'username' => 'a2', 'email' => 'a2@t.test', 'password' => 'password', 'role' => 'admin']);

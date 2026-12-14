@@ -159,6 +159,10 @@ class InventoryController extends ErpController
         $semua = $request->query('outlet') === 'semua' && $request->user()->bisaKonsolidasi();
         $transfers = TransferStok::with(['outletAsal', 'outletTujuan', 'pengirim', 'penerima'])->withCount('items')
             ->when(! $semua, fn ($q) => $q->where(fn ($w) => $w->where('outlet_asal_id', $aktif->id)->orWhere('outlet_tujuan_id', $aktif->id)))
+            ->when($semua, function ($q) use ($request) {
+                $ids = $request->user()->outletDiizinkan()->pluck('id');
+                $q->where(fn ($w) => $w->whereIn('outlet_asal_id', $ids)->orWhereIn('outlet_tujuan_id', $ids));
+            })
             ->when($request->status, fn ($q, $s) => $q->where('status', $s))
             ->latest('tanggal')->latest('id')->paginate(20)->withQueryString();
 
@@ -251,7 +255,9 @@ class InventoryController extends ErpController
     public function transferShow(TransferStok $transfer)
     {
         $aktif = Outlet::aktif();
-        $bolehLihat = auth()->user()->bisaKonsolidasi()
+        $user = auth()->user();
+        $outletDiizinkan = $user->outletDiizinkan()->pluck('id');
+        $bolehLihat = ($user->bisaKonsolidasi() && ($outletDiizinkan->contains($transfer->outlet_asal_id) || $outletDiizinkan->contains($transfer->outlet_tujuan_id)))
             || $transfer->outlet_asal_id === $aktif->id
             || $transfer->outlet_tujuan_id === $aktif->id;
         abort_unless($bolehLihat, 403, 'Transfer ini milik outlet lain.');

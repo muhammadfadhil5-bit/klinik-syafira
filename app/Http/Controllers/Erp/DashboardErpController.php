@@ -28,9 +28,10 @@ class DashboardErpController extends ErpController
         $outlets = $request->user()->outletDiizinkan()->whereIn('id', $ids)->values();
         $perOutlet = $outlets->map(function ($o) use ($dari, $sampai) {
             $l = (new LaporanKeuangan([$o->id]))->labaRugi($dari->toDateString(), $sampai->toDateString());
+
             return [
                 'outlet' => $o,
-                'kunjungan' => Kunjungan::semuaOutlet()->where('outlet_id', $o->id)->whereBetween('tanggal', [$dari->toDateString(), $sampai->toDateString()])->where('status', '!=', 'batal')->count(),
+                'kunjungan' => Kunjungan::semuaOutlet()->where('outlet_id', $o->id)->whereBetween('tanggal', [$dari->toDateString(), $sampai->toDateString()])->hadir()->count(),
                 'pendapatan' => $l['total_pendapatan'], 'beban' => $l['total_beban'], 'laba' => $l['laba'],
                 'piutang' => Piutang::saldo([$o->id]),
                 'hutang' => (float) Pembelian::semuaOutlet()->where('outlet_id', $o->id)->where('status', 'diterima')->sum(DB::raw('GREATEST(total - dibayar - retur_total, 0)')),

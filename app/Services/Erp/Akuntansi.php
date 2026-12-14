@@ -7,11 +7,13 @@ use App\Models\Aset;
 use App\Models\Jurnal;
 use App\Models\ObatMutasi;
 use App\Models\Outlet;
+use App\Models\PelunasanPiutang;
 use App\Models\Pembayaran;
 use App\Models\PembayaranHutang;
 use App\Models\Pembelian;
-use App\Models\PelunasanPiutang;
 use App\Models\Penggajian;
+use App\Models\RanapDeposit;
+use App\Models\RawatInap;
 use App\Models\ReturPembelian;
 use App\Models\TransferStok;
 use Illuminate\Database\Eloquent\Model;
@@ -26,18 +28,20 @@ use Illuminate\Validation\ValidationException;
 class Akuntansi
 {
     /**
-     * @param array<int, array{0:string|int,1:float,2:float,3?:string}> $baris [akun (kode_sistem / id), debit, kredit, keterangan]
+     * @param  array<int, array{0:string|int,1:float,2:float,3?:string}>  $baris  [akun (kode_sistem / id), debit, kredit, keterangan]
      */
     public static function catat(Carbon|string $tanggal, string $keterangan, string $sumber, array $baris, ?Model $referensi = null): ?Jurnal
     {
         $baris = array_values(array_filter(array_map(fn ($b) => [$b[0], round((float) $b[1], 2), round((float) $b[2], 2), $b[3] ?? null], $baris),
             fn ($b) => $b[1] > 0 || $b[2] > 0));
-        if (! $baris) return null;
+        if (! $baris) {
+            return null;
+        }
 
         $debit = round(array_sum(array_column($baris, 1)), 2);
         $kredit = round(array_sum(array_column($baris, 2)), 2);
         if (abs($debit - $kredit) > 0.009) {
-            throw ValidationException::withMessages(['jurnal' => "Jurnal tidak seimbang (debit ".number_format($debit, 2)." ≠ kredit ".number_format($kredit, 2).")."]);
+            throw ValidationException::withMessages(['jurnal' => 'Jurnal tidak seimbang (debit '.number_format($debit, 2).' ≠ kredit '.number_format($kredit, 2).').']);
         }
 
         return DB::transaction(function () use ($tanggal, $keterangan, $sumber, $baris, $referensi) {
@@ -55,6 +59,7 @@ class Akuntansi
             foreach ($baris as [$akun, $d, $k, $ket]) {
                 $j->details()->create(['akun_id' => is_int($akun) ? $akun : Akun::sistem($akun), 'debit' => $d, 'kredit' => $k, 'keterangan' => $ket]);
             }
+
             return $j;
         });
     }
@@ -137,11 +142,12 @@ class Akuntansi
         }
         $nilai = round(abs($m->qty) * (float) $m->obat->harga_beli, 2);
         $lawan = match (true) {
-            $m->qty < 0 && preg_match('/^(RSP|RI)-/', (string) $m->referensi) => 'hpp',
+            (bool) preg_match('/^(RSP|RI)-/', (string) $m->referensi) => 'hpp', // keluar = HPP, retur ke stok = pembalik HPP
             $m->qty > 0 && $m->keterangan === 'Stok awal' => 'modal',
             default => 'selisih_persediaan',
         };
         $ket = "{$m->obat->nama} ".($m->qty > 0 ? '+' : '')."{$m->qty} {$m->obat->satuan}";
+
         return self::catat($m->created_at ?? now(), ($lawan === 'hpp' ? 'HPP ' : 'Mutasi persediaan ').$ket, 'persediaan', $m->qty > 0
             ? [['persediaan', $nilai, 0], [$lawan, 0, $nilai]]
             : [[$lawan, $nilai, 0], ['persediaan', 0, $nilai]], $m);
@@ -187,6 +193,7 @@ class Akuntansi
     public static function penerimaanBarang(Pembelian $po): ?Jurnal
     {
         $dpp = (float) $po->subtotal - (float) $po->diskon;
+
         return self::catat($po->tanggal_terima ?? today(), "Penerimaan barang {$po->no_po} — {$po->supplier->nama}", 'pembelian', [
             ['persediaan', $dpp, 0], ['ppn_masukan', (float) $po->ppn, 0], ['hutang_usaha', 0, (float) $po->total, $po->no_faktur],
         ], $po);
@@ -210,6 +217,7 @@ class Akuntansi
     public static function penggajian(Penggajian $g): ?Jurnal
     {
         $i = $g->items;
+
         return self::catat($g->tanggal_bayar ?? today(), "Penggajian {$g->periodeLabel()}", 'gaji', [
             ['beban_gaji', $i->sum(fn ($x) => (float) $x->gaji_pokok + (float) $x->tunjangan), 0],
             ['beban_jasa_medis', (float) $i->sum('jasa_medis'), 0],
@@ -220,7 +228,7 @@ class Akuntansi
     }
 
     /** Deposit rawat inap = uang muka (kewajiban) sampai pelunasan. */
-    public static function depositRanap(\App\Models\RanapDeposit $d, \App\Models\RawatInap $ri): ?Jurnal
+    public static function depositRanap(RanapDeposit $d, RawatInap $ri): ?Jurnal
     {
         return self::catat($d->tanggal, "Deposit rawat inap {$ri->no_ranap} — {$ri->pasien->nama}", 'kasir', [
             [self::akunKas($d->metode), (float) $d->jumlah, 0], ['uang_muka', 0, (float) $d->jumlah],
@@ -228,9 +236,10 @@ class Akuntansi
     }
 
     /** Pelunasan rawat inap: pendapatan per jenis; dibayar dari deposit, kas/bank, dan/atau piutang penjamin. */
-    public static function pelunasanRanap(\App\Models\RawatInap $ri, array $perJenis): ?Jurnal
+    public static function pelunasanRanap(RawatInap $ri, array $perJenis): ?Jurnal
     {
         $dibayar = (float) $ri->dibayar;
+
         return self::catat($ri->lunas_at ?? now(), "Pelunasan rawat inap {$ri->no_invoice} — {$ri->pasien->nama}", 'kasir', [
             ['uang_muka', (float) $ri->deposit_dipakai, 0, 'Deposit dipakai'],
             [self::akunKas($ri->metode ?: 'tunai'), max(0, $dibayar), max(0, -$dibayar), $dibayar < 0 ? 'Kelebihan deposit dikembalikan' : null],
@@ -247,6 +256,7 @@ class Akuntansi
     public static function perolehanAset(Aset $a): ?Jurnal
     {
         $lawan = ['bank' => 'bank', 'kas' => 'kas', 'modal' => 'modal', 'hutang' => 'hutang_usaha'][$a->sumber_dana] ?? 'bank';
+
         return self::catat($a->tgl_perolehan, "Perolehan aset {$a->kode} — {$a->nama}", 'aset', [
             ['aset_tetap', (float) $a->harga_perolehan, 0], [$lawan, 0, (float) $a->harga_perolehan],
         ], $a);
@@ -259,16 +269,21 @@ class Akuntansi
         $hasil = ['jumlah' => 0, 'nilai' => 0.0];
         DB::transaction(function () use ($periode, $akhir, &$hasil) {
             foreach (Aset::where('is_active', true)->whereDate('tgl_perolehan', '<=', $akhir)->with('penyusutans')->get() as $a) {
-                if ($a->penyusutans->contains('periode', $periode)) continue;
+                if ($a->penyusutans->contains('periode', $periode)) {
+                    continue;
+                }
                 $sisa = (float) $a->harga_perolehan - (float) $a->nilai_residu - $a->akumulasi();
                 $nilai = min($a->susutPerBulan(), max(0, $sisa));
-                if ($nilai <= 0) continue;
+                if ($nilai <= 0) {
+                    continue;
+                }
                 $j = self::catat($akhir, "Penyusutan {$a->nama} periode $periode", 'aset', [['beban_susut', $nilai, 0], ['akum_susut', 0, $nilai]], $a);
                 $a->penyusutans()->create(['periode' => $periode, 'nilai' => $nilai, 'jurnal_id' => $j?->id]);
                 $hasil['jumlah']++;
                 $hasil['nilai'] += $nilai;
             }
         });
+
         return $hasil;
     }
 }

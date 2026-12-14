@@ -3,15 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\Kunjungan;
+use App\Models\Outlet;
 use App\Models\Poli;
-use App\Models\Setting;
+use App\Services\Bpjs\AntreanFktpService;
 
 class AntreanController extends Controller
 {
     public function index()
     {
-        $polis = Poli::active()->with(['kunjungans' => fn ($q) => $q->hariIni()
-            ->whereIn('status', ['menunggu', 'dipanggil', 'diperiksa'])->with(['pasien', 'dokter'])->orderBy('no_antrian')])->get();
+        $polis = Poli::active()->where('igd', false)->where('vk', false)->where('fisio', false)->where('mcu', false)->where('ambulans', false)->with(['kunjungans' => fn ($q) => $q->hariIni()
+            ->whereIn('status', ['menunggu', 'dipanggil', 'diperiksa'])->with(['pasien', 'dokter', 'skrining'])->orderBy('no_antrian')])->get();
 
         return view('antrean.index', compact('polis'));
     }
@@ -22,6 +23,7 @@ class AntreanController extends Controller
         if (! $next) {
             return back()->with('error', "Tidak ada antrean menunggu di {$poli->nama}.");
         }
+
         return $this->panggil($next);
     }
 
@@ -32,23 +34,27 @@ class AntreanController extends Controller
         $kunjungan->update(['status' => 'dipanggil', 'dipanggil_at' => now()]);
 
         if ($pertama && $kunjungan->bpjs_antrean === 'terkirim') {
-            $antrean = app(\App\Services\Bpjs\AntreanFktpService::class);
-            if ($antrean->aktif()) rescue(fn () => $antrean->panggil($kunjungan, 1), report: false);
+            $antrean = app(AntreanFktpService::class);
+            if ($antrean->aktif()) {
+                rescue(fn () => $antrean->panggil($kunjungan, 1), report: false);
+            }
         }
+
         return back()->with('success', "Memanggil {$kunjungan->load('poli')->kode_antrian} — {$kunjungan->pasien->nama}.");
     }
 
     public function layar()
     {
-        return view('antrean.layar', ['namaKlinik' => \App\Models\Outlet::aktif()->nama]);
+        return view('antrean.layar', ['namaKlinik' => Outlet::aktif()->nama]);
     }
 
     public function layarData()
     {
-        $polis = Poli::active()->get()->map(function ($poli) {
+        $polis = Poli::active()->where('igd', false)->where('vk', false)->where('fisio', false)->where('mcu', false)->where('ambulans', false)->get()->map(function ($poli) {
             $base = Kunjungan::hariIni()->where('poli_id', $poli->id);
             $current = (clone $base)->whereIn('status', ['dipanggil', 'diperiksa'])->whereNotNull('dipanggil_at')
                 ->with('pasien')->latest('dipanggil_at')->first();
+
             return [
                 'id' => $poli->id, 'nama' => $poli->nama, 'warna' => $poli->warna,
                 'current' => $current?->setRelation('poli', $poli)->kode_antrian,

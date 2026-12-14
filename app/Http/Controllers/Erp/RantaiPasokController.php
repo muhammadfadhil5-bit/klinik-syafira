@@ -12,7 +12,6 @@ use App\Models\ReturPembelian;
 use App\Models\Supplier;
 use App\Models\TransferStok;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 /** Analitik Rantai Pasok (SCM): pipeline pengadaan, perencanaan kebutuhan/ROP 30 hari, & evaluasi kinerja supplier. */
 class RantaiPasokController extends ErpController

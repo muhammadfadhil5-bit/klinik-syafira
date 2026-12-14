@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Erp\SdmController;
 use App\Models\Bed;
 use App\Models\Dokter;
+use App\Models\FeeDokterTindakan;
 use App\Models\Icd10;
+use App\Models\Kunjungan;
 use App\Models\Obat;
 use App\Models\Outlet;
 use App\Models\Pasien;
@@ -12,8 +15,10 @@ use App\Models\Penjamin;
 use App\Models\Poli;
 use App\Models\RawatInap;
 use App\Models\Ruang;
+use App\Models\Tindakan;
 use App\Models\User;
 use App\Services\Erp\LaporanKeuangan;
+use App\Services\Erp\Piutang;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -22,12 +27,19 @@ class RawatInapTest extends TestCase
     use RefreshDatabase;
 
     private Dokter $dokter;
+
     private User $drUser;
+
     private Penjamin $umum;
+
     private Pasien $pasien;
+
     private Ruang $vip;
+
     private Ruang $k3;
+
     private Obat $obat;
+
     private Icd10 $icd;
 
     protected function setUp(): void
@@ -59,6 +71,7 @@ class RawatInapTest extends TestCase
             'pasien_id' => $this->pasien->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id, 'bed_id' => $bed->id,
             'asal' => 'igd', 'diagnosa_masuk' => 'GEA dehidrasi sedang',
         ])->assertSessionHasNoErrors();
+
         return RawatInap::latest('id')->firstOrFail();
     }
 
@@ -101,7 +114,7 @@ class RawatInapTest extends TestCase
         $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/order", ['jenis' => 'lain', 'tanggal' => today()->toDateString(), 'uraian' => 'Oksigen', 'harga' => 25000, 'qty' => 2])->assertSessionHasNoErrors();
         // Hapus order obat → stok kembali
         $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/order", ['jenis' => 'obat', 'tanggal' => today()->toDateString(), 'obat_id' => $this->obat->id, 'qty' => 1]);
-        $salah = $ri->tagihans()->reorder()->latest("id")->first();
+        $salah = $ri->tagihans()->reorder()->latest('id')->first();
         $this->actingAs($perawat)->delete("/rawat-inap/{$ri->id}/order/{$salah->id}")->assertSessionHasNoErrors();
         $this->assertSame(18, $this->obat->fresh()->stok);
 
@@ -148,6 +161,38 @@ class RawatInapTest extends TestCase
         $this->assertEqualsWithDelta($nr['total_aset'], $nr['total_pasiva'], 0.01);
     }
 
+    public function test_jasa_medis_visite_dan_tindakan_rawat_inap(): void
+    {
+        $this->dokter->update(['jasa_konsul_persen' => 40, 'jasa_tindakan_persen' => 10]);
+        $drB = Dokter::create(['poli_id' => $this->dokter->poli_id, 'nama' => 'dr. Bedah', 'tarif_konsul' => 150000, 'jasa_konsul_persen' => 50, 'jasa_tindakan_persen' => 10]);
+        $jahit = Tindakan::create(['kode' => 'T9', 'nama' => 'Jahit Luka', 'tarif' => 100000]);
+        $infus = Tindakan::create(['kode' => 'T8', 'nama' => 'Pasang Infus', 'tarif' => 50000]);
+        FeeDokterTindakan::create(['dokter_id' => $drB->id, 'tindakan_id' => $jahit->id, 'jenis' => 'nominal', 'nilai' => 60000]);
+
+        $ri = $this->admisi($this->k3->beds->first());
+        $hari = today()->toDateString();
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/order", ['jenis' => 'visite', 'tanggal' => $hari, 'dokter_id' => $this->dokter->id, 'qty' => 2])->assertSessionHasNoErrors();
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/order", ['jenis' => 'visite', 'tanggal' => $hari, 'dokter_id' => $drB->id, 'qty' => 1])->assertSessionHasNoErrors();
+        // Tindakan tanpa dokter pelaksana → DPJP; jahit oleh dr. Bedah (fee nominal)
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/order", ['jenis' => 'tindakan', 'tanggal' => $hari, 'tindakan_id' => $infus->id, 'qty' => 1])->assertSessionHasNoErrors();
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/order", ['jenis' => 'tindakan', 'tanggal' => $hari, 'tindakan_id' => $jahit->id, 'dokter_tindakan_id' => $drB->id, 'qty' => 2])->assertSessionHasNoErrors();
+        $this->assertSame($this->dokter->id, $ri->tagihans()->where('tindakan_id', $infus->id)->value('dokter_id'));
+
+        // Belum lunas → belum masuk rekap
+        $this->assertCount(0, SdmController::jasaMedis(today(), today()));
+
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/pulang", ['cara_pulang' => 'sembuh', 'icd10_id' => $this->icd->id, 'resume' => 'ok'])->assertSessionHasNoErrors();
+        $this->actingAs($this->user('kasir'))->post("/rawat-inap/{$ri->id}/lunasi", ['metode' => 'tunai', 'bayar' => 10000000])->assertSessionHasNoErrors();
+
+        $rekap = SdmController::jasaMedis(today(), today())->keyBy('id');
+        // DPJP: visite 2 × 100rb × 40% = 80rb + infus 50rb × 10% = 5rb
+        $this->assertEquals(85000, $rekap[$this->dokter->id]->jasa_ranap);
+        // dr. Bedah: visite 150rb × 50% = 75rb + jahit 60rb × 2 = 120rb
+        $this->assertEquals(195000, $rekap[$drB->id]->jasa_ranap);
+        $this->assertEquals(195000, $rekap[$drB->id]->jasa);
+        $this->actingAs($this->user('keuangan'))->get('/erp/sdm/jasa-medis')->assertOk()->assertSee('Rp 195.000')->assertSee('2 visite');
+    }
+
     public function test_pasien_penjamin_menjadi_piutang(): void
     {
         $asuransi = Penjamin::create(['nama' => 'Asuransi X', 'jenis' => 'asuransi']);
@@ -156,7 +201,7 @@ class RawatInapTest extends TestCase
         $this->actingAs($this->user('kasir'))->post("/rawat-inap/{$ri->id}/lunasi", ['metode' => 'tunai', 'ditanggung_penjamin' => 200000])->assertSessionHasNoErrors();
         $this->assertEquals(200000, $this->saldo('piutang'), 'Minimal 1 hari kamar 200rb ditanggung');
         $this->assertSame('penjamin', $ri->fresh()->metode);
-        $this->assertEquals(200000, \App\Services\Erp\Piutang::saldo([Outlet::aktif()->id]), 'Masuk laporan umur piutang');
+        $this->assertEquals(200000, Piutang::saldo([Outlet::aktif()->id]), 'Masuk laporan umur piutang');
         $this->actingAs($this->user('keuangan'))->get("/erp/piutang/{$asuransi->id}")->assertOk()->assertSee($ri->no_ranap);
     }
 
@@ -196,11 +241,41 @@ class RawatInapTest extends TestCase
 
         // Dari pemeriksaan rawat jalan
         $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', ['pasien_id' => $this->pasien->id, 'poli_id' => $this->dokter->poli_id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id]);
-        $k = \App\Models\Kunjungan::latest('id')->first();
+        $k = Kunjungan::latest('id')->first();
         $this->actingAs($this->drUser)->get("/pemeriksaan/{$k->id}")->assertSee('Rawat inapkan pasien');
         $this->actingAs($this->drUser)->get("/rawat-inap/admisi?kunjungan_id={$k->id}")->assertOk()->assertSee($k->no_registrasi);
         $ri2 = $this->admisi($bed, ['kunjungan_id' => $k->id, 'asal' => 'poli']);
         $this->assertSame($k->id, $ri2->kunjungan_id);
         $this->assertSame('selesai', $k->fresh()->status, 'Kunjungan rawat jalan ditutup');
+    }
+
+    public function test_admisi_tidak_menutup_kunjungan_yang_masih_harus_dibayar(): void
+    {
+        $this->obat->mutasi(10, 'masuk', 'Stok awal');
+        $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', ['pasien_id' => $this->pasien->id, 'poli_id' => $this->dokter->poli_id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id]);
+        $k = Kunjungan::latest('id')->first();
+        $this->actingAs($this->drUser)->put("/pemeriksaan/{$k->id}", ['tindak_lanjut' => 'pulang', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'resep' => [['obat_id' => $this->obat->id, 'qty' => 2, 'aturan_pakai' => '1x1']], 'aksi' => 'selesai'])->assertSessionHasNoErrors();
+        $this->assertSame('kasir', $k->fresh()->status);
+
+        $this->admisi($this->k3->beds->first(), ['kunjungan_id' => $k->id, 'asal' => 'poli']);
+        $this->assertSame('kasir', $k->fresh()->status, 'Tagihan rawat jalan tetap bisa dibayar di kasir');
+    }
+
+    public function test_hapus_order_obat_mengembalikan_stok_dan_membalik_hpp(): void
+    {
+        $this->obat->mutasi(10, 'masuk', 'Stok awal');
+        $ri = $this->admisi($this->k3->beds->first());
+        $perawat = $this->user('perawat');
+        $this->actingAs($perawat)->post("/rawat-inap/{$ri->id}/order", ['jenis' => 'obat', 'tanggal' => today()->toDateString(), 'obat_id' => $this->obat->id, 'qty' => 2])->assertSessionHasNoErrors();
+        $this->assertEquals(40000, $this->saldo('hpp'));
+
+        $tagihan = $ri->tagihans()->where('jenis', 'obat')->firstOrFail();
+        $this->actingAs($perawat)->delete("/rawat-inap/{$ri->id}/order/{$tagihan->id}", ['alasan' => 'Salah input'])->assertSessionHasNoErrors();
+        $this->actingAs($perawat)->delete("/rawat-inap/{$ri->id}/order/{$tagihan->id}", ['alasan' => 'Klik ganda']);
+
+        $this->assertSame(30, $this->obat->fresh()->stok, 'Stok kembali satu kali saja (20 awal + 10)');
+        $this->assertEquals(0, $this->saldo('hpp'), 'HPP dibalik');
+        $this->assertEquals(0, $this->saldo('selisih_persediaan'));
     }
 }

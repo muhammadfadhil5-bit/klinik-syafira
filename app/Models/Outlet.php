@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\HasGlobalId;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -16,6 +17,38 @@ class Outlet extends Model
 
     public const JENIS = ['pratama' => 'Klinik Pratama', 'utama' => 'Klinik Utama'];
 
+    /**
+     * Katalog layanan outlet: [label, keterangan, grup].
+     * Layanan ber-modul: rawat_inap, poli_eksekutif, gigi, imunisasi, farmasi, laboratorium, radiologi, igd, persalinan, fisioterapi, mcu, ambulans (lihat middleware "layanan").
+     * Homecare, telemedisin & bedah minor. saat ini penanda layanan (profil outlet); modul transaksinya menyusul.
+     */
+    public const LAYANAN = [
+        'rawat_jalan' => ['Rawat jalan', 'Poli umum & pemeriksaan dokter', 'Pelayanan medik'],
+        'poli_eksekutif' => ['Poli eksekutif', 'Layanan VIP: tarif & jam praktek tersendiri', 'Pelayanan medik'],
+        'spesialis' => ['Poli spesialis', 'Penyakit dalam, anak, obgyn, dll.', 'Pelayanan medik'],
+        'gigi' => ['Gigi & mulut', 'Pemeriksaan gigi dengan odontogram', 'Pelayanan medik'],
+        'kia' => ['KIA / KB', 'Kesehatan ibu & anak, keluarga berencana', 'Pelayanan medik'],
+        'imunisasi' => ['Imunisasi', 'Imunisasi rutin bayi & dewasa', 'Pelayanan medik'],
+        'igd' => ['IGD 24 jam', 'Gawat darurat & triase', 'Gawat darurat & rawat inap'],
+        'rawat_inap' => ['Rawat inap', 'Kamar, bed, CPPT & tagihan berjalan', 'Gawat darurat & rawat inap'],
+        'persalinan' => ['Persalinan / VK', 'Ruang bersalin & partus normal', 'Gawat darurat & rawat inap'],
+        'tindakan_bedah' => ['Bedah minor / OK', 'Tindakan operasi kecil', 'Gawat darurat & rawat inap'],
+        'farmasi' => ['Farmasi / apotek', 'Resep, stok & penyerahan obat', 'Penunjang'],
+        'laboratorium' => ['Laboratorium', 'Pemeriksaan laboratorium klinik', 'Penunjang'],
+        'radiologi' => ['Radiologi', 'Rontgen / USG', 'Penunjang'],
+        'fisioterapi' => ['Fisioterapi', 'Rehabilitasi medik', 'Penunjang'],
+        'ambulans' => ['Ambulans', 'Antar-jemput & rujukan pasien', 'Penunjang'],
+        'mcu' => ['Medical check-up', 'Paket MCU perorangan & perusahaan', 'Penunjang'],
+        'homecare' => ['Home care', 'Kunjungan & perawatan di rumah', 'Penunjang'],
+        'telemedisin' => ['Telemedisin', 'Konsultasi daring', 'Penunjang'],
+    ];
+
+    /** Paket bawaan saat memilih jenis klinik (tetap bisa diubah per centang). */
+    public const PAKET_LAYANAN = [
+        'pratama' => ['rawat_jalan', 'gigi', 'kia', 'imunisasi', 'farmasi', 'laboratorium'],
+        'utama' => ['rawat_jalan', 'poli_eksekutif', 'spesialis', 'gigi', 'kia', 'imunisasi', 'igd', 'rawat_inap', 'farmasi', 'laboratorium', 'radiologi', 'fisioterapi', 'mcu'],
+    ];
+
     /** Setelan operasional per outlet beserta nilai bawaan. */
     public const SETELAN = [
         'biaya_admin' => 0,
@@ -25,6 +58,10 @@ class Outlet extends Model
         'modul_bpjs' => true,
         'modul_satusehat' => true,
         'modul_jkn' => true,
+        'modul_booking' => true,
+        'asesmen_wajib' => true,
+        'booking_maks_hari' => 14,
+        'hibrid' => false,
     ];
 
     /** Kunci kredensial integrasi yang boleh disimpan per outlet (terenkripsi). */
@@ -32,20 +69,34 @@ class Outlet extends Model
         'bpjs' => ['mode', 'cons_id', 'secret_key', 'user_key', 'pcare_username', 'pcare_password', 'kd_aplikasi', 'jkn_username', 'jkn_password'],
         'satusehat' => ['mode', 'client_id', 'client_secret'],
     ];
+
     public const RAHASIA = ['secret_key', 'user_key', 'pcare_password', 'jkn_password', 'client_secret'];
 
-    protected $fillable = ['organisasi_id', 'kode', 'nama', 'jenis_klinik', 'rawat_inap', 'kapasitas_tt', 'alamat', 'telepon', 'email',
-        'kode_faskes_bpjs', 'ss_org_id', 'pengaturan', 'kredensial', 'is_active'];
-    protected $hidden = ['kredensial'];
-    protected $casts = ['is_active' => 'boolean', 'rawat_inap' => 'boolean', 'pengaturan' => 'array', 'kredensial' => 'encrypted:array'];
+    protected $fillable = ['organisasi_id', 'kode', 'nama', 'jenis_klinik', 'rawat_inap', 'kapasitas_tt', 'layanan', 'alamat', 'telepon', 'email',
+        'kode_faskes_bpjs', 'ss_org_id', 'logo_path', 'pengaturan', 'kredensial', 'is_active'];
+
+    protected $hidden = ['kredensial', 'sinkron_token'];
+
+    protected $casts = ['is_active' => 'boolean', 'rawat_inap' => 'boolean', 'layanan' => 'array', 'pengaturan' => 'array', 'kredensial' => 'encrypted:array', 'sinkron_token_at' => 'datetime', 'sinkron_kontak_at' => 'datetime', 'sinkron_terima_at' => 'datetime'];
 
     protected static function booted(): void
     {
         static::saving(function (self $c) {
             $c->kode = strtoupper(trim((string) $c->kode));
             $c->organisasi_id ??= Organisasi::utama()->id;
-            if ($c->jenis_klinik !== 'utama') $c->jenis_klinik = 'pratama';
-            if (! $c->rawat_inap) $c->kapasitas_tt = null;
+            if ($c->jenis_klinik !== 'utama') {
+                $c->jenis_klinik = 'pratama';
+            }
+            // Layanan "rawat_inap" & kolom rawat_inap selalu sinkron (kolom dipakai banyak modul lama)
+            $layanan = collect($c->layanan ?? static::PAKET_LAYANAN[$c->jenis_klinik])->intersect(array_keys(static::LAYANAN));
+            if ($c->layanan === null || ($c->isDirty('rawat_inap') && ! $c->isDirty('layanan'))) {
+                $layanan = $c->rawat_inap ? $layanan->push('rawat_inap') : $layanan->reject(fn ($l) => $l === 'rawat_inap');
+            }
+            $c->layanan = $layanan->unique()->values()->all();
+            $c->rawat_inap = in_array('rawat_inap', $c->layanan, true);
+            if (! $c->rawat_inap) {
+                $c->kapasitas_tt = null;
+            }
         });
 
         // Kode outlet menjadi bagian nomor RM & dokumen: tidak boleh diganti setelah ada data
@@ -84,6 +135,7 @@ class Outlet extends Model
     public static function bawaan(): self
     {
         $kode = config('klinik.outlet_kode', 'A');
+
         return static::where('kode', $kode)->first()
             ?? static::orderBy('id')->first()
             ?? static::create([
@@ -106,7 +158,10 @@ class Outlet extends Model
     public function setelan(string $key, $default = null)
     {
         $nilai = ($this->pengaturan ?? [])[$key] ?? null;
-        if ($nilai !== null && $nilai !== '') return $nilai;
+        if ($nilai !== null && $nilai !== '') {
+            return $nilai;
+        }
+
         return Setting::get($key, $default ?? (static::SETELAN[$key] ?? null));
     }
 
@@ -130,12 +185,21 @@ class Outlet extends Model
     {
         $cfg = config($layanan, []);
         if (! $this->isBawaan()) {
-            foreach (static::KREDENSIAL[$layanan] as $k) $cfg[$k] = $k === 'mode' ? 'simulasi' : '';
-            if ($layanan === 'satusehat') $cfg['org_id'] = '';
-            if ($layanan === 'bpjs') $cfg['kd_aplikasi'] = config('bpjs.kd_aplikasi', '095');
+            foreach (static::KREDENSIAL[$layanan] as $k) {
+                $cfg[$k] = $k === 'mode' ? 'simulasi' : '';
+            }
+            if ($layanan === 'satusehat') {
+                $cfg['org_id'] = '';
+            }
+            if ($layanan === 'bpjs') {
+                $cfg['kd_aplikasi'] = config('bpjs.kd_aplikasi', '095');
+            }
         }
         $cfg = array_merge($cfg, $this->kredensialTersimpan($layanan));
-        if ($layanan === 'satusehat' && filled($this->ss_org_id)) $cfg['org_id'] = $this->ss_org_id;
+        if ($layanan === 'satusehat' && filled($this->ss_org_id)) {
+            $cfg['org_id'] = $this->ss_org_id;
+        }
+
         return $cfg;
     }
 
@@ -145,13 +209,39 @@ class Outlet extends Model
         $lama = $this->kredensial ?? [];
         foreach (static::KREDENSIAL as $layanan => $keys) {
             foreach ($keys as $k) {
-                if (! array_key_exists($k, $input[$layanan] ?? [])) continue;
+                if (! array_key_exists($k, $input[$layanan] ?? [])) {
+                    continue;
+                }
                 $v = trim((string) $input[$layanan][$k]);
-                if ($v === '' && in_array($k, static::RAHASIA, true)) continue;
+                if ($v === '' && in_array($k, static::RAHASIA, true)) {
+                    continue;
+                }
                 $lama[$layanan][$k] = $v;
             }
         }
         $this->kredensial = $lama;
+    }
+
+    // ------------------------------------------------------------------ hibrid cloud
+
+    /** Outlet memakai server lokal yang tetap melayani saat cloud bermasalah dan menyinkronkan datanya ke pusat. */
+    public function isHibrid(): bool
+    {
+        return (bool) (($this->pengaturan ?? [])['hibrid'] ?? false);
+    }
+
+    /** Buat token koneksi server lokal → pusat. Hanya hash yang disimpan; teks asli ditampilkan sekali. */
+    public function buatTokenSinkron(): string
+    {
+        $token = $this->kode.'.'.Str::random(48);
+        $this->forceFill(['sinkron_token' => hash('sha256', $token), 'sinkron_token_at' => now()])->save();
+
+        return $token;
+    }
+
+    public function cocokTokenSinkron(?string $token): bool
+    {
+        return filled($token) && filled($this->sinkron_token) && hash_equals($this->sinkron_token, hash('sha256', $token));
     }
 
     // ------------------------------------------------------------------ identitas
@@ -159,7 +249,13 @@ class Outlet extends Model
     /** Identitas untuk kop surat, tiket, kwitansi, layar antrean. */
     public function identitas(): array
     {
-        return ['kode' => $this->kode, 'nama' => $this->nama, 'alamat' => $this->alamat, 'telepon' => $this->telepon, 'email' => $this->email];
+        return ['kode' => $this->kode, 'nama' => $this->nama, 'alamat' => $this->alamat, 'telepon' => $this->telepon, 'email' => $this->email, 'logo' => $this->logoUrl()];
+    }
+
+    /** URL logo outlet (versi ikut waktu ubah agar cache browser diperbarui), null bila belum diunggah. */
+    public function logoUrl(): ?string
+    {
+        return $this->logo_path ? route('outlet.logo', ['outlet' => $this->uuid, 'v' => $this->updated_at?->timestamp]) : null;
     }
 
     /** Awalan nomor dokumen, mis. "REG-A-". */
@@ -173,15 +269,45 @@ class Outlet extends Model
         return static::JENIS[$this->jenis_klinik] ?? 'Klinik Pratama';
     }
 
-    public function layananLabel(): string
+    /** Apakah outlet menyediakan layanan tertentu (lihat LAYANAN). */
+    public function punyaLayanan(string $kode): bool
     {
-        return $this->rawat_inap ? 'Rawat jalan & rawat inap'.($this->kapasitas_tt ? " ({$this->kapasitas_tt} TT)" : '') : 'Rawat jalan';
+        return in_array($kode, $this->layanan ?? [], true);
     }
 
-    public function organisasi() { return $this->belongsTo(Organisasi::class); }
-    public function users() { return $this->belongsToMany(User::class); }
-    public function pasiens() { return $this->hasMany(Pasien::class); }
-    public function kunjungans() { return $this->hasMany(Kunjungan::class); }
+    public function layananLabel(): string
+    {
+        $label = collect($this->layanan ?? [])->map(fn ($k) => static::LAYANAN[$k][0] ?? null)->filter();
+        if ($label->isEmpty()) {
+            return 'Rawat jalan';
+        }
+        $teks = $label->take(3)->implode(', ').($label->count() > 3 ? ' +'.($label->count() - 3).' layanan' : '');
 
-    public function scopeActive($q) { return $q->where('is_active', true); }
+        return $teks.($this->rawat_inap && $this->kapasitas_tt ? " ({$this->kapasitas_tt} TT)" : '');
+    }
+
+    public function organisasi()
+    {
+        return $this->belongsTo(Organisasi::class);
+    }
+
+    public function users()
+    {
+        return $this->belongsToMany(User::class);
+    }
+
+    public function pasiens()
+    {
+        return $this->hasMany(Pasien::class);
+    }
+
+    public function kunjungans()
+    {
+        return $this->hasMany(Kunjungan::class);
+    }
+
+    public function scopeActive($q)
+    {
+        return $q->where('is_active', true);
+    }
 }

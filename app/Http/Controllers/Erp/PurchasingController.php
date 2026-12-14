@@ -215,7 +215,8 @@ class PurchasingController extends ErpController
                 if ($poItem->obat->stok < $qty) {
                     throw ValidationException::withMessages(['items' => "Stok {$poItem->obat->nama} tidak cukup untuk diretur (sisa {$poItem->obat->stok})."]);
                 }
-                $sub = round($qty * (float) $poItem->harga, 2);
+                // Nilai retur memakai harga netto (setelah diskon header PO), sama dengan nilai saat diterima
+                $sub = round($qty * (float) $poItem->harga * $po->faktorNetto(), 2);
                 $subtotal += $sub;
                 $baris[] = ['poItem' => $poItem, 'qty' => $qty, 'sub' => $sub];
             }
@@ -240,10 +241,17 @@ class PurchasingController extends ErpController
                 $retur->items()->create([
                     'obat_id' => $poItem->obat_id,
                     'qty' => $b['qty'],
-                    'harga' => $poItem->harga,
+                    'harga' => round((float) $poItem->harga * $po->faktorNetto(), 2),
                     'subtotal' => $b['sub'],
                     'batch' => $poItem->batch,
                 ]);
+                // HPP rata-rata disesuaikan agar nilai stok tersisa sama dengan saldo akun persediaan
+                $obat = Obat::whereKey($poItem->obat_id)->lockForUpdate()->first();
+                $stokSisa = (int) $obat->stok - $b['qty'];
+                if ($stokSisa > 0) {
+                    $nilaiSisa = (int) $obat->stok * (float) $obat->harga_beli - $b['sub'];
+                    $obat->update(['harga_beli' => round(max(0, $nilaiSisa) / $stokSisa, 2)]);
+                }
                 $poItem->obat->mutasi(-$b['qty'], 'retur_beli', "Retur pembelian ke {$po->supplier->nama}: {$data['alasan']}", $noRetur);
             }
 

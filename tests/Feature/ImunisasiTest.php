@@ -6,6 +6,7 @@ use App\Models\Dokter;
 use App\Models\Icd10;
 use App\Models\Imunisasi;
 use App\Models\Kunjungan;
+use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Penjamin;
 use App\Models\Poli;
@@ -20,18 +21,26 @@ class ImunisasiTest extends TestCase
     use RefreshDatabase;
 
     private Poli $poli;
+
     private Dokter $dokter;
+
     private Penjamin $umum;
+
     private Pasien $bayi;
+
     private Icd10 $z23;
+
     private Vaksin $dpt;
+
     private Vaksin $opv;
+
     private User $dr;
 
     protected function setUp(): void
     {
         parent::setUp();
         config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
+        Outlet::aktif()->update(['layanan' => ['rawat_jalan', 'farmasi', 'imunisasi']]);
         $this->poli = Poli::create(['kode' => 'C', 'nama' => 'Poli Anak', 'imunisasi' => true]);
         $this->dokter = Dokter::create(['poli_id' => $this->poli->id, 'nama' => 'dr. Anak', 'nik' => '3201000000000011', 'tarif_konsul' => 0]);
         $this->umum = Penjamin::create(['nama' => 'Umum', 'jenis' => 'umum']);
@@ -47,6 +56,7 @@ class ImunisasiTest extends TestCase
     {
         $u = User::create(['name' => 'l', 'username' => 'l'.uniqid(), 'email' => uniqid().'@t.test', 'password' => 'password', 'role' => 'pendaftaran']);
         $this->actingAs($u)->post('/pendaftaran', ['pasien_id' => $this->bayi->id, 'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id]);
+
         return Kunjungan::latest('id')->first();
     }
 

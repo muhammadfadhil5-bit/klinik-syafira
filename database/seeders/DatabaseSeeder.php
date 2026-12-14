@@ -2,25 +2,24 @@
 
 namespace Database\Seeders;
 
-use App\Models\Organisasi;
-use App\Models\Outlet;
 use App\Models\Dokter;
 use App\Models\Icd10;
 use App\Models\Imunisasi;
 use App\Models\Kunjungan;
-use App\Models\Vaksin;
 use App\Models\Obat;
 use App\Models\Odontogram;
+use App\Models\Organisasi;
+use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Pembayaran;
 use App\Models\Penjamin;
 use App\Models\Poli;
-use App\Models\Setting;
 use App\Models\Tindakan;
 use App\Models\User;
+use App\Models\Vaksin;
 use Faker\Factory as Faker;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * Data contoh (dummy) — seluruh nama pasien dan data klinis adalah fiktif.
@@ -103,7 +102,7 @@ class DatabaseSeeder extends Seeder
             'nik' => '320100'.str_pad((string) (1000000001 + $i), 10, '0', STR_PAD_LEFT),
             'ihs_number' => $i < 4 ? '1000'.str_pad((string) (12345 + $i), 7, '0', STR_PAD_LEFT) : null,
         ]));
-        $polis->each(fn ($p, $i) => $i < 3 && $p->update(['ss_location_id' => (string) \Illuminate\Support\Str::uuid()]));
+        $polis->each(fn ($p, $i) => $i < 3 && $p->update(['ss_location_id' => (string) Str::uuid()]));
 
         $tindakans = collect([
             ['TD-001', 'Pemeriksaan gula darah sewaktu', 'Laboratorium', 25000],
@@ -149,6 +148,7 @@ class DatabaseSeeder extends Seeder
                 'expired_at' => now()->addMonths($faker->numberBetween(2, 30))->startOfMonth(),
             ]);
             $obat->mutasi(in_array($i, [7, 15, 20]) ? $faker->numberBetween(2, 8) : ($o[2] === 'Tablet' || $o[2] === 'Kapsul' ? $faker->numberBetween(300, 1500) : $faker->numberBetween(20, 80)), 'masuk', 'Stok awal');
+
             return $obat;
         });
 
@@ -171,6 +171,7 @@ class DatabaseSeeder extends Seeder
         $pasiens = collect(range(1, 80))->map(function ($i) use ($faker, $penjamins, $outlet) {
             $jk = $faker->randomElement(['L', 'P']);
             $pj = $faker->randomElement([0, 0, 1, 1, 1, 2, 3]);
+
             return Pasien::create([
                 'no_rm' => $outlet->kode.'-'.str_pad($i, 6, '0', STR_PAD_LEFT),
                 'nik' => $faker->unique()->numerify('3201############'),
@@ -210,17 +211,25 @@ class DatabaseSeeder extends Seeder
             for ($i = 0, $n = $faker->numberBetween(1, 4); $i < $n; $i++) {
                 $g = $faker->randomElement($gigiTetap);
                 $r = $faker->numberBetween(1, 10);
-                if ($r <= 5) $cur[$g]['s'][$faker->randomElement(['O', 'M', 'D'])] = 'car';
-                elseif ($r <= 8) $cur[$g]['s'][$faker->randomElement(['O', 'M', 'D'])] = $faker->randomElement(['cof', 'amf']);
-                elseif ($r === 9) $cur[$g] = ['k' => 'rct', 's' => ['O' => 'cof']];
-                else $cur[$faker->randomElement([18, 28, 38, 48])] = ['k' => $faker->randomElement(['mis', 'imp'])];
+                if ($r <= 5) {
+                    $cur[$g]['s'][$faker->randomElement(['O', 'M', 'D'])] = 'car';
+                } elseif ($r <= 8) {
+                    $cur[$g]['s'][$faker->randomElement(['O', 'M', 'D'])] = $faker->randomElement(['cof', 'amf']);
+                } elseif ($r === 9) {
+                    $cur[$g] = ['k' => 'rct', 's' => ['O' => 'cof']];
+                } else {
+                    $cur[$faker->randomElement([18, 28, 38, 48])] = ['k' => $faker->randomElement(['mis', 'imp'])];
+                }
             }
+
             return $cur;
         };
 
         for ($day = 30; $day >= 0; $day--) {
             $tgl = today()->subDays($day);
-            if ($tgl->isSunday()) continue;
+            if ($tgl->isSunday()) {
+                continue;
+            }
             $jumlah = $day === 0 ? 14 : $faker->numberBetween(8, 20);
             $antrian = [];
 
@@ -235,7 +244,9 @@ class DatabaseSeeder extends Seeder
                 // Status hari ini dibuat bervariasi agar alur kerja dapat dicoba
                 $status = 'selesai';
                 if ($day === 0) {
-                    $status = match (true) { $n < 4 => 'selesai', $n < 6 => 'farmasi', $n < 8 => 'kasir', $n === 8 => 'diperiksa', $n === 9 => 'dipanggil', default => 'menunggu' };
+                    $status = match (true) {
+                        $n < 4 => 'selesai', $n < 6 => 'farmasi', $n < 8 => 'kasir', $n === 8 => 'diperiksa', $n === 9 => 'dipanggil', default => 'menunggu'
+                    };
                 }
 
                 $k = Kunjungan::create([
@@ -259,7 +270,9 @@ class DatabaseSeeder extends Seeder
                     'created_at' => $jam, 'updated_at' => $jam,
                 ]);
 
-                if (in_array($status, ['menunggu', 'dipanggil'])) continue;
+                if (in_array($status, ['menunggu', 'dipanggil'])) {
+                    continue;
+                }
 
                 [$dxList, $txList] = $profil[$poliIdx];
                 $dx = $faker->randomElement($dxList);
@@ -322,7 +335,9 @@ class DatabaseSeeder extends Seeder
                     $t = $tindakans->firstWhere('kode', $faker->randomElement($txList));
                     $k->tindakans()->create(['tindakan_id' => $t->id, 'qty' => 1, 'tarif' => $t->tarif, 'subtotal' => $t->tarif]);
                 }
-                if ($status === 'diperiksa') continue;
+                if ($status === 'diperiksa') {
+                    continue;
+                }
 
                 $resep = null;
                 if (isset($rxProfil[$dx])) {
@@ -333,7 +348,9 @@ class DatabaseSeeder extends Seeder
                         $resep->items()->create(['obat_id' => $o->id, 'qty' => $qty, 'aturan_pakai' => $faker->randomElement(['3 x 1 sesudah makan', '2 x 1 sesudah makan', '1 x 1 sesudah makan']), 'harga' => $o->harga_jual, 'subtotal' => $o->harga_jual * $qty]);
                     }
                 }
-                if ($status === 'kasir') continue;
+                if ($status === 'kasir') {
+                    continue;
+                }
 
                 $k->load(['tindakans', 'resep.items', 'dokter', 'penjamin']);
                 $sub = $k->dokter->tarif_konsul + $k->tindakans->sum('subtotal') + ($k->resep?->items->sum('subtotal') ?? 0) + 5000;
@@ -356,15 +373,15 @@ class DatabaseSeeder extends Seeder
 
                     // Status SATUSEHAT (dummy): mayoritas terkirim, sebagian belum / gagal
                     $ss = $day === 0 ? 'belum' : $faker->randomElement(['terkirim', 'terkirim', 'terkirim', 'terkirim', 'terkirim', 'terkirim', 'belum', 'gagal']);
-                    $enc = (string) \Illuminate\Support\Str::uuid();
+                    $enc = (string) Str::uuid();
                     $k->update($ss === 'terkirim'
                         ? ['ss_status' => 'terkirim', 'ss_encounter_id' => $enc, 'ss_synced_at' => $jam->copy()->addMinutes(26),
-                           'ss_resources' => ['encounter' => $enc, 'condition' => [$dx => (string) \Illuminate\Support\Str::uuid()], 'observation' => ['sistol' => (string) \Illuminate\Support\Str::uuid()], 'finished' => true]
-                               + ($k->imunisasis()->exists() ? ['immunization' => $k->imunisasis()->pluck('id')->mapWithKeys(fn ($id) => [$id => (string) \Illuminate\Support\Str::uuid()])->all()] : [])
-                               + ($k->tindakans()->exists() ? ['procedure' => $k->tindakans()->pluck('id')->mapWithKeys(fn ($id) => [$id => (string) \Illuminate\Support\Str::uuid()])->all()] : [])
-                               + ($resep ? ['medication_request' => $resep->items()->pluck('id')->mapWithKeys(fn ($id) => [$id => (string) \Illuminate\Support\Str::uuid()])->all()] : [])]
+                            'ss_resources' => ['encounter' => $enc, 'condition' => [$dx => (string) Str::uuid()], 'observation' => ['sistol' => (string) Str::uuid()], 'finished' => true]
+                                + ($k->imunisasis()->exists() ? ['immunization' => $k->imunisasis()->pluck('id')->mapWithKeys(fn ($id) => [$id => (string) Str::uuid()])->all()] : [])
+                                + ($k->tindakans()->exists() ? ['procedure' => $k->tindakans()->pluck('id')->mapWithKeys(fn ($id) => [$id => (string) Str::uuid()])->all()] : [])
+                                + ($resep ? ['medication_request' => $resep->items()->pluck('id')->mapWithKeys(fn ($id) => [$id => (string) Str::uuid()])->all()] : [])]
                         : ['ss_status' => $ss, 'ss_error' => $ss === 'gagal' ? $faker->randomElement(['NIK pasien belum diisi / tidak valid (16 digit).', 'Tidak dapat terhubung ke server SATUSEHAT.']) : null,
-                           'ss_synced_at' => $ss === 'gagal' ? $jam->copy()->addMinutes(26) : null]);
+                            'ss_synced_at' => $ss === 'gagal' ? $jam->copy()->addMinutes(26) : null]);
                 }
 
                 if ($resep && $status === 'selesai') {
@@ -375,7 +392,7 @@ class DatabaseSeeder extends Seeder
                 }
             }
         }
-    
+
         $this->outletKedua($outletB, $faker, $users['dokter3'], $penjamins, $icds, $catatan);
 
         // Booking Mobile JKN untuk hari-hari berikutnya (demo)
@@ -383,7 +400,9 @@ class DatabaseSeeder extends Seeder
         $bpjsPasien = $pasiens->where('penjamin_id', $penjamins[1]->id)->values();
         foreach ([1, 1, 2, 3] as $i => $plus) {
             $tgl = today()->addDays($plus);
-            if ($tgl->isSunday()) $tgl->addDay();
+            if ($tgl->isSunday()) {
+                $tgl->addDay();
+            }
             $d = $dokters[$i % 2 === 0 ? 0 : 2];
             Kunjungan::daftarkan([
                 'pasien_id' => $bpjsPasien[$i]->id, 'poli_id' => $d->poli_id, 'dokter_id' => $d->id, 'penjamin_id' => $penjamins[1]->id,
@@ -392,7 +411,7 @@ class DatabaseSeeder extends Seeder
             ], $tgl);
         }
 
-        $this->call([RawatInapSeeder::class, ErpSeeder::class]);
+        $this->call([RawatInapSeeder::class, ErpSeeder::class, PenunjangSeeder::class, PersalinanSeeder::class, FisioterapiSeeder::class, McuSeeder::class, AmbulansSeeder::class]);
     }
 
     /** Outlet B (klinik utama): master & transaksi sendiri, nomor berawalan B-. */
@@ -413,7 +432,7 @@ class DatabaseSeeder extends Seeder
         ])->map(fn ($d, $i) => Dokter::create(['user_id' => $d[0], 'poli_id' => $polis[$d[1]]->id, 'nama' => $d[2], 'spesialis' => $d[3], 'tarif_konsul' => $d[4],
             'jam_praktek' => $d[5], 'kuota_harian' => 30, 'sip' => 'SIP/B'.($i + 1).'/DINKES/2026', 'nik' => '320100'.str_pad((string) (2000000001 + $i), 10, '0', STR_PAD_LEFT)]));
         foreach ([['OB0001', 'Paracetamol 500 mg', 'Tablet', 300, 600], ['OB0002', 'Amlodipine 10 mg', 'Tablet', 500, 900], ['OB0003', 'Metformin 850 mg', 'Tablet', 400, 800],
-                  ['OB0004', 'Cefixime Sirup 60 ml', 'Botol', 25000, 40000], ['OB0005', 'Omeprazole 20 mg', 'Kapsul', 700, 1300]] as $i => $o) {
+            ['OB0004', 'Cefixime Sirup 60 ml', 'Botol', 25000, 40000], ['OB0005', 'Omeprazole 20 mg', 'Kapsul', 700, 1300]] as $i => $o) {
             Obat::create(['kode' => $o[0], 'nama' => $o[1], 'satuan' => $o[2], 'harga_beli' => $o[3], 'harga_jual' => $o[4], 'stok' => 0, 'stok_minimal' => 20,
                 'kfa_kode' => '9399'.str_pad((string) (101 + $i), 4, '0', STR_PAD_LEFT)])->mutasi($o[2] === 'Botol' ? 40 : 600, 'masuk', 'Stok awal');
         }
@@ -421,6 +440,7 @@ class DatabaseSeeder extends Seeder
         $pasiens = collect(range(1, 25))->map(function ($i) use ($faker, $penjamins, $b) {
             $jk = $faker->randomElement(['L', 'P']);
             $pj = $faker->randomElement([0, 1, 1, 2]);
+
             return Pasien::create(['no_rm' => $b->kode.'-'.str_pad($i, 6, '0', STR_PAD_LEFT), 'nik' => $faker->unique()->numerify('3202############'),
                 'nama' => $faker->firstName($jk === 'L' ? 'male' : 'female').' '.$faker->lastName(), 'jenis_kelamin' => $jk,
                 'tanggal_lahir' => $faker->dateTimeBetween('-70 years', '-1 years'), 'alamat' => $faker->streetAddress().', '.$faker->city(),
@@ -431,14 +451,18 @@ class DatabaseSeeder extends Seeder
         // Kunjungan 7 hari terakhir + hari ini (selesai & terbayar), hari ini sebagian masih menunggu
         for ($day = 7; $day >= 0; $day--) {
             $tgl = today()->subDays($day);
-            if ($tgl->isSunday()) continue;
+            if ($tgl->isSunday()) {
+                continue;
+            }
             for ($n = 0; $n < ($day === 0 ? 6 : $faker->numberBetween(3, 7)); $n++) {
                 $d = $dokters->random();
                 $p = $pasiens->random();
                 $k = Kunjungan::daftarkan(['pasien_id' => $p->id, 'poli_id' => $d->poli_id, 'dokter_id' => $d->id, 'penjamin_id' => $p->penjamin_id,
                     'keluhan' => $faker->randomElement(['Kontrol hipertensi', 'Kontrol diabetes', 'Demam anak', 'Nyeri gigi berlubang', 'Batuk lama']),
                     'created_by' => $staf['pendaftaran']->id], $tgl);
-                if ($day === 0 && $n >= 3) continue;
+                if ($day === 0 && $n >= 3) {
+                    continue;
+                }
                 $jam = $tgl->copy()->setTime(9, 0)->addMinutes($n * 25);
                 $dx = $icds[$faker->randomElement(['I10', 'E11.9', 'J06.9', 'K04.0', 'R50.9'])];
                 $k->pemeriksaan()->create(['tekanan_darah' => $faker->numberBetween(110, 170).'/'.$faker->numberBetween(70, 100), 'nadi' => $faker->numberBetween(65, 100),

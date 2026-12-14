@@ -19,8 +19,8 @@
                     <tr><td>{{ $it->obat->nama }}<div class="font-mono text-xs text-slate-400">{{ $it->obat->kode }}</div></td>
                         <td class="text-right">{{ $it->qty }} {{ $it->obat->satuan }}</td><td class="text-right">{{ rp($it->harga) }}</td><td class="text-right">{{ rp($it->subtotal) }}</td>
                         @if($po->status === 'dipesan' && auth()->user()->hasRole('inventory', 'purchasing', 'apoteker'))
-                            <td><input name="items[{{ $it->id }}][batch]" class="input w-28" placeholder="No. batch"></td>
-                            <td><input type="date" name="items[{{ $it->id }}][expired_at]" class="input w-40"></td>
+                            <td><input name="items[{{ $it->id }}][batch]" value="{{ old('items.'.$it->id.'.batch') }}" class="input w-28" placeholder="No. batch">@error('items.'.$it->id.'.batch')<p class="error">{{ $message }}</p>@enderror</td>
+                            <td><input type="date" name="items[{{ $it->id }}][expired_at]" value="{{ old('items.'.$it->id.'.expired_at') }}" class="input w-40">@error('items.'.$it->id.'.expired_at')<p class="error">{{ $message }}</p>@enderror</td>
                         @else
                             <td class="font-mono text-xs">{{ $it->batch ?? '—' }}</td><td>{{ $it->expired_at?->translatedFormat('d M Y') ?? '—' }}</td>
                         @endif</tr>

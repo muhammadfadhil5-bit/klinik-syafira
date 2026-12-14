@@ -2,18 +2,23 @@
 
 namespace Tests\Feature;
 
-use App\Models\Outlet;
 use App\Models\Dokter;
 use App\Models\Icd10;
 use App\Models\Kunjungan;
 use App\Models\Obat;
+use App\Models\Organisasi;
+use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Penjamin;
 use App\Models\Poli;
 use App\Models\User;
+use App\Services\SatuSehat\SatuSehatClient;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -22,7 +27,9 @@ class MultiOutletTest extends TestCase
     use RefreshDatabase;
 
     private Poli $poli;
+
     private Dokter $dokter;
+
     private Penjamin $umum;
 
     protected function setUp(): void
@@ -43,6 +50,7 @@ class MultiOutletTest extends TestCase
     {
         config(['klinik.outlet_kode' => $kode]);
         Outlet::lupakanAktif();
+
         return Outlet::aktif();
     }
 
@@ -51,6 +59,7 @@ class MultiOutletTest extends TestCase
         $this->actingAs($this->user('pendaftaran'))->post('/pasien', [
             'nama' => $nama, 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1990-01-01', 'penjamin_id' => $this->umum->id,
         ])->assertSessionHasNoErrors();
+
         return Pasien::where('nama', $nama)->firstOrFail();
     }
 
@@ -59,6 +68,7 @@ class MultiOutletTest extends TestCase
         $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', [
             'pasien_id' => $p->id, 'poli_id' => ($poli ?? $this->poli)->id, 'dokter_id' => ($dokter ?? $this->dokter)->id, 'penjamin_id' => $this->umum->id,
         ])->assertSessionHasNoErrors();
+
         return Kunjungan::latest('id')->first();
     }
 
@@ -132,7 +142,7 @@ class MultiOutletTest extends TestCase
         $this->assertNotNull($this->poli->uuid);
         $this->assertNotNull($this->dokter->uuid);
 
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         DB::table('pasiens')->insert(['uuid' => $p->uuid, 'no_rm' => 'X-1', 'nama' => 'Dup', 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1990-01-01']);
     }
 
@@ -203,7 +213,7 @@ class MultiOutletTest extends TestCase
 
         // Klien SATUSEHAT dibangun dari outlet aktif
         Outlet::pakai($b->fresh());
-        $this->assertSame('ORG-B', app(\App\Services\SatuSehat\SatuSehatClient::class)->orgId());
+        $this->assertSame('ORG-B', app(SatuSehatClient::class)->orgId());
     }
 
     public function test_data_terisolasi_per_outlet_dan_tidak_bisa_dibuka_lewat_url(): void
@@ -267,7 +277,7 @@ class MultiOutletTest extends TestCase
     {
         $admin = $this->user('admin');
         $this->actingAs($admin)->put('/organisasi', ['nama' => 'Grup Klinik Uji', 'npwp' => '01.234.567.8-901.000'])->assertSessionHasNoErrors();
-        $this->assertSame('Grup Klinik Uji', \App\Models\Organisasi::utama()->nama);
+        $this->assertSame('Grup Klinik Uji', Organisasi::utama()->nama);
         $this->actingAs($admin)->get('/organisasi')->assertOk()->assertSee('Grup Klinik Uji');
 
         $this->actingAs($admin)->post('/outlet', ['kode' => 'b', 'nama' => 'Klinik Rawat Inap', 'jenis_klinik' => 'pratama', 'rawat_inap' => 1,
@@ -276,7 +286,8 @@ class MultiOutletTest extends TestCase
             'is_active' => 1, 'setelan' => ['biaya_admin' => 3000, 'modul_jkn' => 1], 'kredensial' => ['bpjs' => ['jkn_username' => 'wsb', 'jkn_password' => 'rahasia-b']]])->assertSessionHasNoErrors();
         $b = Outlet::where('kode', 'B')->firstOrFail();
         $this->assertTrue($b->rawat_inap);
-        $this->assertSame('Rawat jalan & rawat inap (8 TT)', $b->layananLabel());
+        $this->assertTrue($b->punyaLayanan('rawat_inap'));
+        $this->assertStringContainsString('(8 TT)', $b->layananLabel());
         $this->actingAs($admin)->get('/outlet')->assertOk()->assertSee('Klinik Rawat Inap')->assertSee('Klinik Pratama');
 
         // Kode outlet unik
@@ -286,6 +297,67 @@ class MultiOutletTest extends TestCase
         $this->getJson('/api/jkn/B/auth', ['x-username' => 'wsb', 'x-password' => 'rahasia-b'])->assertJsonPath('metadata.code', 200);
         $this->getJson('/api/jkn/auth', ['x-username' => 'wsb', 'x-password' => 'rahasia-b'])->assertJsonPath('metadata.code', 201);
         $this->getJson('/api/jkn/ZZ/auth', ['x-username' => 'wsb', 'x-password' => 'rahasia-b'])->assertJsonPath('metadata.code', 201);
+    }
+
+    public function test_centang_layanan_per_outlet(): void
+    {
+        $admin = $this->user('admin');
+        $isian = ['kode' => 'C', 'nama' => 'Klinik Utama C', 'jenis_klinik' => 'utama', 'is_active' => 1, 'setelan' => ['biaya_admin' => 0], 'layanan_form' => 1];
+
+        // Rawat inap dicentang wajib kapasitas TT; layanan tidak dikenal ditolak; minimal satu layanan
+        $this->actingAs($admin)->post('/outlet', $isian + ['layanan' => ['rawat_jalan', 'rawat_inap']])->assertSessionHasErrors('kapasitas_tt');
+        $this->actingAs($admin)->post('/outlet', $isian + ['layanan' => ['rawat_jalan', 'sulap']])->assertSessionHasErrors('layanan.1');
+        $this->actingAs($admin)->post('/outlet', $isian)->assertSessionHasErrors('layanan');
+
+        $this->actingAs($admin)->post('/outlet', $isian + ['layanan' => ['rawat_jalan', 'igd', 'rawat_inap', 'laboratorium', 'radiologi'], 'kapasitas_tt' => 10])->assertSessionHasNoErrors();
+        $c = Outlet::where('kode', 'C')->firstOrFail();
+        $this->assertTrue($c->rawat_inap, 'Kolom rawat_inap mengikuti centang layanan');
+        $this->assertTrue($c->punyaLayanan('radiologi'));
+        $this->assertFalse($c->punyaLayanan('gigi'));
+        $this->actingAs($admin)->get("/outlet/{$c->id}/edit")->assertOk()->assertSee('Laboratorium')->assertSee('Poli eksekutif');
+
+        // Hapus centang rawat inap → modul rawat inap nonaktif & kapasitas dikosongkan
+        $this->actingAs($admin)->put("/outlet/{$c->id}", $isian + ['layanan' => ['rawat_jalan', 'igd']])->assertSessionHasNoErrors();
+        $c->refresh();
+        $this->assertFalse($c->rawat_inap);
+        $this->assertNull($c->kapasitas_tt);
+
+        // Outlet baru tanpa daftar layanan memakai paket bawaan jenis klinik
+        $d = Outlet::create(['kode' => 'D', 'nama' => 'Klinik D', 'jenis_klinik' => 'pratama', 'is_active' => true]);
+        $this->assertSame(Outlet::PAKET_LAYANAN['pratama'], $d->layanan);
+        $this->assertFalse($d->rawat_inap);
+    }
+
+    public function test_logo_berbeda_per_outlet(): void
+    {
+        Storage::fake('local');
+        $admin = $this->user('admin');
+        $a = Outlet::aktif();
+        $b = Outlet::create(['kode' => 'B', 'nama' => 'Klinik Cabang', 'jenis_klinik' => 'pratama', 'is_active' => true]);
+        $isian = fn (Outlet $o) => ['kode' => $o->kode, 'nama' => $o->nama, 'jenis_klinik' => 'pratama', 'is_active' => 1, 'setelan' => ['biaya_admin' => 0]];
+
+        $this->actingAs($admin)->put("/outlet/{$a->id}", $isian($a) + ['logo' => UploadedFile::fake()->image('a.png', 200, 200)])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put("/outlet/{$b->id}", $isian($b) + ['logo' => UploadedFile::fake()->image('b.png', 200, 200)])->assertSessionHasNoErrors();
+        $a->refresh();
+        $b->refresh();
+        $this->assertNotNull($a->logo_path);
+        $this->assertNotSame($a->logo_path, $b->logo_path);
+        Storage::disk('local')->assertExists([$a->logo_path, $b->logo_path]);
+
+        // Bukan gambar ditolak
+        $this->actingAs($admin)->put("/outlet/{$b->id}", $isian($b) + ['logo' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf')])->assertSessionHasErrors('logo');
+
+        // Logo publik untuk halaman login & layar antrean; tampil sesuai outlet aktif
+        $this->get(route('outlet.logo', $a->uuid))->assertOk();
+        $this->actingAs($admin)->post('/outlet-aktif', ['outlet_id' => $b->id])->assertRedirect('/dashboard');
+        $this->actingAs($admin)->get('/dashboard')->assertSee('/outlet-logo/'.$b->uuid, false)->assertDontSee('/outlet-logo/'.$a->uuid, false);
+
+        // Hapus logo → file dihapus, kembali ke ikon bawaan
+        $lama = $b->logo_path;
+        $this->actingAs($admin)->put("/outlet/{$b->id}", $isian($b) + ['hapus_logo' => 1])->assertSessionHasNoErrors();
+        $this->assertNull($b->fresh()->logo_path);
+        Storage::disk('local')->assertMissing($lama);
+        $this->get(route('outlet.logo', $b->uuid))->assertNotFound();
     }
 
     public function test_pengguna_mengikuti_penugasan_outlet(): void

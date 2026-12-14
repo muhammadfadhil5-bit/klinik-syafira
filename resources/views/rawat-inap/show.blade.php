@@ -7,7 +7,7 @@
     <x-page-header :title="$p->nama" :subtitle="$ri->no_ranap.' · RM '.$p->no_rm.' · '.$p->jenis_kelamin.', '.$p->umur.' · '.$ri->penjamin->nama">
         <x-slot:actions>
             <x-badge :color="\App\Models\RawatInap::STATUS[$ri->status][1]">{{ \App\Models\RawatInap::STATUS[$ri->status][0] }}</x-badge>
-            @if(! $aktif && $ri->status !== 'batal' && $u->hasRole('perawat', 'dokter'))<a href="{{ route('rawat-inap.resume', $ri) }}" target="_blank" class="btn btn-secondary"><x-icon name="printer" class="size-4" /> Resume Pulang</a>@endif
+            @if(! $aktif && $ri->status !== 'batal' && $u->hasRole('perawat', 'bidan', 'dokter'))<a href="{{ route('rawat-inap.resume', $ri) }}" target="_blank" class="btn btn-secondary"><x-icon name="printer" class="size-4" /> Resume Pulang</a>@endif
             @if($ri->status === 'lunas' && $u->hasRole('kasir'))<a href="{{ route('rawat-inap.invoice', $ri) }}" target="_blank" class="btn btn-secondary"><x-icon name="printer" class="size-4" /> Kwitansi</a>@endif
             <a href="{{ route('rawat-inap.index') }}" class="btn btn-secondary"><x-icon name="arrow-left" class="size-4" /> Daftar</a>
         </x-slot:actions>
@@ -47,7 +47,7 @@
                 <span class="text-xs text-slate-400">Sinkron {{ $ri->ss_synced_at->translatedFormat('d M H:i') }}</span>
             @endif
             <div class="ml-auto flex flex-wrap items-center gap-2">
-                @if($u->hasRole('perawat', 'dokter'))
+                @if($u->hasRole('perawat', 'bidan', 'dokter'))
                     <a href="{{ route('satusehat.index') }}" class="btn btn-ghost btn-sm">Log SATUSEHAT</a>
                     @if($ri->ss_status !== 'terkirim')
                         <form method="POST" action="{{ route('rawat-inap.satusehat', $ri) }}">
@@ -115,12 +115,12 @@
                     </ul>
                 </div>
             </div>
-            @if($aktif && $u->hasRole('perawat', 'dokter'))
+            @if($aktif && $u->hasRole('perawat', 'bidan', 'dokter'))
                 <form method="POST" action="{{ route('rawat-inap.cppt', $ri) }}" class="card self-start">@csrf
                     <div class="card-head"><div class="card-title">Tambah CPPT</div></div>
                     <div class="card-body grid gap-3">
                         <div class="grid grid-cols-2 gap-3">
-                            <x-field name="profesi" label="Profesi" type="select" :options="\App\Models\RawatInap::PROFESI" :value="$u->role === 'dokter' ? 'dokter' : 'perawat'" />
+                            <x-field name="profesi" label="Profesi" type="select" :options="\App\Models\RawatInap::PROFESI" :value="array_key_exists($u->role, \App\Models\RawatInap::PROFESI) ? $u->role : 'perawat'" />
                             <x-field name="waktu" label="Waktu" type="datetime-local" :value="now()->format('Y-m-d\TH:i')" />
                         </div>
                         <div class="grid grid-cols-3 gap-2">
@@ -166,7 +166,7 @@
     @if($tab === 'tagihan')
         @php
             $belumLunas = in_array($ri->status, ['dirawat', 'pulang'], true);
-            $bolehTambahOrder = ($aktif && $u->hasRole('perawat', 'dokter')) || ($belumLunas && $u->hasRole('apoteker', 'kasir'));
+            $bolehTambahOrder = ($aktif && $u->hasRole('perawat', 'bidan', 'dokter')) || ($belumLunas && $u->hasRole('apoteker', 'kasir'));
             $hanyaObat = $u->role === 'apoteker';
             $jenisOrder = $hanyaObat ? ['obat' => 'Obat'] : ['obat' => 'Obat', 'tindakan' => 'Tindakan', 'visite' => 'Visite', 'lain' => 'Lain'];
         @endphp
@@ -183,7 +183,7 @@
                         @endforeach
                         @foreach($rincian['items'] as $t)
                             @php
-                                $bolehUbahItem = ($aktif && $u->hasRole('perawat', 'dokter'))
+                                $bolehUbahItem = ($aktif && $u->hasRole('perawat', 'bidan', 'dokter'))
                                     || ($belumLunas && $u->hasRole('kasir'))
                                     || ($belumLunas && $u->role === 'apoteker' && $t->jenis === 'obat');
                             @endphp
@@ -242,7 +242,8 @@
                             <x-field name="tanggal" label="Tanggal" type="date" :value="today()->format('Y-m-d')" />
                             <div x-show="jenis==='obat'"><x-field name="obat_id" label="Obat" type="select" :options="['' => '— pilih —'] + \App\Models\Obat::active()->where('stok', '>', 0)->orderBy('nama')->get()->mapWithKeys(fn ($o) => [$o->id => $o->nama.' — stok '.$o->stok.' '.$o->satuan])->all()" /></div>
                             @unless($hanyaObat)
-                                <div x-show="jenis==='tindakan'" x-cloak><x-field name="tindakan_id" label="Tindakan" type="select" :options="['' => '— pilih —'] + \App\Models\Tindakan::active()->orderBy('nama')->get()->mapWithKeys(fn ($t) => [$t->id => $t->nama.' — '.rp($t->tarif)])->all()" /></div>
+                                <div x-show="jenis==='tindakan'" x-cloak><x-field name="tindakan_id" label="Tindakan" type="select" :options="['' => '— pilih —'] + \App\Models\Tindakan::active()->orderBy('nama')->get()->mapWithKeys(fn ($t) => [$t->id => $t->nama.' — '.rp($t->tarif)])->all()" />
+                                    <div class="mt-3"><x-field name="dokter_tindakan_id" label="Dokter pelaksana" type="select" :value="$ri->dokter_id" :options="\App\Models\Dokter::active()->orderBy('nama')->pluck('nama', 'id')->all()" hint="Penerima jasa medis tindakan" /></div></div>
                                 <div x-show="jenis==='visite'" x-cloak><x-field name="dokter_id" label="Dokter visite" type="select" :value="$ri->dokter_id" :options="['' => '— pilih —'] + \App\Models\Dokter::active()->orderBy('nama')->get()->mapWithKeys(fn ($d) => [$d->id => $d->nama.' — '.rp($d->tarif_konsul)])->all()" /></div>
                                 <div x-show="jenis==='lain'" x-cloak class="grid gap-3"><x-field name="uraian" label="Uraian" placeholder="mis. Oksigen, makan pendamping" /><x-field name="harga" label="Harga satuan" type="number" min="0" /></div>
                             @endunless
@@ -284,7 +285,7 @@
                 </div>
 
                 @if($ri->status === 'pulang' && $u->hasRole('kasir'))
-                    <form method="POST" action="{{ route('rawat-inap.lunasi', $ri) }}" class="card" x-data="{ diskon: 0, tanggung: {{ $ri->penjamin->jenis === 'umum' ? 0 : $rincian['total'] }} }">@csrf
+                    <form method="POST" action="{{ route('rawat-inap.lunasi', $ri) }}" class="card" x-data="{ diskon: 0, tanggung: {{ \App\Services\Tarif::tanggungan($ri->penjamin, $rincian['total']) }} }">@csrf
                         <div class="card-head"><div class="card-title">Pelunasan</div></div>
                         <div class="card-body grid gap-3 text-sm">
                             <div class="flex justify-between"><span>Total tagihan</span><b>{{ rp($rincian['total']) }}</b></div>

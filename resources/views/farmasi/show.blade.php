@@ -103,6 +103,17 @@
                             <option value="Oles tipis 2 x sehari"></option>
                         </datalist>
                         <x-field name="catatan" label="Catatan resep" type="textarea" rows="2" :value="old('catatan', $resep->catatan)" placeholder="Catatan untuk etiket / dokter / pasien" />
+                        <div>
+                            <label class="label">Disetujui dokter <span class="text-rose-500">*</span></label>
+                            <select name="dokter_penyetuju_id" class="input" required>
+                                <option value="">Pilih dokter yang menyetujui perubahan…</option>
+                                @foreach($dokters as $d)
+                                    <option value="{{ $d->id }}" @selected((int) old('dokter_penyetuju_id', $k->dokter_id) === $d->id)>{{ $d->nama }}</option>
+                                @endforeach
+                            </select>
+                            <p class="mt-1 text-xs text-slate-500">Resep sudah difinalisasi dokter; penggantian obat atau jumlah harus dikonfirmasi dokter dan tercatat di riwayat revisi.</p>
+                            @error('dokter_penyetuju_id')<p class="error">{{ $message }}</p>@enderror
+                        </div>
                         <x-field name="alasan" label="Alasan revisi" required :value="old('alasan')" placeholder="mis. Stok habis/kurang, substitusi generik, atau pasien menebus sebagian" />
                         <div class="flex justify-end gap-2">
                             <button type="button" @click="edit=false" class="btn btn-secondary">Batal</button>

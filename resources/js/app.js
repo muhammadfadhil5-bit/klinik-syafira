@@ -1,10 +1,32 @@
+import './echo';
 import Alpine from 'alpinejs';
 import Chart from 'chart.js/auto';
+import notifikasi from './notifikasi';
 
 window.Chart = Chart;
 window.Alpine = Alpine;
 
 window.rupiah = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+
+/**
+ * Umur dari tanggal lahir (YYYY-MM-DD), mis. "34 tahun 2 bulan", "8 bulan 12 hari", "5 hari".
+ * Kosong bila tanggal tidak valid atau di masa depan.
+ */
+window.hitungUmur = (tgl, acuan = new Date()) => {
+    if (!tgl || !/^\d{4}-\d{2}-\d{2}$/.test(tgl)) return '';
+    const [y, m, d] = tgl.split('-').map(Number);
+    const lahir = new Date(y, m - 1, d);
+    const kini = new Date(acuan.getFullYear(), acuan.getMonth(), acuan.getDate());
+    if (isNaN(lahir) || lahir > kini) return '';
+    let th = kini.getFullYear() - lahir.getFullYear();
+    let bl = kini.getMonth() - lahir.getMonth();
+    let hr = kini.getDate() - lahir.getDate();
+    if (hr < 0) { bl--; hr += new Date(kini.getFullYear(), kini.getMonth(), 0).getDate(); }
+    if (bl < 0) { th--; bl += 12; }
+    if (th > 0) return th + ' tahun' + (bl ? ' ' + bl + ' bulan' : '');
+    if (bl > 0) return bl + ' bulan' + (hr ? ' ' + hr + ' hari' : '');
+    return hr ? hr + ' hari' : 'Lahir hari ini';
+};
 
 /** Komponen autocomplete generik: x-data="lookup('/lookup/pasien')" */
 Alpine.data('lookup', (url, extra = {}) => ({
@@ -99,4 +121,5 @@ Alpine.data('rujukanForm', (init, opts) => ({
     },
 }));
 
+Alpine.data('notifikasi', notifikasi);
 Alpine.start();

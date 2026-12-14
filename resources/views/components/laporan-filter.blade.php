@@ -6,6 +6,9 @@
     <button class="btn btn-primary">Tampilkan</button>
     <div class="ml-auto flex gap-2">
         <a href="{{ route('laporan.csv', ['jenis' => $jenis] + request()->query()) }}" class="btn btn-secondary"><x-icon name="download" class="size-4" /> Unduh CSV</a>
-        <button type="button" onclick="window.print()" class="btn btn-secondary"><x-icon name="printer" class="size-4" /> Cetak</button>
+        <a href="{{ request()->fullUrlWithQuery(['cetak' => 1, 'page' => null]) }}" target="_blank" class="btn btn-secondary"><x-icon name="printer" class="size-4" /> Cetak</a>
     </div>
 </form>
+@if(request()->boolean('cetak'))
+    <script>window.addEventListener('load', () => window.print());</script>
+@endif

@@ -2,9 +2,12 @@
     @php $k = $r->kunjungan; $p = $k->pasien; $pm = $k->pemeriksaan; @endphp
     <div class="mx-auto my-6 max-w-3xl bg-white p-10 text-sm shadow print:my-0 print:p-0 print:shadow-none">
         <div class="flex items-start justify-between border-b-2 border-slate-800 pb-3">
-            <div>
+            <div class="flex items-center gap-3">
+                <x-logo-outlet class="size-12" />
+                <div>
                 <div class="text-lg font-extrabold">{{ $klinik['nama'] }}</div>
                 <div class="text-xs text-slate-600">{{ $klinik['alamat'] }} @if($klinik['telepon'])· Telp. {{ $klinik['telepon'] }}@endif</div>
+                </div>
             </div>
             @if($r->isBpjs())
                 <div class="rounded-lg border-2 border-emerald-700 px-3 py-1 text-center text-xs font-bold text-emerald-800">BPJS KESEHATAN<br><span class="font-normal">Rujukan FKTP</span></div>

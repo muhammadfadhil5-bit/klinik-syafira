@@ -12,13 +12,16 @@
         ];
         $terkunci = (bool) $kunjungan->pembayaran || (bool) $pm?->isFinal();
         $konsul = (float) $kunjungan->dokter->tarif_konsul;
-        $pakaiOdonto = $kunjungan->poli->odontogram;
+        $pakaiOdonto = $kunjungan->poli->odontogram && \App\Models\Outlet::aktif()->punyaLayanan('gigi');
+        $pakaiFarmasi = \App\Models\Outlet::aktif()->punyaLayanan('farmasi');
         $odontoData = $kunjungan->odontogram?->data ?? $odontoSebelumnya?->data ?? [];
         if (old('odontogram')) $odontoData = \App\Models\Odontogram::bersihkan(old('odontogram'));
-        $tabs = ['soap' => ['Anamnesa & Fisik', 'heart']]
+        $tabs = ['soap' => ['Anamnesa & Fisik', 'heart'], 'asesmen' => ['Asesmen Awal', 'clipboard']]
             + ($pakaiOdonto ? ['odonto' => ['Odontogram', 'cross']] : [])
             + ($imunisasi ? ['imun' => ['Imunisasi', 'syringe']] : [])
-            + ['dx' => ['Diagnosa & Tindakan', 'clipboard'], 'rx' => ['Resep Obat', 'pill']];
+            + ['dx' => ['Diagnosa & Tindakan', 'clipboard']]
+            + ($penunjang->isNotEmpty() ? ['pj' => [$penunjang->keys()->map(fn ($j) => $j === 'lab' ? 'Lab' : 'Radiologi')->implode(' & '), 'activity']] : [])
+            + ($pakaiFarmasi ? ['rx' => ['Resep Obat', 'pill']] : []);
         $imunInit = $imunisasi ? (old('imunisasi') ? array_values(old('imunisasi')) : $kunjungan->imunisasis->map(fn ($i) => [
             'vaksin_id' => $i->vaksin_id, 'dosis_ke' => $i->dosis_ke, 'program' => $i->program, 'no_batch' => $i->no_batch,
             'kedaluwarsa' => $i->kedaluwarsa?->format('Y-m-d'), 'rute' => $i->rute, 'lokasi' => $i->lokasi, 'catatan' => $i->catatan,
@@ -43,6 +46,16 @@
         @if($p->alergi)<div class="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 ring-1 ring-rose-200"><x-icon name="alert" class="size-4" /> Alergi: {{ $p->alergi }}</div>@endif
     </div>
 
+    @if($s = $kunjungan->skrining)
+        @include('pemeriksaan.skrining', ['s' => $s])
+    @endif
+    @if($kunjungan->poli->igd && $kunjungan->triase)
+        @include('igd._ringkas', ['t' => $kunjungan->triase, 'kunjungan' => $kunjungan])
+    @endif
+    @if($kunjungan->poli->vk && $kunjungan->persalinan)
+        @include('persalinan._ringkas', ['p' => $kunjungan->persalinan])
+    @endif
+
     @if($terkunci)
         <div class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200">
             <span>@if($pm?->isFinal())Rekam medis sudah difinalisasi {{ $pm->final_at->translatedFormat('d M Y H:i') }}. Koreksi dilakukan melalui addendum.@else Kunjungan ini sudah dibayar. Data pemeriksaan hanya dapat dilihat.@endif</span>
@@ -52,7 +65,7 @@
 
     <form method="POST" action="{{ route('pemeriksaan.update', $kunjungan) }}"
           x-data="{
-            tab: '{{ $errTab ?? ($errors->has('diagnosa') ? 'dx' : ($errors->has('resep') ? 'rx' : 'soap')) }}', ...@js($init),
+            tab: '{{ $errTab ?? ($errors->has('asesmen_awal') ? 'asesmen' : ($errors->has('diagnosa') ? 'dx' : ($errors->has('resep') ? 'rx' : ($errors->has('penunjang') ? 'pj' : 'soap')))) }}', ...@js($init),
             addDx(d) { if (!this.diagnosa.find(x => x.icd10_id == d.id)) this.diagnosa.push({ icd10_id: d.id, kode: d.kode, nama: d.nama, jenis: this.diagnosa.length ? 'sekunder' : 'primer' }) },
             addTx(t) { const e = this.tindakan.find(x => x.tindakan_id == t.id); e ? e.qty++ : this.tindakan.push({ tindakan_id: t.id, nama: t.nama, tarif: +t.tarif, qty: 1 }) },
             addRx(o) { if (!this.resep.find(x => x.obat_id == o.id)) this.resep.push({ obat_id: o.id, nama: o.nama, satuan: o.satuan, stok: o.stok, harga: +o.harga_jual, qty: 10, aturan_pakai: '3 x 1 sesudah makan' }) },
@@ -73,6 +86,11 @@
                             @if($t === 'rx')<span x-show="resep.length" class="rounded-full bg-black/10 px-1.5 text-xs" x-text="resep.length"></span>@endif
                         </button>
                     @endforeach
+                </div>
+
+                {{-- Asesmen awal terstruktur --}}
+                <div x-show="tab==='asesmen'" x-cloak>
+                    @include('pemeriksaan.asesmen', ['asesmen' => $kunjungan->asesmenAwal])
                 </div>
 
                 {{-- SOAP --}}
@@ -230,7 +248,15 @@
                     </div>
                 </div>
 
+                @if($penunjang->isNotEmpty())
+                <div x-show="tab==='pj'" x-cloak class="space-y-6">
+                    @error('penunjang')<div class="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200">{{ $message }}</div>@enderror
+                    @include('pemeriksaan.penunjang')
+                </div>
+                @endif
+
                 {{-- Resep --}}
+                @if($pakaiFarmasi)
                 <div x-show="tab==='rx'" x-cloak class="card">
                     <div class="card-head"><div class="card-title">Resep obat</div><span class="text-sm font-bold text-slate-700" x-text="rupiah(totalRx)"></span></div>
                     <div class="card-body">
@@ -263,6 +289,7 @@
                         <x-field name="catatan_resep" label="Catatan untuk apoteker" :value="$kunjungan->resep?->catatan" class="mt-4" />
                     </div>
                 </div>
+                @endif
             </div>
 
             {{-- Sidebar --}}
@@ -290,10 +317,23 @@
                     <div class="card-body space-y-2 text-sm">
                         <div class="flex justify-between"><span class="text-slate-500">Konsultasi</span><span>Rp {{ number_format($konsul, 0, ',', '.') }}</span></div>
                         <div class="flex justify-between"><span class="text-slate-500">Tindakan</span><span x-text="rupiah(totalTx)"></span></div>
-                        <div class="flex justify-between"><span class="text-slate-500">Obat</span><span x-text="rupiah(totalRx)"></span></div>
-                        <div class="flex justify-between border-t border-slate-100 pt-2 font-bold text-slate-800"><span>Total</span><span x-text="rupiah({{ $konsul }} + totalTx + totalRx)"></span></div>
+                        @php $biayaPenunjang = \App\Services\Penunjang::totalKunjungan($kunjungan); @endphp
+                        @if($biayaPenunjang > 0)<div class="flex justify-between"><span class="text-slate-500">Lab & radiologi <span class="text-[11px]">(tersimpan)</span></span><span>Rp {{ number_format($biayaPenunjang, 0, ',', '.') }}</span></div>@endif
+                        @if($pakaiFarmasi)<div class="flex justify-between"><span class="text-slate-500">Obat</span><span x-text="rupiah(totalRx)"></span></div>@endif
+                        <div class="flex justify-between border-t border-slate-100 pt-2 font-bold text-slate-800"><span>Total</span><span x-text="rupiah({{ $konsul + $biayaPenunjang }} + totalTx + totalRx)"></span></div>
                     </div>
                 </div>
+                <div class="card">
+                    <div class="card-head"><div class="card-title">Info medis pasien</div><span class="text-[11px] text-slate-400">tersimpan di data pasien</span></div>
+                    <div class="card-body space-y-3">
+                        <input type="hidden" name="info_medis_form" value="1">
+                        <x-field name="golongan_darah" label="Golongan darah" type="select" :value="$p->golongan_darah" :options="['' => 'Tidak diketahui', 'A' => 'A', 'B' => 'B', 'AB' => 'AB', 'O' => 'O']" />
+                        <x-field name="alergi" label="Riwayat alergi" :value="$p->alergi" placeholder="mis. Amoxicillin, seafood — kosongkan bila tidak ada" />
+                        <x-field name="riwayat_penyakit" label="Riwayat penyakit dahulu" type="textarea" rows="2" :value="$p->riwayat_penyakit" placeholder="mis. DM tipe 2 sejak 2019" />
+                        <x-field name="riwayat_keluarga" label="Riwayat penyakit keluarga" type="textarea" rows="2" :value="$p->riwayat_keluarga" placeholder="mis. Ayah hipertensi" />
+                    </div>
+                </div>
+
                 @unless($terkunci)
                 <div class="card space-y-2 p-4">
                     <button name="aksi" value="selesai" class="btn btn-primary w-full py-3" onclick="return confirm('Selesaikan pemeriksaan? Rekam medis akan difinalisasi atas nama Anda dan tidak dapat diubah lagi (koreksi via addendum).')"><x-icon name="check" class="size-4" /> Selesai &amp; Kirim ke Kasir</button>
@@ -303,12 +343,6 @@
 
                 <div class="card">
                     <div class="card-head"><div class="card-title">Riwayat kunjungan</div><a href="{{ route('rekam-medis.pasien', $p) }}" target="_blank" class="text-xs font-semibold text-brand-600 hover:underline">Buka RME</a></div>
-                    @if($p->riwayat_penyakit || $p->riwayat_keluarga)
-                        <div class="space-y-1 border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-xs">
-                            @if($p->riwayat_penyakit)<div><span class="text-slate-500">RPD:</span> {{ $p->riwayat_penyakit }}</div>@endif
-                            @if($p->riwayat_keluarga)<div><span class="text-slate-500">RPK:</span> {{ $p->riwayat_keluarga }}</div>@endif
-                        </div>
-                    @endif
                     <div class="divide-y divide-slate-100">
                         @forelse($riwayat as $r)
                             <a href="{{ route('rekam-medis.show', $r) }}" target="_blank" class="block px-5 py-3 hover:bg-slate-50">

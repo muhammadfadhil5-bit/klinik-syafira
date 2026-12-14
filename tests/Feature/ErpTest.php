@@ -12,10 +12,12 @@ use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Pegawai;
 use App\Models\Pembelian;
+use App\Models\Penggajian;
 use App\Models\Penjamin;
 use App\Models\Poli;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Services\Erp\Akuntansi;
 use App\Services\Erp\LaporanKeuangan;
 use App\Services\Erp\Piutang;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,10 +29,15 @@ class ErpTest extends TestCase
     use RefreshDatabase;
 
     private Poli $poli;
+
     private Dokter $dokter;
+
     private Penjamin $umum;
+
     private Penjamin $asuransi;
+
     private Obat $obat;
+
     private User $keu;
 
     protected function setUp(): void
@@ -70,6 +77,7 @@ class ErpTest extends TestCase
         $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$k->id}", ['tindak_lanjut' => 'pulang', 'diagnosa' => [['icd10_id' => $icd->id, 'jenis' => 'primer']],
             'resep' => [['obat_id' => $this->obat->id, 'qty' => 10, 'aturan_pakai' => '3x1']], 'aksi' => 'selesai'])->assertSessionHasNoErrors();
         $this->actingAs($this->user('kasir'))->post("/kasir/{$k->id}", $bayar)->assertSessionHasNoErrors();
+
         return $k->fresh();
     }
 
@@ -158,7 +166,7 @@ class ErpTest extends TestCase
         $this->assertStringStartsWith('JU-A-', Jurnal::first()->no_jurnal);
 
         foreach (['/erp', '/erp/keuangan/jurnal', "/erp/keuangan/buku-besar?akun_id=$bank", '/erp/keuangan/laba-rugi', '/erp/keuangan/neraca', '/erp/keuangan/arus-kas',
-                     '/erp/piutang', '/erp/hutang', '/erp/aset', '/erp/sdm/pegawai', '/erp/sdm/jasa-medis', '/erp/sdm/penggajian', '/erp/pembelian'] as $url) {
+            '/erp/piutang', '/erp/hutang', '/erp/aset', '/erp/sdm/pegawai', '/erp/sdm/jasa-medis', '/erp/sdm/penggajian', '/erp/pembelian'] as $url) {
             $this->actingAs($this->keu)->get($url)->assertOk();
         }
         $this->actingAs($this->keu)->get('/erp/keuangan/laba-rugi')->assertSee('Beban Listrik, Air &amp; Internet', false)->assertSee('RUGI BERSIH');
@@ -195,7 +203,7 @@ class ErpTest extends TestCase
 
         $this->actingAs($this->keu)->get('/erp/sdm/jasa-medis')->assertSee('dr. Uji')->assertSee('Rp 20.000');
         $this->actingAs($this->keu)->post('/erp/sdm/penggajian', ['periode' => today()->format('Y-m')])->assertSessionHasNoErrors();
-        $g = \App\Models\Penggajian::with('items.pegawai')->firstOrFail();
+        $g = Penggajian::with('items.pegawai')->firstOrFail();
         $dr = $g->items->firstWhere('pegawai.nama', 'dr. Uji');
         $this->assertEquals(20000, (float) $dr->jasa_medis);
         $this->assertEquals(200000, (float) $dr->potongan_bpjs, '4% dari gaji tetap');
@@ -213,10 +221,10 @@ class ErpTest extends TestCase
     public function test_keuangan_terpisah_per_outlet_dan_konsolidasi(): void
     {
         $listrik = Akun::where('kode', '6-2100')->value('id');
-        \App\Services\Erp\Akuntansi::catat(today(), 'Listrik A', 'manual', [[$listrik, 1000, 0], ['bank', 0, 1000]]);
+        Akuntansi::catat(today(), 'Listrik A', 'manual', [[$listrik, 1000, 0], ['bank', 0, 1000]]);
         $b = Outlet::create(['kode' => 'B', 'nama' => 'Outlet B']);
         Outlet::pakai($b);
-        \App\Services\Erp\Akuntansi::catat(today(), 'Listrik B', 'manual', [[$listrik, 3000, 0], ['bank', 0, 3000]]);
+        Akuntansi::catat(today(), 'Listrik B', 'manual', [[$listrik, 3000, 0], ['bank', 0, 3000]]);
         $this->assertStringStartsWith('JU-B-', Jurnal::latest('id')->first()->no_jurnal);
         Outlet::lupakanAktif();
 
@@ -299,5 +307,39 @@ class ErpTest extends TestCase
             ->assertDontSee('Inventory & Gudang')
             ->assertDontSee('Rantai Pasok')
             ->assertDontSee('Keuangan & Akuntansi');
+    }
+
+    public function test_metode_penjamin_ditolak_bila_pasien_masih_harus_membayar(): void
+    {
+        $this->obat->mutasi(100, 'masuk', 'Stok awal');
+        $p = Pasien::create(['no_rm' => 'A-'.uniqid(), 'nama' => 'Pasien', 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1990-01-01', 'penjamin_id' => $this->asuransi->id]);
+        $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', ['pasien_id' => $p->id, 'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->asuransi->id]);
+        $k = Kunjungan::latest('id')->first();
+        $icd = Icd10::firstOrCreate(['kode' => 'R50.9'], ['nama' => 'Demam']);
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$k->id}", ['tindak_lanjut' => 'pulang', 'diagnosa' => [['icd10_id' => $icd->id, 'jenis' => 'primer']], 'aksi' => 'selesai'])
+            ->assertSessionHasNoErrors();
+
+        // Total 55.000, penjamin menanggung 40.000 → pasien masih membayar 15.000
+        $this->actingAs($this->user('kasir'))->post("/kasir/{$k->id}", ['metode' => 'penjamin', 'ditanggung_penjamin' => 40000])->assertSessionHasErrors('metode');
+        $this->assertNull($k->fresh()->pembayaran);
+        $this->assertEquals(0, $this->saldo('kas'), 'Kas tidak boleh bertambah tanpa uang diterima');
+
+        $this->actingAs($this->user('kasir'))->post("/kasir/{$k->id}", ['metode' => 'penjamin', 'ditanggung_penjamin' => 55000])->assertSessionHasNoErrors();
+        $this->assertSame('penjamin', $k->fresh()->pembayaran->metode);
+    }
+
+    public function test_diskon_po_masuk_ke_hpp_dan_retur_memakai_harga_netto(): void
+    {
+        $sup = Supplier::create(['kode' => 'S1', 'nama' => 'PT Uji', 'termin_hari' => 30]);
+        $apt = $this->user('apoteker');
+        // 100 × 200 = 20.000, diskon 2.000 → harga netto 180
+        $this->actingAs($apt)->post('/erp/pembelian', ['supplier_id' => $sup->id, 'tanggal' => today()->toDateString(), 'ppn_persen' => 0, 'diskon' => 2000,
+            'items' => [['obat_id' => $this->obat->id, 'qty' => 100, 'harga' => 200]]])->assertSessionHasNoErrors();
+        $po = Pembelian::firstOrFail();
+        $this->actingAs($apt)->post("/erp/pembelian/{$po->id}/terima", ['no_faktur' => 'F-1', 'tanggal_terima' => today()->toDateString()])->assertSessionHasNoErrors();
+
+        $this->obat->refresh();
+        $this->assertEquals(180, (float) $this->obat->harga_beli);
+        $this->assertEquals($this->obat->stok * (float) $this->obat->harga_beli, $this->saldo('persediaan'), 'Nilai stok = saldo akun persediaan');
     }
 }

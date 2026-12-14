@@ -16,9 +16,9 @@
                 <tr><td class="font-semibold">{{ $i->pegawai->nama }}<div class="text-xs font-normal text-slate-400">{{ $i->pegawai->jabatan }} · {{ $i->pegawai->rekening }}</div></td>
                     <td class="text-right">{{ rp($i->gaji_pokok) }}</td><td class="text-right">{{ rp($i->tunjangan) }}</td>
                     @if($g->status === 'draft')
-                        <td class="text-right"><input type="number" step="0.01" min="0" name="items[{{ $i->id }}][jasa_medis]" value="{{ (float) $i->jasa_medis }}" class="input w-32 text-right"></td>
+                        <td class="text-right"><input type="number" step="0.01" min="0" name="items[{{ $i->id }}][jasa_medis]" value="{{ old('items.'.$i->id.'.jasa_medis', (float) $i->jasa_medis) }}" class="input w-32 text-right">@error('items.'.$i->id.'.jasa_medis')<p class="error">{{ $message }}</p>@enderror</td>
                         <td class="text-right">{{ rp($i->potongan_bpjs) }}</td>
-                        <td class="text-right"><input type="number" step="0.01" min="0" name="items[{{ $i->id }}][pph21]" value="{{ (float) $i->pph21 }}" class="input w-28 text-right"></td>
+                        <td class="text-right"><input type="number" step="0.01" min="0" name="items[{{ $i->id }}][pph21]" value="{{ old('items.'.$i->id.'.pph21', (float) $i->pph21) }}" class="input w-28 text-right">@error('items.'.$i->id.'.pph21')<p class="error">{{ $message }}</p>@enderror</td>
                     @else
                         <td class="text-right">{{ rp($i->jasa_medis) }}</td><td class="text-right">{{ rp($i->potongan_bpjs) }}</td><td class="text-right">{{ rp($i->pph21) }}</td>
                     @endif

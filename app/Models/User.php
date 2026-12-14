@@ -8,22 +8,31 @@ use Illuminate\Notifications\Notifiable;
 
 class User extends Authenticatable
 {
-    use Notifiable, HasGlobalId;
+    use HasGlobalId, Notifiable;
 
     protected $fillable = ['name', 'username', 'email', 'password', 'role', 'is_active', 'last_login_at'];
+
     protected $hidden = ['password', 'remember_token'];
+
+    /** Sama dengan default kolom di database, agar model yang baru dibuat langsung dianggap aktif. */
+    protected $attributes = ['is_active' => true];
 
     public const ROLES = [
         'admin' => 'Administrator',
         'pendaftaran' => 'Pendaftaran',
         'perawat' => 'Perawat',
+        'bidan' => 'Bidan',
         'dokter' => 'Dokter',
         'apoteker' => 'Apoteker',
+        'analis' => 'Analis Laboratorium',
+        'radiografer' => 'Radiografer',
+        'fisioterapis' => 'Fisioterapis',
         'kasir' => 'Kasir',
         'inventory' => 'Inventory / Gudang',
         'purchasing' => 'Purchasing / Pengadaan',
         'keuangan' => 'Keuangan / Akuntansi',
         'manajer' => 'Manajer / Owner',
+        'auditor' => 'Owner / Auditor',
     ];
 
     protected function casts(): array
@@ -31,13 +40,30 @@ class User extends Authenticatable
         return ['password' => 'hashed', 'is_active' => 'boolean', 'last_login_at' => 'datetime'];
     }
 
-    public function dokter() { return $this->hasOne(Dokter::class); }
-    public function outlets() { return $this->belongsToMany(Outlet::class); }
+    protected static function booted(): void
+    {
+        // Akun dinonaktifkan atau password diganti → cookie "Ingat saya" lama tidak berlaku lagi
+        static::updating(function (User $user) {
+            if (($user->isDirty('is_active') && ! $user->is_active) || $user->isDirty('password')) {
+                $user->remember_token = null;
+            }
+        });
+    }
+
+    public function dokter()
+    {
+        return $this->hasOne(Dokter::class);
+    }
+
+    public function outlets()
+    {
+        return $this->belongsToMany(Outlet::class);
+    }
 
     /** Outlet yang boleh dibuka: administrator → semua outlet aktif, petugas → outlet yang ditugaskan. */
     public function outletDiizinkan()
     {
-        return $this->role === 'admin'
+        return in_array($this->role, ['admin', 'auditor'], true)
             ? Outlet::active()->orderBy('kode')->get()
             : $this->outlets()->where('is_active', true)->orderBy('kode')->get();
     }
@@ -45,12 +71,12 @@ class User extends Authenticatable
     /** Boleh melihat laporan gabungan beberapa outlet (owner/manajemen). */
     public function bisaKonsolidasi(): bool
     {
-        return in_array($this->role, ['admin', 'manajer'], true);
+        return in_array($this->role, ['admin', 'manajer', 'auditor'], true);
     }
 
     public function bolehAksesOutlet(Outlet $outlet): bool
     {
-        return $outlet->is_active && ($this->role === 'admin' || $this->outlets()->whereKey($outlet->id)->exists());
+        return $outlet->is_active && (in_array($this->role, ['admin', 'auditor'], true) || $this->outlets()->whereKey($outlet->id)->exists());
     }
 
     public function hasRole(string ...$roles): bool
@@ -58,7 +84,10 @@ class User extends Authenticatable
         return $this->role === 'admin' || in_array($this->role, $roles, true);
     }
 
-    public function roleLabel(): string { return self::ROLES[$this->role] ?? $this->role; }
+    public function roleLabel(): string
+    {
+        return self::ROLES[$this->role] ?? $this->role;
+    }
 
     public function initials(): string
     {

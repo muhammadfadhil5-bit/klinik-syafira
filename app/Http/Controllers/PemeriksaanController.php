@@ -2,18 +2,30 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Asesmen;
 use App\Models\Icd10;
+use App\Models\Imunisasi;
 use App\Models\Kunjungan;
 use App\Models\Obat;
 use App\Models\Odontogram;
+use App\Models\OrderPenunjang;
+use App\Models\Outlet;
 use App\Models\Poli;
 use App\Models\Resep;
 use App\Models\Rujukan;
 use App\Models\Tindakan;
+use App\Models\Vaksin;
 use App\Services\Bpjs\BpjsService;
 use App\Services\Bpjs\PcareException;
+use App\Services\Notif;
+use App\Services\Penunjang;
+use App\Services\SatuSehat\SatuSehatException;
+use App\Services\SatuSehat\SatuSehatService;
+use App\Services\Tarif;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class PemeriksaanController extends Controller
@@ -27,7 +39,7 @@ class PemeriksaanController extends Controller
             ->whereDate('tanggal', $request->date('tanggal') ?? today())
             ->when($dokterId, fn ($q) => $q->where('dokter_id', $dokterId))
             ->when($request->poli_id, fn ($q, $p) => $q->where('poli_id', $p))
-            ->when($request->status, fn ($q, $s) => $q->where('status', $s), fn ($q) => $q->where('status', '!=', 'batal'))
+            ->when($request->status, fn ($q, $s) => $q->where('status', $s), fn ($q) => $q->hadir())
             ->orderByRaw("FIELD(status,'dipanggil','diperiksa','menunggu','kasir','farmasi','selesai')")
             ->orderBy('no_antrian')->get();
 
@@ -36,19 +48,23 @@ class PemeriksaanController extends Controller
 
     public function edit(Kunjungan $kunjungan)
     {
-        abort_if($kunjungan->status === 'batal', 404);
+        abort_if(in_array($kunjungan->status, ['batal', 'booking'], true), 404);
+        // Peserta MCU diperiksa lewat lembar MCU (order paket tidak boleh tertimpa isian penunjang pemeriksaan)
+        if ($kunjungan->poli()->value('mcu') && ($mcu = $kunjungan->mcu()->first())) {
+            return redirect()->route('mcu.show', $mcu);
+        }
         $kunjungan->load(['pasien.penjamin', 'poli', 'dokter', 'penjamin', 'pemeriksaan',
-            'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'pembayaran', 'odontogram', 'rujukan', 'imunisasis.vaksin']);
+            'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'pembayaran', 'odontogram', 'rujukan', 'imunisasis.vaksin', 'skrining.petugas', 'asesmenAwal', 'triase.petugas', 'persalinan.bayis.pasien']);
 
         // Imunisasi: riwayat & jadwal pasien (hanya untuk poli layanan imunisasi)
         $imunisasi = null;
-        if ($kunjungan->poli->imunisasi) {
-            $riwayatImun = \App\Models\Imunisasi::with(['vaksin', 'kunjungan'])->where('pasien_id', $kunjungan->pasien_id)
+        if ($kunjungan->poli->imunisasi && Outlet::aktif()->punyaLayanan('imunisasi')) {
+            $riwayatImun = Imunisasi::with(['vaksin', 'kunjungan'])->where('pasien_id', $kunjungan->pasien_id)
                 ->where('kunjungan_id', '!=', $kunjungan->id)->get();
             $imunisasi = [
-                'vaksins' => \App\Models\Vaksin::active()->orderBy('nama')->get(),
+                'vaksins' => Vaksin::active()->orderBy('nama')->get(),
                 'riwayat' => $riwayatImun,
-                'jadwal' => \App\Models\Imunisasi::statusJadwal($kunjungan->pasien, $riwayatImun),
+                'jadwal' => Imunisasi::statusJadwal($kunjungan->pasien, $riwayatImun),
             ];
         }
 
@@ -60,12 +76,23 @@ class PemeriksaanController extends Controller
             ->where('pasien_id', $kunjungan->pasien_id)->where('id', '!=', $kunjungan->id)
             ->where('status', 'selesai')->latest('tanggal')->limit(5)->get();
 
-        return view('pemeriksaan.edit', compact('kunjungan', 'riwayat', 'odontoSebelumnya', 'imunisasi'));
+        // Order laboratorium & radiologi (hanya jenis yang layanannya aktif di outlet)
+        $penunjang = collect(OrderPenunjang::JENIS)->keys()->filter(fn ($j) => Penunjang::aktif($j))->mapWithKeys(fn ($j) => [$j => [
+            'katalog' => Tindakan::active()->penunjang($j)->orderBy('kategori')->orderBy('nama')->get(['id', 'kode', 'nama', 'tarif']),
+            'orders' => $kunjungan->orderPenunjangs()->jenis($j)->with('items.tindakan')->latest('id')->get(),
+        ]]);
+        $tarif = Tarif::kunjungan($kunjungan);
+        $penunjang = $penunjang->map(fn ($p) => $p + ['harga' => $p['katalog']->mapWithKeys(fn ($t) => [$t->id => $tarif->tindakan($t)])]);
+
+        return view('pemeriksaan.edit', compact('kunjungan', 'riwayat', 'odontoSebelumnya', 'imunisasi', 'penunjang'));
     }
 
-    public function update(Request $request, Kunjungan $kunjungan, BpjsService $bpjs, \App\Services\SatuSehat\SatuSehatService $satusehat)
+    public function update(Request $request, Kunjungan $kunjungan, BpjsService $bpjs, SatuSehatService $satusehat)
     {
-        if ($kunjungan->pembayaran || in_array($kunjungan->status, ['batal', 'selesai', 'farmasi'])) {
+        if ($kunjungan->poli()->value('mcu') && $kunjungan->mcu()->exists()) {
+            return redirect()->route('mcu.show', $kunjungan->mcu()->first())->with('error', 'Peserta MCU diisi melalui lembar MCU.');
+        }
+        if ($kunjungan->pembayaran || in_array($kunjungan->status, ['batal', 'booking', 'selesai', 'farmasi'])) {
             return back()->with('error', 'Pemeriksaan sudah dibayar/selesai dan tidak dapat diubah lagi.');
         }
         if ($kunjungan->pemeriksaan?->isFinal()) {
@@ -90,10 +117,15 @@ class PemeriksaanController extends Controller
             'diagnosa.*.icd10_id' => 'required|exists:icd10s,id',
             'diagnosa.*.jenis' => 'required|in:primer,sekunder',
             'tindakan' => 'array',
-            'tindakan.*.tindakan_id' => 'required|exists:tindakans,id',
+            'tindakan.*.tindakan_id' => ['required', Rule::exists('tindakans', 'id')->whereNull('jenis_penunjang')],
             'tindakan.*.qty' => 'required|integer|min:1|max:99',
+            'penunjang' => 'nullable|array',
+            'penunjang.*.items' => 'array|max:40',
+            'penunjang.*.items.*' => 'integer',
+            'penunjang.*.cito' => 'nullable|boolean',
+            'penunjang.*.catatan' => 'nullable|string|max:500',
             'resep' => 'array',
-            'resep.*.obat_id' => ['required', \Illuminate\Validation\Rule::exists('obats', 'id')->where('outlet_id', \App\Models\Outlet::aktif()->id)],
+            'resep.*.obat_id' => ['required', Rule::exists('obats', 'id')->where('outlet_id', Outlet::aktif()->id)->where('is_active', true)],
             'resep.*.qty' => 'required|integer|min:1|max:999',
             'resep.*.aturan_pakai' => 'nullable|string|max:100',
             'catatan_resep' => 'nullable|string|max:500',
@@ -103,12 +135,17 @@ class PemeriksaanController extends Controller
             'imunisasi' => 'array|max:10',
             'imunisasi.*.vaksin_id' => 'required|exists:vaksins,id',
             'imunisasi.*.dosis_ke' => 'required|integer|between:1,10',
-            'imunisasi.*.program' => 'required|in:'.implode(',', array_keys(\App\Models\Imunisasi::PROGRAM)),
+            'imunisasi.*.program' => 'required|in:'.implode(',', array_keys(Imunisasi::PROGRAM)),
             'imunisasi.*.no_batch' => 'required|string|max:30',
             'imunisasi.*.kedaluwarsa' => 'required|date|after_or_equal:'.$kunjungan->tanggal->toDateString(),
-            'imunisasi.*.rute' => 'required|in:'.implode(',', array_keys(\App\Models\Imunisasi::RUTE)),
-            'imunisasi.*.lokasi' => 'nullable|in:'.implode(',', array_keys(\App\Models\Imunisasi::LOKASI)),
+            'imunisasi.*.rute' => 'required|in:'.implode(',', array_keys(Imunisasi::RUTE)),
+            'imunisasi.*.lokasi' => 'nullable|in:'.implode(',', array_keys(Imunisasi::LOKASI)),
             'imunisasi.*.catatan' => 'nullable|string|max:500',
+            'asesmen_awal' => 'nullable|array',
+            'golongan_darah' => 'nullable|in:A,B,AB,O',
+            'alergi' => 'nullable|string|max:255',
+            'riwayat_penyakit' => 'nullable|string|max:1000',
+            'riwayat_keluarga' => 'nullable|string|max:1000',
             'aksi' => 'required|in:simpan,selesai',
         ], [
             'tekanan_darah.regex' => 'Format tekanan darah: 120/80.',
@@ -120,9 +157,9 @@ class PemeriksaanController extends Controller
 
         // Dosis yang sama tidak boleh tercatat dua kali untuk satu pasien
         foreach ($data['imunisasi'] ?? [] as $i => $im) {
-            $dobel = \App\Models\Imunisasi::where('pasien_id', $kunjungan->pasien_id)->where('kunjungan_id', '!=', $kunjungan->id)
+            $dobel = Imunisasi::where('pasien_id', $kunjungan->pasien_id)->where('kunjungan_id', '!=', $kunjungan->id)
                 ->where('dosis_ke', $im['dosis_ke'])
-                ->whereHas('vaksin', fn ($q) => $q->where('antigen', \App\Models\Vaksin::find($im['vaksin_id'])->antigen))
+                ->whereHas('vaksin', fn ($q) => $q->where('antigen', Vaksin::find($im['vaksin_id'])->antigen))
                 ->with('kunjungan')->first();
             if ($dobel) {
                 throw ValidationException::withMessages(["imunisasi.$i.dosis_ke" => "Dosis ke-{$im['dosis_ke']} antigen ini sudah diberikan pada {$dobel->kunjungan->tanggal->format('d/m/Y')}."]);
@@ -133,7 +170,22 @@ class PemeriksaanController extends Controller
             throw ValidationException::withMessages(['diagnosa' => 'Minimal satu diagnosa wajib diisi sebelum menyelesaikan pemeriksaan.']);
         }
 
+        // Asesmen awal terstruktur (akreditasi): item wajib harus lengkap sebelum pemeriksaan diselesaikan
+        $asesmen = $request->has('asesmen_form') ? Asesmen::bersihkan((array) ($data['asesmen_awal'] ?? [])) : null;
+        if ($data['aksi'] === 'selesai' && Outlet::aktif()->setelan('asesmen_wajib')) {
+            $kelengkapan = Asesmen::kelengkapan($asesmen ?? $kunjungan->asesmenAwal?->data ?? []);
+            if ($kelengkapan < 100) {
+                throw ValidationException::withMessages(['asesmen_awal' => "Asesmen awal belum lengkap ({$kelengkapan}%). Lengkapi item bertanda * pada tab Asesmen Awal."]);
+            }
+        }
+
         $rujukan = $data['tindak_lanjut'] === 'rujuk' ? $this->validasiRujukan($request, $kunjungan, $data) : null;
+
+        // Layanan outlet: resep hanya bila farmasi aktif; odontogram/imunisasi hanya bila layanannya aktif
+        $outletAktif = Outlet::aktif();
+        if (! empty($data['resep']) && ! $outletAktif->punyaLayanan('farmasi')) {
+            throw ValidationException::withMessages(['resep' => 'Layanan farmasi tidak aktif di outlet ini; resep tidak dapat dibuat.']);
+        }
 
         // Cek stok obat (agregat per obat)
         $kebutuhan = collect($data['resep'] ?? [])->groupBy('obat_id')->map->sum('qty');
@@ -144,7 +196,14 @@ class PemeriksaanController extends Controller
             }
         }
 
-        DB::transaction(function () use ($data, $kunjungan, $obats, $request, $rujukan) {
+        DB::transaction(function () use ($data, $kunjungan, $obats, $request, $rujukan, $asesmen, $outletAktif) {
+            // Kunci kunjungan & cek ulang: klik ganda "Selesai" tidak boleh memfinalisasi/mengirim dua kali
+            $terkunci = Kunjungan::with('pemeriksaan')->whereKey($kunjungan->id)->lockForUpdate()->firstOrFail();
+            if ($terkunci->pembayaran()->exists() || in_array($terkunci->status, ['batal', 'booking', 'selesai', 'farmasi'])
+                || $terkunci->pemeriksaan?->isFinal()) {
+                throw ValidationException::withMessages(['aksi' => 'Pemeriksaan sudah diselesaikan atau difinalisasi; muat ulang halaman.']);
+            }
+
             $kunjungan->pemeriksaan()->updateOrCreate([], collect($data)->only([
                 'tekanan_darah', 'nadi', 'suhu', 'respirasi', 'spo2', 'berat_badan', 'tinggi_badan',
                 'subjektif', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'tanggal_kontrol',
@@ -156,27 +215,38 @@ class PemeriksaanController extends Controller
             }
 
             $kunjungan->tindakans()->delete();
+            $tarif = Tarif::kunjungan($kunjungan);
             $tindakans = Tindakan::whereIn('id', collect($data['tindakan'] ?? [])->pluck('tindakan_id'))->get()->keyBy('id');
             foreach ($data['tindakan'] ?? [] as $t) {
-                $tarif = $tindakans[$t['tindakan_id']]->tarif;
-                $kunjungan->tindakans()->create($t + ['tarif' => $tarif, 'subtotal' => $tarif * $t['qty']]);
+                $harga = $tarif->tindakan($tindakans[$t['tindakan_id']]);
+                $kunjungan->tindakans()->create($t + ['tarif' => $harga, 'subtotal' => $harga * $t['qty']]);
             }
 
             if (! empty($data['resep'])) {
                 $resep = $kunjungan->resep ?? $kunjungan->resep()->create([
-                    'no_resep' => \App\Models\Outlet::aktif()->awalan('RSP').now()->format('ymd').str_pad($kunjungan->id, 5, '0', STR_PAD_LEFT),
+                    'no_resep' => Outlet::aktif()->awalan('RSP').now()->format('ymd').str_pad($kunjungan->id, 5, '0', STR_PAD_LEFT),
                 ]);
                 $resep->update(['catatan' => $data['catatan_resep'] ?? null]);
                 $resep->items()->delete();
                 foreach ($data['resep'] as $r) {
-                    $harga = $obats[$r['obat_id']]->harga_jual;
+                    $harga = $tarif->obat($obats[$r['obat_id']]);
                     $resep->items()->create($r + ['harga' => $harga, 'subtotal' => $harga * $r['qty']]);
                 }
             } else {
                 $kunjungan->resep?->delete();
             }
 
-            if ($kunjungan->poli->odontogram && $request->has('odontogram')) {
+            // Info medis pasien (golongan darah, alergi, riwayat) berlaku lintas kunjungan → disimpan di data pasien
+            if ($request->has('info_medis_form')) {
+                $kunjungan->pasien->update(collect($data)->only(['golongan_darah', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'])
+                    ->map(fn ($v) => filled($v) ? trim((string) $v) : null)->all());
+            }
+
+            if ($request->has('penunjang_form')) {
+                app(Penunjang::class)->sinkronDariPemeriksaan($kunjungan, (array) ($data['penunjang'] ?? []));
+            }
+
+            if ($kunjungan->poli->odontogram && $outletAktif->punyaLayanan('gigi') && $request->has('odontogram')) {
                 $kunjungan->odontogram()->updateOrCreate([], [
                     'pasien_id' => $kunjungan->pasien_id,
                     'data' => Odontogram::bersihkan($data['odontogram'] ?? null),
@@ -185,11 +255,18 @@ class PemeriksaanController extends Controller
                 ]);
             }
 
-            if ($kunjungan->poli->imunisasi && $request->has('imunisasi_form')) {
+            if ($kunjungan->poli->imunisasi && $outletAktif->punyaLayanan('imunisasi') && $request->has('imunisasi_form')) {
                 $kunjungan->imunisasis()->delete();
                 foreach ($data['imunisasi'] ?? [] as $im) {
                     $kunjungan->imunisasis()->create($im + ['pasien_id' => $kunjungan->pasien_id, 'user_id' => auth()->id()]);
                 }
+            }
+
+            if ($asesmen !== null) {
+                $kunjungan->asesmenAwal()->updateOrCreate([], [
+                    'data' => $asesmen, 'skor_gizi' => Asesmen::skorGizi($asesmen),
+                    'kelengkapan' => Asesmen::kelengkapan($asesmen), 'user_id' => auth()->id(),
+                ]);
             }
 
             if ($rujukan !== null) {
@@ -204,6 +281,9 @@ class PemeriksaanController extends Controller
 
             // Selesai = rekam medis difinalisasi (tanda tangan elektronik pemeriksa); koreksi selanjutnya via addendum
             if ($data['aksi'] === 'selesai') {
+                Notif::peran('kasir', 'kasir', 'Tagihan baru: '.$kunjungan->pasien->nama, [
+                    'pesan' => $kunjungan->poli->nama.' · '.$kunjungan->dokter->nama, 'url' => route('kasir.show', $kunjungan),
+                ]);
                 $kunjungan->pemeriksaan()->first()->finalisasi(auth()->id());
                 $kunjungan->update(['ss_status' => 'belum']);
             }
@@ -220,10 +300,11 @@ class PemeriksaanController extends Controller
             if ($satusehat->autoSync()) {
                 try {
                     $satusehat->kirimKunjungan($kunjungan->fresh());
-                } catch (\App\Services\SatuSehat\SatuSehatException $e) {
+                } catch (SatuSehatException $e) {
                     session()->flash('warning', 'Pemeriksaan tersimpan, tetapi pengiriman ke SATUSEHAT gagal: '.$e->getMessage());
                 }
             }
+
             return redirect()->route('pemeriksaan.index')->with('success', "Pemeriksaan {$kunjungan->pasien->nama} selesai, diteruskan ke kasir.");
         }
 
@@ -289,12 +370,17 @@ class PemeriksaanController extends Controller
 
         $hasil = ['jenis' => $jenis, 'status' => $jenis === 'manual' ? 'lokal' : 'draft', 'error' => null];
         foreach ((new Rujukan)->getFillable() as $f) {
-            if (array_key_exists($f, $r) && ! in_array($f, ['jenis', 'status'], true)) $hasil[$f] = $r[$f] === '' ? null : $r[$f];
+            if (array_key_exists($f, $r) && ! in_array($f, ['jenis', 'status'], true)) {
+                $hasil[$f] = $r[$f] === '' ? null : $r[$f];
+            }
         }
-        if (($hasil['kd_tacc'] ?? -1) <= 0) $hasil['alasan_tacc'] = null;
+        if (($hasil['kd_tacc'] ?? -1) <= 0) {
+            $hasil['alasan_tacc'] = null;
+        }
         if (! empty($hasil['tgl_est_rujuk'])) {
-            $hasil['tgl_akhir_rujuk'] = \Illuminate\Support\Carbon::parse($hasil['tgl_est_rujuk'])->addDays(Rujukan::MASA_BERLAKU_HARI)->toDateString();
+            $hasil['tgl_akhir_rujuk'] = Carbon::parse($hasil['tgl_est_rujuk'])->addDays(Rujukan::MASA_BERLAKU_HARI)->toDateString();
         }
+
         return $hasil;
     }
 }

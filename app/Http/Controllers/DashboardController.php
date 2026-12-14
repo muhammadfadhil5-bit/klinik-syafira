@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Kunjungan;
 use App\Models\KunjunganDiagnosa;
 use App\Models\Obat;
+use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Pembayaran;
 use App\Models\Poli;
@@ -15,7 +16,7 @@ class DashboardController extends Controller
     public function __invoke()
     {
         $today = today();
-        $kunjHariIni = Kunjungan::hariIni()->where('status', '!=', 'batal');
+        $kunjHariIni = Kunjungan::hariIni()->hadir();
 
         $stats = [
             'kunjungan' => (clone $kunjHariIni)->count(),
@@ -29,14 +30,15 @@ class DashboardController extends Controller
 
         // Tren 14 hari
         $start = $today->copy()->subDays(13);
-        $raw = Kunjungan::where('status', '!=', 'batal')->whereDate('tanggal', '>=', $start)
+        $raw = Kunjungan::hadir()->whereDate('tanggal', '>=', $start)
             ->selectRaw('DATE(tanggal) d, COUNT(*) c')->groupBy('d')->pluck('c', 'd');
         $tren = collect(range(0, 13))->map(function ($i) use ($start, $raw) {
             $d = $start->copy()->addDays($i);
+
             return ['label' => $d->translatedFormat('d M'), 'value' => (int) ($raw[$d->toDateString()] ?? 0)];
         });
 
-        $perPoli = Poli::active()->withCount(['kunjungans as total' => fn ($q) => $q->hariIni()->where('status', '!=', 'batal')])
+        $perPoli = Poli::active()->withCount(['kunjungans as total' => fn ($q) => $q->hariIni()->hadir()])
             ->withCount(['kunjungans as menunggu' => fn ($q) => $q->hariIni()->whereIn('status', ['menunggu', 'dipanggil'])])
             ->get();
 
@@ -44,7 +46,7 @@ class DashboardController extends Controller
 
         $topDiagnosa = KunjunganDiagnosa::query()
             ->join('kunjungans', 'kunjungans.id', '=', 'kunjungan_diagnosas.kunjungan_id')
-            ->where('kunjungans.outlet_id', \App\Models\Outlet::aktif()->id)
+            ->where('kunjungans.outlet_id', Outlet::aktif()->id)
             ->join('icd10s', 'icd10s.id', '=', 'kunjungan_diagnosas.icd10_id')
             ->whereDate('kunjungans.tanggal', '>=', $today->copy()->startOfMonth())
             ->selectRaw('icd10s.kode, icd10s.nama, COUNT(*) as total')

@@ -4,6 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="broadcast-auth" content="{{ url('broadcasting/auth') }}">
+    @if(config('broadcasting.default') === 'reverb' && config('broadcasting.connections.reverb.key'))
+        <meta name="reverb" content="{{ json_encode(['key' => config('broadcasting.connections.reverb.key')] + config('broadcasting.connections.reverb.client')) }}">
+    @endif
     <title>{{ $title ?? 'Dashboard' }} · SIKLINIK</title>
     @fonts
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -16,16 +20,23 @@
             ['Dashboard', 'dashboard', 'home', 'dashboard', true],
         ]],
         ['Pelayanan', [
+            ['IGD', 'igd.index', 'alert', 'igd*', \App\Models\Outlet::aktif()->punyaLayanan('igd') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
+            ['Ambulans', 'ambulans.index', 'refresh', 'ambulans*', \App\Models\Outlet::aktif()->punyaLayanan('ambulans') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
+            ['Medical Check-up', 'mcu.index', 'clipboard', 'mcu*', \App\Models\Outlet::aktif()->punyaLayanan('mcu') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
+            ['Fisioterapi', 'fisioterapi.index', 'activity', 'fisioterapi*', \App\Models\Outlet::aktif()->punyaLayanan('fisioterapi') && $u->hasRole('fisioterapis', 'dokter', 'perawat')],
+            ['Persalinan', 'persalinan.index', 'heart', 'persalinan*', \App\Models\Outlet::aktif()->punyaLayanan('persalinan') && $u->hasRole('pendaftaran', 'bidan', 'perawat', 'dokter')],
             ['Pendaftaran', 'pendaftaran.index', 'user-plus', 'pendaftaran*', $u->hasRole('pendaftaran')],
             ['Antrean', 'antrean.index', 'ticket', 'antrean*', $u->hasRole('pendaftaran', 'perawat', 'dokter')],
-            ['Pemeriksaan', 'pemeriksaan.index', 'stethoscope', 'pemeriksaan*', $u->hasRole('perawat', 'dokter')],
-            ['Data Pasien', 'pasien.index', 'users', 'pasien*', $u->hasRole('pendaftaran', 'perawat', 'dokter')],
-            ['Rekam Medis', 'rekam-medis.index', 'file', 'rekam-medis*', $u->hasRole('perawat', 'dokter')],
-            ['Rujukan', 'rujukan.index', 'building', 'rujukan*', $u->hasRole('pendaftaran', 'perawat', 'dokter')],
-            ['Rawat Inap', 'rawat-inap.index', 'layers', 'rawat-inap*', \App\Models\Outlet::aktif()->rawat_inap && $u->hasRole('pendaftaran', 'perawat', 'dokter', 'kasir', 'apoteker')],
+            ['Pemeriksaan', 'pemeriksaan.index', 'stethoscope', 'pemeriksaan*', $u->hasRole('perawat', 'bidan', 'dokter')],
+            ['Data Pasien', 'pasien.index', 'users', 'pasien*', $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter', 'fisioterapis')],
+            ['Rekam Medis', 'rekam-medis.index', 'file', 'rekam-medis*', $u->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis')],
+            ['Rujukan', 'rujukan.index', 'building', 'rujukan*', $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter')],
+            ['Laboratorium', ['penunjang.index', 'lab'], 'activity', 'penunjang/lab*', \App\Models\Outlet::aktif()->punyaLayanan('laboratorium') && $u->hasRole('perawat', 'dokter', 'analis')],
+            ['Radiologi', ['penunjang.index', 'rad'], 'monitor', 'penunjang/rad*', \App\Models\Outlet::aktif()->punyaLayanan('radiologi') && $u->hasRole('perawat', 'dokter', 'radiografer')],
+            ['Rawat Inap', 'rawat-inap.index', 'layers', 'rawat-inap*', \App\Models\Outlet::aktif()->rawat_inap && $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter', 'kasir', 'apoteker')],
         ]],
         ['Farmasi & Keuangan', [
-            ['Resep Masuk', 'farmasi.index', 'pill', 'farmasi*', $u->hasRole('apoteker')],
+            ['Resep Masuk', 'farmasi.index', 'pill', 'farmasi*', \App\Models\Outlet::aktif()->punyaLayanan('farmasi') && $u->hasRole('apoteker')],
             ['Stok Obat', 'obat.index', 'box', 'obat*', $u->hasRole('apoteker', 'inventory')],
             ['Kasir', 'kasir.index', 'wallet', 'kasir*', $u->hasRole('kasir')],
             ['Bridging BPJS', 'bpjs.index', 'shield', 'bpjs*', $u->hasRole('pendaftaran', 'perawat', 'dokter', 'kasir')],
@@ -65,6 +76,13 @@
                 ['Aset & Penyusutan', 'erp.aset.index', 'erp/aset*', $u->hasRole('keuangan', 'manajer')],
             ], 'building'],
         ]],
+        ['Audit Owner', [
+            ['Ringkasan Audit', 'audit.index', 'shield', 'audit', $u->hasRole('auditor')],
+            ['Pengecualian Transaksi', 'audit.pengecualian', 'alert', 'audit/pengecualian*', $u->hasRole('auditor')],
+            ['Kepatuhan Rekam Medis', 'audit.kepatuhan', 'clipboard', 'audit/kepatuhan*', $u->hasRole('auditor')],
+            ['Log Aktivitas', 'audit.aktivitas', 'activity', 'audit/aktivitas*', $u->hasRole('auditor')],
+            ['Status Sinkron', 'sinkron.index', 'refresh', 'sinkron*', $u->hasRole('auditor')],
+        ]],
         ['Laporan', [
             ['Kunjungan', 'laporan.kunjungan', 'chart', 'laporan/kunjungan*', $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
             ['Pendapatan', 'laporan.pendapatan', 'bar', 'laporan/pendapatan*', $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
@@ -72,7 +90,7 @@
             ['Pemakaian Obat', 'laporan.obat', 'file', 'laporan/obat*', $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
         ]],
     ];
-    $masters = [['poli', 'Poli', 'building'], ['dokter', 'Dokter', 'stethoscope'], ['tindakan', 'Tindakan & Tarif', 'syringe'], ['penjamin', 'Penjamin', 'shield'], ['icd10', 'ICD-10', 'book'], ['vaksin', 'Vaksin', 'syringe'], ['supplier', 'Supplier', 'box'], ['akun', 'Bagan Akun (COA)', 'book']];
+    $masters = [['poli', 'Poli', 'building'], ['dokter', 'Dokter', 'stethoscope'], ['tindakan', 'Tindakan & Tarif', 'syringe'], ['penjamin', 'Penjamin', 'shield'], ['kelompok-tarif', 'Kelompok Tarif', 'layers'], ['icd10', 'ICD-10', 'book'], ['vaksin', 'Vaksin', 'syringe'], ...(\App\Models\Outlet::aktif()->punyaLayanan('ambulans') ? [['ambulans', 'Armada Ambulans', 'refresh']] : []), ['supplier', 'Supplier', 'box'], ['akun', 'Bagan Akun (COA)', 'book']];
 @endphp
 
 {{-- Sidebar --}}
@@ -84,7 +102,7 @@
         @foreach($menu as [$group, $items])
             @php
                 $visible = collect($items)->map(function (array $item): ?array {
-                    if (is_array($item[1])) {
+                    if (is_array($item[1]) && is_array($item[1][0] ?? null)) {
                         $children = collect($item[1])->filter(fn (array $sub): bool => (bool) $sub[3])->values();
                         if ($children->isEmpty()) {
                             return null;
@@ -119,7 +137,7 @@
                         </div>
                     @else
                         @php [$label, $route, $icon, $pattern] = $entry; @endphp
-                        <a href="{{ route($route) }}" @class(['nav-link', 'active' => request()->is($pattern)])>
+                        <a href="{{ is_array($route) ? route(...$route) : route($route) }}" @class(['nav-link', 'active' => request()->is($pattern)])>
                             <x-icon :name="$icon" class="size-[18px] shrink-0" /> {{ $label }}
                         </a>
                     @endif
@@ -136,7 +154,7 @@
                 </button>
                 <div x-show="open" x-transition class="ml-5 mt-1 space-y-0.5 border-l border-slate-200 pl-3">
                     @foreach($masters as [$e, $l])
-                        <a href="{{ route('master.index', $e) }}" @class(['nav-link py-1.5 text-[13px]', 'active' => request()->is("master/$e")])>{{ $l }}</a>
+                        <a href="{{ route('master.index', $e) }}" @class(['nav-link py-1.5 text-[13px]', 'active' => request()->is("master/$e") || ($e === 'kelompok-tarif' && request()->is('kelompok-tarif/*')) || ($e === 'dokter' && request()->is('dokter/*/fee'))])>{{ $l }}</a>
                     @endforeach
                 </div>
             </div>
@@ -184,7 +202,52 @@
                 </div>
             @endif
         </div>
-        <div class="ml-auto flex items-center gap-2" x-data="{ open: false }">
+        @php
+            $kanalNotif = array_values(array_filter([
+                'user.'.$u->id,
+                'outlet.'.$oa->id.'.'.$u->role,
+            ]));
+        @endphp
+        <div class="relative ml-auto" x-data="notifikasi(@js([
+                'kanal' => $kanalNotif, 'urlDaftar' => route('notifikasi.index'), 'urlBaca' => route('notifikasi.baca'),
+                'urlBuka' => route('notifikasi.buka', '__ID__'), 'csrf' => csrf_token(), 'bunyi' => true,
+             ]))" @click.outside="buka=false">
+            <button type="button" @click="buka=!buka; izinkanDesktop()" class="relative rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700" title="Notifikasi">
+                <x-icon name="megaphone" class="size-5" />
+                <span x-show="belum > 0" x-cloak x-text="belum > 99 ? '99+' : belum" class="absolute -right-0.5 -top-0.5 grid min-w-[18px] place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-[18px] text-white"></span>
+                <span class="absolute bottom-1 right-1 size-2 rounded-full ring-2 ring-white" :class="terhubung ? 'bg-emerald-500' : 'bg-slate-300'" :title="terhubung ? 'Realtime tersambung' : 'Realtime tidak tersambung — notifikasi muncul saat halaman dimuat'"></span>
+            </button>
+            <div x-show="buka" x-transition x-cloak class="absolute right-0 top-12 z-30 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-slate-200">
+                <div class="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
+                    <span class="text-sm font-bold text-slate-800">Notifikasi</span>
+                    <button type="button" x-show="belum > 0" @click="bacaSemua()" class="text-xs font-semibold text-brand-600">Tandai semua dibaca</button>
+                </div>
+                <div class="max-h-96 divide-y divide-slate-100 overflow-y-auto">
+                    <template x-for="n in items" :key="n.id">
+                        <a :href="href(n)" class="flex gap-3 px-4 py-2.5 hover:bg-slate-50" :class="!n.dibaca && 'bg-brand-50/40'">
+                            <span class="mt-1.5 size-2 shrink-0 rounded-full" :class="{ darurat: 'bg-rose-500', penting: 'bg-amber-500', info: 'bg-sky-500' }[n.level]"></span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block text-sm" :class="n.dibaca ? 'text-slate-600' : 'font-semibold text-slate-800'" x-text="n.judul"></span>
+                                <span class="block truncate text-xs text-slate-500" x-text="n.pesan"></span>
+                                <span class="block text-[11px] text-slate-400" x-text="waktu(n.waktu)"></span>
+                            </span>
+                        </a>
+                    </template>
+                    <p x-show="!items.length" class="px-4 py-6 text-center text-sm text-slate-400">Belum ada notifikasi.</p>
+                </div>
+            </div>
+            {{-- Toast notifikasi baru --}}
+            <div class="pointer-events-none fixed bottom-4 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+                <template x-for="t in toasts" :key="t.kunci">
+                    <a :href="href(t)" x-transition class="pointer-events-auto block rounded-xl bg-white p-3 shadow-lg ring-1"
+                       :class="{ darurat: 'ring-rose-300 bg-rose-50', penting: 'ring-amber-300', info: 'ring-slate-200' }[t.level]">
+                        <span class="block text-sm font-bold" :class="t.level === 'darurat' ? 'text-rose-700' : 'text-slate-800'" x-text="t.judul"></span>
+                        <span class="block text-xs text-slate-600" x-text="t.pesan"></span>
+                    </a>
+                </template>
+            </div>
+        </div>
+        <div class="flex items-center gap-2" x-data="{ open: false }">
             <button @click="open=!open" @click.outside="open=false" class="flex items-center gap-3 rounded-xl py-1.5 pl-1.5 pr-3 hover:bg-slate-100">
                 <span class="grid size-9 place-items-center rounded-xl bg-brand-100 text-sm font-bold text-brand-700">{{ $u->initials() }}</span>
                 <span class="hidden text-left leading-tight sm:block">

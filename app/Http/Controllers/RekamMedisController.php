@@ -3,9 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Kunjungan;
+use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\RmeAkses;
-use App\Models\Setting;
 use Illuminate\Http\Request;
 
 class RekamMedisController extends Controller
@@ -14,8 +14,8 @@ class RekamMedisController extends Controller
     public function index(Request $request)
     {
         $pasiens = Pasien::with('penjamin')
-            ->withCount(['kunjungans as jumlah_kunjungan' => fn ($q) => $q->where('status', '!=', 'batal')])
-            ->withMax(['kunjungans as kunjungan_terakhir' => fn ($q) => $q->where('status', '!=', 'batal')], 'tanggal')
+            ->withCount(['kunjungans as jumlah_kunjungan' => fn ($q) => $q->hadir()])
+            ->withMax(['kunjungans as kunjungan_terakhir' => fn ($q) => $q->hadir()], 'tanggal')
             ->when($request->q, fn ($q, $s) => $q->cari($s))
             ->orderByDesc('kunjungan_terakhir')->paginate(20)->withQueryString();
 
@@ -46,7 +46,8 @@ class RekamMedisController extends Controller
     {
         abort_if($kunjungan->status === 'batal', 404);
         $kunjungan->load(['pasien.penjamin', 'poli', 'dokter', 'penjamin', 'pemeriksaan.finalOleh', 'pemeriksaan.addendums.user',
-            'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'odontogram', 'rujukan', 'imunisasis.vaksin']);
+            'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'odontogram', 'rujukan', 'imunisasis.vaksin', 'asesmenAwal.petugas',
+            'orderPenunjangs' => fn ($q) => $q->where('status', '!=', 'batal')->with(['items.tindakan', 'validator'])]);
         RmeAkses::catat($kunjungan->pasien_id, 'cetak', $kunjungan->id);
 
         return view('pemeriksaan.show', ['kunjungan' => $kunjungan, 'klinik' => $this->klinik()]);
@@ -71,7 +72,7 @@ class RekamMedisController extends Controller
     private function kumpulkan(Pasien $pasien): array
     {
         $pasien->load('penjamin');
-        $kunjungans = $pasien->kunjungans()->where('status', '!=', 'batal')
+        $kunjungans = $pasien->kunjungans()->hadir()
             ->with(['poli', 'dokter', 'pemeriksaan.finalOleh', 'pemeriksaan.addendums.user', 'diagnosas.icd10',
                 'tindakans.tindakan', 'resep.items.obat', 'odontogram', 'rujukan', 'imunisasis.vaksin'])
             ->get();
@@ -106,6 +107,6 @@ class RekamMedisController extends Controller
 
     private function klinik(): array
     {
-        return \App\Models\Outlet::aktif()->identitas();
+        return Outlet::aktif()->identitas();
     }
 }

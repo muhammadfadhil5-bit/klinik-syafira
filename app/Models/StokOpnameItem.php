@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasGlobalId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StokOpnameItem extends Model
 {
+    use HasGlobalId;
+
     public $timestamps = false;
 
     protected $fillable = [

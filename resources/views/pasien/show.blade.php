@@ -3,7 +3,7 @@
         <a href="{{ route('pasien.index') }}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> Data Pasien</a>
         <div class="flex gap-2">
             <a href="{{ route('pasien.kartu', $pasien) }}" target="_blank" class="btn btn-secondary"><x-icon name="printer" class="size-4" /> Kartu Pasien</a>
-            @if(auth()->user()->hasRole('perawat', 'dokter'))<a href="{{ route('rekam-medis.pasien', $pasien) }}" class="btn btn-secondary"><x-icon name="file" class="size-4" /> Rekam Medis</a>@endif
+            @if(auth()->user()->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis'))<a href="{{ route('rekam-medis.pasien', $pasien) }}" class="btn btn-secondary"><x-icon name="file" class="size-4" /> Rekam Medis</a>@endif
             <a href="{{ route('pasien.edit', $pasien) }}" class="btn btn-secondary"><x-icon name="edit" class="size-4" /> Ubah</a>
             @if(auth()->user()->hasRole('pendaftaran'))
                 <a href="{{ route('pendaftaran.index', ['pasien_id' => $pasien->id]) }}" class="btn btn-primary"><x-icon name="user-plus" class="size-4" /> Daftarkan ke Poli</a>
@@ -28,6 +28,7 @@
             <dl class="divide-y divide-slate-100 text-sm">
                 @foreach([
                     'NIK' => $pasien->nik ?: '—',
+                    'Kepala keluarga' => $pasien->nama_kepala_keluarga ?: '—',
                     'Jenis kelamin' => $pasien->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan',
                     'TTL' => trim(($pasien->tempat_lahir ? $pasien->tempat_lahir.', ' : '').$pasien->tanggal_lahir->translatedFormat('d F Y')),
                     'Umur' => $pasien->umur,
@@ -60,7 +61,10 @@
             </div>
         @endif
         <div class="card">
-            <div class="card-head"><div class="card-title">Riwayat kunjungan</div><x-badge color="brand">{{ $pasien->kunjungans->count() }} kunjungan</x-badge></div>
+            <div class="card-head"><div class="card-title">Riwayat kunjungan</div><x-badge color="brand">{{ $pasien->kunjungans_count }} kunjungan</x-badge></div>
+            @if($pasien->kunjungans_count > $pasien->kunjungans->count())
+                <div class="border-b border-slate-100 px-5 py-2 text-xs text-slate-500">Menampilkan {{ $pasien->kunjungans->count() }} kunjungan terakhir.@if(auth()->user()->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis')) <a href="{{ route('rekam-medis.pasien', $pasien) }}" class="font-semibold text-brand-600 hover:underline">Lihat semua di rekam medis →</a>@endif</div>
+            @endif
             <div class="p-5">
                 @forelse($pasien->kunjungans as $k)
                     <div class="relative border-l-2 border-slate-200 pb-6 pl-6 last:pb-0">
@@ -78,7 +82,7 @@
                                 @foreach($k->diagnosas as $d)<span class="rounded-lg bg-slate-100 px-2 py-1 text-xs"><b class="font-mono text-brand-700">{{ $d->icd10->kode }}</b> {{ $d->icd10->nama }}</span>@endforeach
                             </div>
                         @endif
-                        @if($k->pemeriksaan && auth()->user()->hasRole('perawat', 'dokter'))
+                        @if($k->pemeriksaan && auth()->user()->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis'))
                             <a href="{{ route('rekam-medis.show', $k) }}" class="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline">Lihat rekam medis <x-icon name="chevron-right" class="size-3" /></a>
                         @endif
                     </div>

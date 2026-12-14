@@ -9,7 +9,7 @@
         @csrf @method('PUT')
         <div class="card">
             <div class="card-head"><div class="card-title">Poli</div></div>
-            <table class="table">
+            <div class="overflow-x-auto"><table class="table">
                 <thead><tr><th>Poli klinik</th><th>Poli PCare</th></tr></thead>
                 <tbody>
                 @foreach($polis as $p)
@@ -25,11 +25,11 @@
                     </tr>
                 @endforeach
                 </tbody>
-            </table>
+            </table></div>
         </div>
         <div class="card">
             <div class="card-head"><div class="card-title">Dokter</div></div>
-            <table class="table">
+            <div class="overflow-x-auto"><table class="table">
                 <thead><tr><th>Dokter klinik</th><th>Dokter PCare</th></tr></thead>
                 <tbody>
                 @foreach($dokters as $d)
@@ -45,7 +45,7 @@
                     </tr>
                 @endforeach
                 </tbody>
-            </table>
+            </table></div>
         </div>
         <div class="xl:col-span-2 flex justify-end"><button class="btn btn-primary">Simpan Pemetaan</button></div>
     </form>

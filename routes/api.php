@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\JknController;
+use App\Http\Controllers\Api\SinkronController;
 use App\Http\Middleware\JknAuth;
 use App\Http\Middleware\JknOutlet;
 use Illuminate\Support\Facades\Route;
@@ -21,3 +22,10 @@ $jkn = function () {
 };
 Route::prefix('jkn')->middleware(['throttle:120,1', JknOutlet::class])->group($jkn);
 Route::prefix('jkn/{outlet}')->where(['outlet' => '[A-Za-z0-9]{1,5}'])->middleware(['throttle:120,1', JknOutlet::class])->group($jkn);
+
+// Hibrid cloud: server lokal outlet mengirim antrean sinkron ke pusat (token koneksi outlet sebagai Bearer)
+Route::post('sinkron/kirim', [SinkronController::class, 'terima'])->middleware('throttle:120,1');
+// Hibrid cloud: server lokal outlet menarik data master dari pusat
+Route::get('sinkron/tarik/{tabel}', [SinkronController::class, 'tarik'])->where('tabel', '[a-z0-9_]+')->middleware('throttle:600,1');
+// Hibrid cloud: pemulihan server lokal outlet (seluruh data transaksi milik outlet)
+Route::get('sinkron/pulih/{tabel}', [SinkronController::class, 'pulih'])->where('tabel', '[a-z0-9_]+')->middleware('throttle:1200,1');

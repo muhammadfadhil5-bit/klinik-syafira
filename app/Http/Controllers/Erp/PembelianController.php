@@ -9,6 +9,7 @@ use App\Models\PermintaanBeli;
 use App\Models\Supplier;
 use App\Services\Erp\Akuntansi;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -26,6 +27,7 @@ class PembelianController extends ErpController
             'bulan_ini' => Pembelian::where('status', 'diterima')->whereBetween('tanggal_terima', [today()->startOfMonth(), today()])->sum('total'),
             'hutang' => (float) Pembelian::where('status', 'diterima')->sum(DB::raw('GREATEST(total - dibayar - retur_total, 0)')),
         ];
+
         return view('erp.pembelian.index', compact('pembelians', 'ringkas'));
     }
 
@@ -103,12 +105,14 @@ class PembelianController extends ErpController
     public function show(Pembelian $pembelian)
     {
         $pembelian->load(['supplier', 'items.obat', 'pembayarans', 'returs.user', 'user', 'penerima']);
+
         return view('erp.pembelian.show', ['po' => $pembelian]);
     }
 
     public function cetak(Pembelian $pembelian)
     {
         $pembelian->load(['supplier', 'items.obat', 'user']);
+
         return view('erp.pembelian.cetak', ['po' => $pembelian, 'klinik' => Outlet::aktif()->identitas()]);
     }
 
@@ -128,13 +132,14 @@ class PembelianController extends ErpController
             $po = Pembelian::whereKey($pembelian->id)->lockForUpdate()->first();
             abort_unless($po->status === 'dipesan', 422, 'PO sudah diproses.');
             $po->load(['items.obat', 'supplier']);
+            $faktorNetto = $po->faktorNetto();
             foreach ($po->items as $item) {
                 $in = $data['items'][$item->id] ?? [];
                 $item->update(['batch' => $in['batch'] ?? null, 'expired_at' => $in['expired_at'] ?? null]);
-                $item->obat->terimaPembelian($item->qty, (float) $item->harga, $po->no_po, $in['expired_at'] ?? null);
+                $item->obat->terimaPembelian($item->qty, round((float) $item->harga * $faktorNetto, 2), $po->no_po, $in['expired_at'] ?? null);
             }
             $po->update(['status' => 'diterima', 'no_faktur' => $data['no_faktur'], 'tanggal_terima' => $data['tanggal_terima'],
-                'jatuh_tempo' => \Illuminate\Support\Carbon::parse($data['tanggal_terima'])->addDays($po->supplier->termin_hari), 'diterima_oleh' => auth()->id()]);
+                'jatuh_tempo' => Carbon::parse($data['tanggal_terima'])->addDays($po->supplier->termin_hari), 'diterima_oleh' => auth()->id()]);
             Akuntansi::penerimaanBarang($po);
         });
 
@@ -143,8 +148,10 @@ class PembelianController extends ErpController
 
     public function batal(Pembelian $pembelian)
     {
-        abort_unless($pembelian->status === 'dipesan', 422, 'Hanya PO yang belum diterima yang dapat dibatalkan.');
-        $pembelian->update(['status' => 'batal']);
+        // Update bersyarat: PO yang sedang/baru diterima (stok & hutang sudah tercatat) tidak boleh tertimpa "batal"
+        $dibatalkan = Pembelian::whereKey($pembelian->id)->where('status', 'dipesan')->update(['status' => 'batal']);
+        abort_unless($dibatalkan === 1, 422, 'Hanya PO yang belum diterima yang dapat dibatalkan.');
+
         return back()->with('success', "PO {$pembelian->no_po} dibatalkan.");
     }
 
@@ -176,6 +183,7 @@ class PembelianController extends ErpController
             ->orderBy('jatuh_tempo')->get();
         $perSupplier = $pos->groupBy('supplier_id')->map(fn ($g) => ['supplier' => $g->first()->supplier, 'jml' => $g->count(), 'sisa' => $g->sum(fn ($p) => $p->sisa()),
             'jatuh_tempo' => $g->filter(fn ($p) => $p->jatuh_tempo?->lte(today()))->sum(fn ($p) => $p->sisa())])->sortByDesc('sisa')->values();
+
         return view('erp.pembelian.hutang', ['pos' => $pos, 'perSupplier' => $perSupplier, 'suppliers' => Supplier::orderBy('nama')->get()]);
     }
 }

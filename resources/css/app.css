@@ -4,7 +4,7 @@
 @source '../../storage/framework/views/*.php';
 @source '../views';
 @source '../../app';
-@source inline("{,has-checked:}{bg,text,ring}-{teal,sky,violet,rose,amber,emerald,indigo,orange}-{50,100,400,500,600,700}");
+@source inline("{,has-checked:}{bg,text,ring}-{teal,sky,violet,rose,amber,emerald,indigo,orange,slate}-{50,100,400,500,600,700}");
 
 @theme {
     --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;

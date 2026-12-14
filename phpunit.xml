@@ -32,5 +32,9 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="OUTLET_KODE" value="A"/>
+        <env name="KLINIK_PERAN" value="pusat"/>
+        <env name="KLINIK_PUSAT_URL" value=""/>
+        <env name="KLINIK_SINKRON_TOKEN" value=""/>
     </php>
 </phpunit>

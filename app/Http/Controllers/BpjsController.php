@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\BpjsLog;
 use App\Models\Dokter;
 use App\Models\Kunjungan;
+use App\Models\Outlet;
 use App\Models\Poli;
 use App\Services\Bpjs\AntreanFktpService;
 use App\Services\Bpjs\BpjsService;
@@ -43,8 +44,12 @@ class BpjsController extends Controller
             'jenis' => 'required|in:spesialis,khusus', 'tgl' => 'required|date',
             'kd_subspesialis' => 'nullable|string|max:10', 'kd_sarana' => 'nullable|string|max:10', 'kd_khusus' => 'nullable|string|max:10',
         ]);
-        if ($p['jenis'] === 'spesialis' && empty($p['kd_subspesialis'])) return response()->json(['error' => 'Pilih sub-spesialis terlebih dahulu.'], 422);
-        if ($p['jenis'] === 'khusus' && empty($p['kd_khusus'])) return response()->json(['error' => 'Pilih jenis rujukan khusus terlebih dahulu.'], 422);
+        if ($p['jenis'] === 'spesialis' && empty($p['kd_subspesialis'])) {
+            return response()->json(['error' => 'Pilih sub-spesialis terlebih dahulu.'], 422);
+        }
+        if ($p['jenis'] === 'khusus' && empty($p['kd_khusus'])) {
+            return response()->json(['error' => 'Pilih jenis rujukan khusus terlebih dahulu.'], 422);
+        }
 
         try {
             return response()->json($this->bpjs->cariFaskesRujukan($p + ['no_kartu' => preg_replace('/\D/', '', (string) $kunjungan->pasien->no_kartu)]));
@@ -85,6 +90,7 @@ class BpjsController extends Controller
         } catch (PcareException $e) {
             return back()->with('error', 'BPJS: '.$e->getMessage());
         }
+
         return back()->with('success', "Sinkronisasi BPJS {$kunjungan->pasien->nama} berhasil ({$kunjungan->fresh()->bpjs_status}).");
     }
 
@@ -92,7 +98,8 @@ class BpjsController extends Controller
     {
         $tanggal = $request->date('tanggal') ?? today();
         $gagal = Kunjungan::whereDate('tanggal', $tanggal)->whereIn('bpjs_status', ['belum', 'gagal_daftar', 'gagal_kirim'])->get();
-        $ok = 0; $err = 0;
+        $ok = 0;
+        $err = 0;
         foreach ($gagal as $k) {
             try {
                 in_array($k->status, ['kasir', 'farmasi', 'selesai']) ? $this->bpjs->kirimKunjungan($k) : $this->bpjs->daftarkan($k);
@@ -101,6 +108,7 @@ class BpjsController extends Controller
                 $err++;
             }
         }
+
         return back()->with($err ? 'error' : 'success', "Sinkronisasi ulang: $ok berhasil, $err gagal.");
     }
 
@@ -118,7 +126,7 @@ class BpjsController extends Controller
         return view('bpjs.antrean', [
             'kunjungans' => $kunjungans, 'mendatang' => $mendatang, 'tanggal' => $dari,
             'wsUrl' => rtrim(config('app.url'), '/').'/api/jkn',
-            'wsSiap' => filled(($c = \App\Models\Outlet::aktif()->konfigurasi('bpjs'))['jkn_username'] ?? null) && filled($c['jkn_password'] ?? null),
+            'wsSiap' => filled(($c = Outlet::aktif()->konfigurasi('bpjs'))['jkn_username'] ?? null) && filled($c['jkn_password'] ?? null),
             'dokters' => Dokter::with('poli')->active()->orderBy('poli_id')->get(),
             'client' => $this->bpjs->client(),
         ]);
@@ -132,6 +140,7 @@ class BpjsController extends Controller
         } catch (PcareException $e) {
             return back()->with('error', 'Antrean BPJS: '.$e->getMessage());
         }
+
         return back()->with('success', 'Antrean '.$kunjungan->load('poli')->kode_antrian.' berhasil dilaporkan ke BPJS.');
     }
 
@@ -150,6 +159,7 @@ class BpjsController extends Controller
         } catch (PcareException $e) {
             [$refPoli, $refDokter, $err] = [[], [], $e->getMessage()];
         }
+
         return view('bpjs.referensi', [
             'polis' => Poli::orderBy('nama')->get(), 'dokters' => Dokter::with('poli')->orderBy('nama')->get(),
             'refPoli' => $refPoli, 'refDokter' => $refDokter, 'err' => $err, 'client' => $this->bpjs->client(),
@@ -159,8 +169,13 @@ class BpjsController extends Controller
     public function simpanReferensi(Request $request)
     {
         $data = $request->validate(['poli' => 'array', 'poli.*' => 'nullable|string|max:5', 'dokter' => 'array', 'dokter.*' => 'nullable|string|max:20']);
-        foreach ($data['poli'] ?? [] as $id => $kd) Poli::whereKey($id)->update(['kd_poli_bpjs' => $kd ?: null]);
-        foreach ($data['dokter'] ?? [] as $id => $kd) Dokter::whereKey($id)->update(['kd_dokter_bpjs' => $kd ?: null]);
+        foreach ($data['poli'] ?? [] as $id => $kd) {
+            Poli::whereKey($id)->update(['kd_poli_bpjs' => $kd ?: null]);
+        }
+        foreach ($data['dokter'] ?? [] as $id => $kd) {
+            Dokter::whereKey($id)->update(['kd_dokter_bpjs' => $kd ?: null]);
+        }
+
         return back()->with('success', 'Pemetaan kode BPJS disimpan.');
     }
 }

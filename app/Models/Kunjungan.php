@@ -5,18 +5,21 @@ namespace App\Models;
 use App\Models\Concerns\HasGlobalId;
 use App\Models\Concerns\MilikOutlet;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 class Kunjungan extends Model
 {
     use HasGlobalId, MilikOutlet;
 
-    protected $fillable = ['outlet_id', 'no_registrasi', 'pasien_id', 'poli_id', 'dokter_id', 'penjamin_id', 'tanggal', 'no_antrian',
+    protected $fillable = ['outlet_id', 'no_registrasi', 'kode_booking', 'checkin_at', 'pasien_id', 'poli_id', 'dokter_id', 'penjamin_id', 'tanggal', 'no_antrian',
         'jenis', 'keluhan', 'status', 'dipanggil_at', 'selesai_periksa_at', 'created_by',
         'bpjs_status', 'bpjs_no_urut', 'bpjs_no_kunjungan', 'bpjs_error', 'bpjs_synced_at',
         'sumber', 'jam_praktek', 'bpjs_antrean', 'bpjs_antrean_error', 'ss_status', 'ss_encounter_id', 'ss_resources', 'ss_error', 'ss_synced_at'];
-    protected $casts = ['tanggal' => 'date', 'dipanggil_at' => 'datetime', 'selesai_periksa_at' => 'datetime', 'bpjs_synced_at' => 'datetime', 'ss_synced_at' => 'datetime', 'ss_resources' => 'array'];
+
+    protected $casts = ['tanggal' => 'date', 'dipanggil_at' => 'datetime', 'checkin_at' => 'datetime', 'selesai_periksa_at' => 'datetime', 'bpjs_synced_at' => 'datetime', 'ss_synced_at' => 'datetime', 'ss_resources' => 'array'];
 
     public const STATUS = [
+        'booking' => ['Booking', 'indigo'],
         'menunggu' => ['Menunggu', 'amber'],
         'dipanggil' => ['Dipanggil', 'sky'],
         'diperiksa' => ['Diperiksa', 'violet'],
@@ -42,25 +45,111 @@ class Kunjungan extends Model
         'gagal' => ['Gagal', 'rose'],
     ];
 
-    public function pasien() { return $this->belongsTo(Pasien::class); }
-    public function poli() { return $this->belongsTo(Poli::class); }
-    public function dokter() { return $this->belongsTo(Dokter::class); }
-    public function penjamin() { return $this->belongsTo(Penjamin::class); }
-    public function pemeriksaan() { return $this->hasOne(Pemeriksaan::class); }
-    public function diagnosas() { return $this->hasMany(KunjunganDiagnosa::class); }
-    public function tindakans() { return $this->hasMany(KunjunganTindakan::class); }
-    public function resep() { return $this->hasOne(Resep::class); }
-    public function pembayaran() { return $this->hasOne(Pembayaran::class); }
-    public function odontogram() { return $this->hasOne(Odontogram::class); }
-    public function rujukan() { return $this->hasOne(Rujukan::class); }
-    public function imunisasis() { return $this->hasMany(Imunisasi::class); }
-    public function revisis() { return $this->hasMany(RevisiTransaksi::class)->latest('id'); }
+    public function pasien()
+    {
+        return $this->belongsTo(Pasien::class);
+    }
+
+    public function poli()
+    {
+        return $this->belongsTo(Poli::class);
+    }
+
+    public function dokter()
+    {
+        return $this->belongsTo(Dokter::class);
+    }
+
+    public function penjamin()
+    {
+        return $this->belongsTo(Penjamin::class);
+    }
+
+    public function pemeriksaan()
+    {
+        return $this->hasOne(Pemeriksaan::class);
+    }
+
+    public function diagnosas()
+    {
+        return $this->hasMany(KunjunganDiagnosa::class);
+    }
+
+    public function tindakans()
+    {
+        return $this->hasMany(KunjunganTindakan::class);
+    }
+
+    public function orderPenunjangs()
+    {
+        return $this->hasMany(OrderPenunjang::class);
+    }
+
+    public function triase()
+    {
+        return $this->hasOne(IgdTriase::class);
+    }
+
+    public function persalinan()
+    {
+        return $this->hasOne(Persalinan::class);
+    }
+
+    public function fisioSesi()
+    {
+        return $this->hasOne(FisioSesi::class);
+    }
+
+    public function mcu()
+    {
+        return $this->hasOne(McuPemeriksaan::class);
+    }
+
+    public function resep()
+    {
+        return $this->hasOne(Resep::class);
+    }
+
+    public function pembayaran()
+    {
+        return $this->hasOne(Pembayaran::class);
+    }
+
+    public function odontogram()
+    {
+        return $this->hasOne(Odontogram::class);
+    }
+
+    public function rujukan()
+    {
+        return $this->hasOne(Rujukan::class);
+    }
+
+    public function imunisasis()
+    {
+        return $this->hasMany(Imunisasi::class);
+    }
+
+    public function revisis()
+    {
+        return $this->hasMany(RevisiTransaksi::class)->latest('id');
+    }
+
+    public function skrining()
+    {
+        return $this->hasOne(Skrining::class);
+    }
+
+    public function asesmenAwal()
+    {
+        return $this->hasOne(Asesmen::class);
+    }
 
     /**
      * Buat kunjungan dengan nomor antrean & registrasi berurutan (panggil di dalam transaksi).
      * Dipakai oleh loket pendaftaran dan WS Antrean Mobile JKN agar penomoran tidak bentrok.
      */
-    public static function daftarkan(array $data, \Illuminate\Support\Carbon $tanggal): self
+    public static function daftarkan(array $data, Carbon $tanggal): self
     {
         $outlet = Outlet::aktif();
         $hari = static::whereDate('tanggal', $tanggal); // global scope: outlet aktif
@@ -78,13 +167,44 @@ class Kunjungan extends Model
         ]);
     }
 
-    public function scopeHariIni($q) { return $q->whereDate('tanggal', today()); }
+    public function scopeHariIni($q)
+    {
+        return $q->whereDate('tanggal', today());
+    }
+
+    /** Kunjungan yang benar-benar hadir/dilayani (bukan batal & bukan booking yang belum check-in). */
+    public function scopeHadir($q)
+    {
+        return $q->whereNotIn('status', ['batal', 'booking']);
+    }
+
+    public function isBooking(): bool
+    {
+        return $this->status === 'booking';
+    }
+
+    /** Kode booking unik untuk dicek/dibatalkan pasien (tanpa huruf/angka yang mirip: 0/O, 1/I). */
+    public static function kodeBookingBaru(): string
+    {
+        do {
+            $kode = collect(range(1, 8))->map(fn () => '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[random_int(0, 31)])->implode('');
+        } while (static::withoutGlobalScopes()->where('kode_booking', $kode)->exists());
+
+        return $kode;
+    }
 
     public function getKodeAntrianAttribute(): string
     {
-        return ($this->poli?->kode ?? 'A') . '-' . str_pad($this->no_antrian, 3, '0', STR_PAD_LEFT);
+        return ($this->poli?->kode ?? 'A').'-'.str_pad($this->no_antrian, 3, '0', STR_PAD_LEFT);
     }
 
-    public function statusLabel(): string { return self::STATUS[$this->status][0] ?? $this->status; }
-    public function statusColor(): string { return self::STATUS[$this->status][1] ?? 'slate'; }
+    public function statusLabel(): string
+    {
+        return self::STATUS[$this->status][0] ?? $this->status;
+    }
+
+    public function statusColor(): string
+    {
+        return self::STATUS[$this->status][1] ?? 'slate';
+    }
 }

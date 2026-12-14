@@ -12,6 +12,7 @@
                 <div class="card-body grid gap-4 sm:grid-cols-2">
                     <x-field name="nama" label="Nama lengkap" :value="$pasien->nama" required class="sm:col-span-2" />
                     <x-field name="nik" label="NIK" :value="$pasien->nik" maxlength="16" inputmode="numeric" hint="16 digit sesuai KTP/KK." />
+                    <x-field name="nama_kepala_keluarga" label="Nama kepala keluarga" :value="$pasien->nama_kepala_keluarga" hint="Sesuai Kartu Keluarga." />
                     <div>
                         <span class="label">Jenis kelamin <span class="text-rose-500">*</span></span>
                         <div class="grid grid-cols-2 gap-2">
@@ -23,7 +24,7 @@
                         </div>
                     </div>
                     <x-field name="tempat_lahir" label="Tempat lahir" :value="$pasien->tempat_lahir" />
-                    <x-field name="tanggal_lahir" label="Tanggal lahir" type="date" :value="$pasien->tanggal_lahir?->format('Y-m-d')" required :max="date('Y-m-d')" />
+                    <x-field name="tanggal_lahir" label="Tanggal lahir" type="dob" :value="$pasien->tanggal_lahir?->format('Y-m-d')" required />
                     <x-field name="agama" label="Agama" type="select" :value="$pasien->agama" :options="['' => '—'] + array_combine($a = ['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu'], $a)" />
                     <x-field name="status_nikah" label="Status pernikahan" type="select" :value="$pasien->status_nikah" :options="['' => '—'] + array_combine($a = ['Belum Menikah', 'Menikah', 'Cerai Hidup', 'Cerai Mati'], $a)" />
                     <x-field name="pekerjaan" label="Pekerjaan" :value="$pasien->pekerjaan" />
@@ -44,15 +45,6 @@
                                 <x-bpjs-cek model="noKartu" compact on-fill="const f = document.getElementById('form-pasien'); const set = (n, v) => { if (v && f.elements[n] && !f.elements[n].value) f.elements[n].value = v }; set('nama', r.nama); set('nik', r.nik); set('tanggal_lahir', r.tglLahir); set('telepon', r.noHP); if (r.sex) f.querySelector(`[name=jenis_kelamin][value=${r.sex}]`).checked = true; const bpjs = [...f.elements['penjamin_id'].options].find(o => /bpjs/i.test(o.text)); if (bpjs) f.elements['penjamin_id'].value = bpjs.value;" />
                             </div>
                         </div>
-                    </div>
-                </div>
-                <div class="card">
-                    <div class="card-head"><div class="card-title">Info medis</div></div>
-                    <div class="card-body space-y-4">
-                        <x-field name="golongan_darah" label="Golongan darah" type="select" :value="$pasien->golongan_darah" :options="['' => 'Tidak diketahui', 'A' => 'A', 'B' => 'B', 'AB' => 'AB', 'O' => 'O']" />
-                        <x-field name="alergi" label="Riwayat alergi" :value="$pasien->alergi" placeholder="mis. Amoxicillin, seafood" />
-                        <x-field name="riwayat_penyakit" label="Riwayat penyakit dahulu" type="textarea" :value="$pasien->riwayat_penyakit" placeholder="mis. DM tipe 2 sejak 2019, operasi usus buntu 2015" />
-                        <x-field name="riwayat_keluarga" label="Riwayat penyakit keluarga" type="textarea" :value="$pasien->riwayat_keluarga" placeholder="mis. Ayah hipertensi" />
                     </div>
                 </div>
                 <button class="btn btn-primary w-full py-3"><x-icon name="check" class="size-4" /> {{ $pasien->exists ? 'Simpan Perubahan' : ($from === 'pendaftaran' ? 'Simpan & Lanjut Daftar Poli' : 'Simpan Pasien') }}</button>

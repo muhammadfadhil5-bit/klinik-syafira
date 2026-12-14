@@ -9,15 +9,6 @@
             'qty' => (int) $t->qty,
             'tarif' => (float) $t->tarif,
         ])->values()->all();
-        $rxInit = ($kunjungan->resep?->items ?? collect())->map(fn ($r) => [
-            'obat_id' => $r->obat_id,
-            'nama' => $r->obat->nama,
-            'satuan' => $r->obat->satuan,
-            'stok' => (int) $r->obat->stok,
-            'qty' => (int) $r->qty,
-            'harga' => (float) $r->obat->harga_jual,
-            'aturan_pakai' => (string) ($r->aturan_pakai ?? ''),
-        ])->values()->all();
     @endphp
     <a href="{{ route('kasir.index') }}" class="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> Kasir</a>
 
@@ -35,7 +26,7 @@
                     <div class="flex flex-wrap items-center gap-2">
                         <x-badge :color="$nonUmum ? 'emerald' : 'slate'">{{ $kunjungan->penjamin->nama }}</x-badge>
                         <button type="button" @click="edit = !edit" class="btn btn-secondary btn-sm">
-                            <x-icon name="edit" class="size-4" /> <span x-text="edit ? 'Tutup Revisi' : 'Revisi Resep & Tindakan'"></span>
+                            <x-icon name="edit" class="size-4" /> <span x-text="edit ? 'Tutup Revisi' : 'Revisi Penjamin & Tarif'"></span>
                         </button>
                     </div>
                 </div>
@@ -48,11 +39,16 @@
                             @foreach($kunjungan->tindakans as $t)
                                 <tr><td>{{ $t->tindakan->nama }}</td><td class="text-center">{{ $t->qty }}</td><td class="text-right">{{ $rp($t->tarif) }}</td><td class="text-right">{{ $rp($t->subtotal) }}</td></tr>
                             @endforeach
+                            @foreach($kunjungan->orderPenunjangs as $o)
+                                @foreach($o->items as $pi)
+                                    <tr><td><span class="text-slate-400">{{ $o->jenis === 'lab' ? 'Lab' : 'Radiologi' }} ·</span> {{ $pi->tindakan->nama }} @if($o->status !== 'selesai')<span class="text-[11px] text-amber-700">({{ strtolower(\App\Models\OrderPenunjang::STATUS[$o->status][0]) }})</span>@endif</td><td class="text-center">1</td><td class="text-right">{{ $rp($pi->tarif) }}</td><td class="text-right">{{ $rp($pi->tarif) }}</td></tr>
+                                @endforeach
+                            @endforeach
                             @foreach($kunjungan->resep?->items ?? [] as $r)
                                 <tr><td><span class="text-slate-400">Obat ·</span> {{ $r->obat->nama }}</td><td class="text-center">{{ $r->qty }} {{ $r->obat->satuan }}</td><td class="text-right">{{ $rp($r->harga) }}</td><td class="text-right">{{ $rp($r->subtotal) }}</td></tr>
                             @endforeach
                             @if($rincian['admin'] > 0)
-                                <tr><td>Biaya administrasi</td><td class="text-center">1</td><td class="text-right">{{ $rp($rincian['admin']) }}</td><td class="text-right">{{ $rp($rincian['admin']) }}</td></tr>
+                                <tr><td>Biaya administrasi @if($rincian['layanan_eksekutif'] > 0)<span class="text-xs text-amber-700">(termasuk layanan {{ $kunjungan->poli->nama }} {{ $rp($rincian['layanan_eksekutif']) }})</span>@endif</td><td class="text-center">1</td><td class="text-right">{{ $rp($rincian['admin']) }}</td><td class="text-right">{{ $rp($rincian['admin']) }}</td></tr>
                             @endif
                         </tbody>
                         <tfoot><tr><td colspan="3" class="px-4 py-3 text-right font-bold">Subtotal</td><td class="px-4 py-3 text-right text-base font-extrabold text-slate-800">{{ $rp($rincian['subtotal']) }}</td></tr></tfoot>
@@ -60,11 +56,9 @@
                 </div>
 
                 <form method="POST" action="{{ route('kasir.revisi-tagihan', $kunjungan) }}" x-show="edit" @if(! $bukaRevisi) x-cloak @endif
-                      x-data="{ tx: @js($txInit), rx: @js($rxInit),
-                                addTx(t) { const ex = this.tx.find(x => x.tindakan_id === t.id); if (ex) { ex.qty++ } else { this.tx.push({ tindakan_id: t.id, nama: t.nama, qty: 1, tarif: Number(t.tarif) }) } },
-                                addRx(o) { const ex = this.rx.find(x => x.obat_id === o.id); if (ex) { ex.qty++ } else { this.rx.push({ obat_id: o.id, nama: o.nama, satuan: o.satuan, stok: Number(o.stok), qty: 1, harga: Number(o.harga_jual), aturan_pakai: '3 x 1 sesudah makan' }) } },
+                      x-data="{ tx: @js($txInit),
                                 get totalTx() { return this.tx.reduce((s, r) => s + (Number(r.tarif) || 0) * (Number(r.qty) || 0), 0) },
-                                get totalRx() { return this.rx.reduce((s, r) => s + (Number(r.harga) || 0) * (Number(r.qty) || 0), 0) } }"
+                                get totalRx() { return {{ (float) ($kunjungan->resep?->items->sum('subtotal') ?? 0) }} } }"
                       class="border-t border-slate-100 p-5 space-y-5">
                     @csrf @method('PUT')
 
@@ -79,65 +73,28 @@
 
                     <div class="space-y-2">
                         <div class="flex items-center justify-between"><span class="label mb-0">Tindakan</span><span class="text-xs font-bold text-slate-600" x-text="rupiah(totalTx)"></span></div>
-                        <div x-data="lookup('{{ route('lookup.tindakan') }}')" class="relative">
-                            <input x-model="q" @input.debounce.250ms="search" @click.outside="open=false" class="input" placeholder="Cari tindakan untuk ditambahkan…">
-                            <div x-show="open" x-cloak class="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200">
-                                <template x-for="t in items" :key="t.id">
-                                    <button type="button" @click="addTx(t); q=''; open=false" class="flex w-full justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-brand-50">
-                                        <span x-text="t.nama"></span><span class="text-xs text-slate-500" x-text="rupiah(t.tarif)"></span>
-                                    </button>
-                                </template>
-                                <div x-show="!items.length" class="px-3 py-2 text-sm text-slate-500">Tidak ditemukan.</div>
-                            </div>
-                        </div>
+                        <p class="text-xs text-slate-500">Kasir hanya dapat menyesuaikan tarif. Jenis &amp; jumlah tindakan mengikuti rekam medis dokter.</p>
                         <template x-for="(t, i) in tx" :key="t.tindakan_id">
                             <div class="grid grid-cols-12 items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
                                 <input type="hidden" :name="`tindakan[${i}][tindakan_id]`" :value="t.tindakan_id">
                                 <div class="col-span-12 text-sm font-semibold text-slate-800 sm:col-span-5" x-text="t.nama"></div>
-                                <input type="number" min="1" max="99" :name="`tindakan[${i}][qty]`" x-model.number="t.qty" class="input col-span-3 py-1.5 text-center sm:col-span-2" required>
+                                <input type="hidden" :name="`tindakan[${i}][qty]`" :value="t.qty">
+                                <div class="col-span-3 text-center text-sm sm:col-span-2" x-text="'× ' + t.qty"></div>
                                 <input type="number" min="0" :name="`tindakan[${i}][tarif]`" x-model.number="t.tarif" class="input col-span-6 py-1.5 text-right text-sm sm:col-span-3" required>
                                 <div class="col-span-3 flex items-center justify-end gap-1 sm:col-span-2">
                                     <span class="text-xs font-semibold" x-text="rupiah(t.tarif * t.qty)"></span>
-                                    <button type="button" @click="tx.splice(i, 1)" class="text-slate-400 hover:text-rose-600"><x-icon name="trash" class="size-4" /></button>
                                 </div>
                             </div>
                         </template>
                         <p x-show="!tx.length" class="text-xs text-slate-400">Tidak ada tindakan.</p>
                     </div>
 
-                    <div class="space-y-2">
-                        <div class="flex items-center justify-between"><span class="label mb-0">Resep / Obat</span><span class="text-xs font-bold text-slate-600" x-text="rupiah(totalRx)"></span></div>
-                        <div x-data="lookup('{{ route('lookup.obat') }}')" class="relative">
-                            <input x-model="q" @input.debounce.250ms="search" @click.outside="open=false" class="input" placeholder="Cari obat untuk ditambahkan…">
-                            <div x-show="open" x-cloak class="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200">
-                                <template x-for="o in items" :key="o.id">
-                                    <button type="button" @click="if (o.stok > 0) { addRx(o); q=''; open=false }" :class="o.stok <= 0 && 'opacity-50 cursor-not-allowed'" class="flex w-full justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-brand-50">
-                                        <span x-text="o.nama"></span><span class="text-xs text-slate-500" x-text="'stok ' + o.stok + ' ' + o.satuan + ' · ' + rupiah(o.harga_jual)"></span>
-                                    </button>
-                                </template>
-                                <div x-show="!items.length" class="px-3 py-2 text-sm text-slate-500">Tidak ditemukan.</div>
-                            </div>
-                        </div>
-                        <template x-for="(r, i) in rx" :key="r.obat_id">
-                            <div class="grid grid-cols-12 items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
-                                <input type="hidden" :name="`resep[${i}][obat_id]`" :value="r.obat_id">
-                                <div class="col-span-12 sm:col-span-4">
-                                    <div class="text-sm font-semibold text-slate-800" x-text="r.nama"></div>
-                                    <div class="text-xs" :class="r.qty > r.stok ? 'font-semibold text-rose-600' : 'text-slate-400'" x-text="'stok ' + r.stok + ' ' + r.satuan"></div>
-                                </div>
-                                <input type="number" min="1" max="999" :name="`resep[${i}][qty]`" x-model.number="r.qty" class="input col-span-3 py-1.5 text-center sm:col-span-2" required>
-                                <input :name="`resep[${i}][aturan_pakai]`" x-model="r.aturan_pakai" class="input col-span-6 py-1.5 text-sm sm:col-span-4" placeholder="Aturan pakai">
-                                <div class="col-span-3 flex items-center justify-end gap-1 sm:col-span-2">
-                                    <span class="text-xs font-semibold" x-text="rupiah(r.harga * r.qty)"></span>
-                                    <button type="button" @click="rx.splice(i, 1)" class="text-slate-400 hover:text-rose-600"><x-icon name="trash" class="size-4" /></button>
-                                </div>
-                            </div>
-                        </template>
-                        <p x-show="!rx.length" class="text-xs text-slate-400">Tidak ada obat.</p>
-                        <x-field name="catatan_resep" label="Catatan resep" :value="old('catatan_resep', $kunjungan->resep?->catatan)" placeholder="Opsional" />
+                    <div class="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 ring-1 ring-slate-200">
+                        <b>Resep / obat</b> tidak dapat diubah di kasir karena merupakan isi rekam medis dokter.
+                        Penggantian obat dilakukan farmasi dengan persetujuan dokter (sebelum pembayaran).
                     </div>
 
-                    <x-field name="alasan" label="Alasan revisi" required :value="old('alasan')" placeholder="mis. Pasien menebus sebagian obat, tambah tindakan, atau ubah penjamin" />
+                    <x-field name="alasan" label="Alasan revisi" required :value="old('alasan')" placeholder="mis. Ubah penjamin atau sesuaikan tarif tindakan" />
                     <div class="flex justify-end gap-2">
                         <button type="button" @click="edit=false" class="btn btn-secondary">Batal</button>
                         <button class="btn btn-primary"><x-icon name="check" class="size-4" /> Simpan Revisi Tagihan</button>
@@ -174,7 +131,12 @@
                        admin: {{ (float) old('biaya_admin', $rincian['admin']) }},
                        lainnya: {{ $rincian['tindakan'] + $rincian['obat'] }},
                        diskon: {{ (float) old('diskon', 0) }},
-                       tanggung: {{ (float) old('ditanggung_penjamin', $nonUmum ? $rincian['subtotal'] : 0) }},
+                       persenTanggung: {{ $nonUmum ? (float) ($kunjungan->penjamin->persen_tanggungan ?? 100) : 0 }},
+                       plafon: @js($nonUmum && $kunjungan->penjamin->plafon_kunjungan !== null ? (float) $kunjungan->penjamin->plafon_kunjungan : null),
+                       tanggungManual: @js(old('ditanggung_penjamin') !== null && old('ditanggung_penjamin') !== '' ? (float) old('ditanggung_penjamin') : null),
+                       get tanggungOtomatis() { let n = Math.round(this.total * this.persenTanggung / 100); if (this.plafon !== null) { n = Math.min(n, this.plafon) } return Math.max(Math.min(n, this.total), 0) },
+                       get tanggung() { return this.tanggungManual ?? this.tanggungOtomatis },
+                       set tanggung(v) { this.tanggungManual = v === '' || v === null ? null : +v },
                        metode: @js(old('metode', 'tunai')),
                        bayar: {{ (float) old('bayar', 0) }},
                        ubahBiaya: {{ old('biaya_konsul') !== null || old('biaya_admin') !== null ? 'true' : 'false' }},
@@ -198,7 +160,7 @@
                 </div>
                 <div><label class="label">Diskon</label><input type="number" min="0" name="diskon" x-model.number="diskon" class="input">@error('diskon')<p class="error">{{ $message }}</p>@enderror</div>
                 @if($nonUmum)
-                    <div><label class="label">Ditanggung {{ $kunjungan->penjamin->nama }}</label><input type="number" min="0" name="ditanggung_penjamin" x-model.number="tanggung" class="input"><p class="hint">Bagian biaya yang diklaim ke penjamin.</p></div>
+                    <div><label class="label">Ditanggung {{ $kunjungan->penjamin->nama }}</label><input type="number" min="0" name="ditanggung_penjamin" x-model.number="tanggung" class="input"><p class="hint">Otomatis {{ (float) ($kunjungan->penjamin->persen_tanggungan ?? 100) }}% dari total{{ $kunjungan->penjamin->plafon_kunjungan !== null ? ', plafon Rp '.number_format($kunjungan->penjamin->plafon_kunjungan, 0, ',', '.') : '' }}. Bisa diubah; kosongkan untuk kembali otomatis.</p></div>
                 @endif
                 <div class="rounded-2xl bg-brand-50 p-4 text-center ring-1 ring-brand-100">
                     <div class="text-xs font-semibold uppercase tracking-wider text-brand-700">Tagihan pasien</div>

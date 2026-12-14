@@ -37,7 +37,7 @@ class SatuSehatRawatInap
 
     /** Asal pasien → HL7 admit-source. */
     public const ASAL = [
-        'igd' => ['emd', 'From accident/emergency department'], 'poli' => ['outp', 'From outpatient department'],
+        'igd' => ['emd', 'From accident/emergency department'], 'vk' => ['outp', 'From outpatient department'], 'poli' => ['outp', 'From outpatient department'],
         'rujukan' => ['hosp-trans', 'Transferred from other hospital'], 'langsung' => ['other', 'Other'],
     ];
 
@@ -48,17 +48,28 @@ class SatuSehatRawatInap
 
     public function __construct(private SatuSehatService $ss) {}
 
-    public function autoSync(): bool { return $this->ss->autoSync(); }
+    public function autoSync(): bool
+    {
+        return $this->ss->autoSync();
+    }
 
-    private function client(): SatuSehatClient { return $this->ss->client(); }
+    private function client(): SatuSehatClient
+    {
+        return $this->ss->client();
+    }
 
-    private function org(): string { return $this->client()->orgId(); }
+    private function org(): string
+    {
+        return $this->client()->orgId();
+    }
 
     // ------------------------------------------------------------------ Location
 
     public function lokasiRuang(Ruang $ruang): string
     {
-        if ($ruang->ss_location_id) return $ruang->ss_location_id;
+        if ($ruang->ss_location_id) {
+            return $ruang->ss_location_id;
+        }
         $body = [
             'resourceType' => 'Location',
             'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/location/'.$this->org(), 'value' => 'RI-'.$ruang->kode]],
@@ -74,14 +85,19 @@ class SatuSehatRawatInap
                 'valueCodeableConcept' => ['coding' => [['system' => 'http://terminology.kemkes.go.id/CodeSystem/locationServiceClass-Inpatient', 'code' => $k[0], 'display' => $k[1]]]]]];
         }
         $res = $this->client()->post('Location', $body);
-        if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Location ruang {$ruang->nama}: ".$res->error());
+        if (! $res->ok() || ! $res->id()) {
+            throw new SatuSehatException("Location ruang {$ruang->nama}: ".$res->error());
+        }
         $ruang->update(['ss_location_id' => $res->id()]);
+
         return $res->id();
     }
 
     public function lokasiBed(Bed $bed): string
     {
-        if ($bed->ss_location_id) return $bed->ss_location_id;
+        if ($bed->ss_location_id) {
+            return $bed->ss_location_id;
+        }
         $ward = $this->lokasiRuang($bed->ruang);
         $res = $this->client()->post('Location', [
             'resourceType' => 'Location',
@@ -96,8 +112,11 @@ class SatuSehatRawatInap
             'managingOrganization' => ['reference' => 'Organization/'.$this->org()],
             'partOf' => ['reference' => "Location/$ward", 'display' => 'Ruang '.$bed->ruang->nama],
         ]);
-        if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Location bed {$bed->kode}: ".$res->error());
+        if (! $res->ok() || ! $res->id()) {
+            throw new SatuSehatException("Location bed {$bed->kode}: ".$res->error());
+        }
         $bed->update(['ss_location_id' => $res->id()]);
+
         return $res->id();
     }
 
@@ -105,7 +124,9 @@ class SatuSehatRawatInap
 
     public function kirim(RawatInap $ri): RawatInap
     {
-        if ($ri->status === 'batal') throw new SatuSehatException('Admisi yang dibatalkan tidak dikirim ke SATUSEHAT.');
+        if ($ri->status === 'batal') {
+            throw new SatuSehatException('Admisi yang dibatalkan tidak dikirim ke SATUSEHAT.');
+        }
         $ri->loadMissing(['pasien', 'dokter', 'kamars.bed.ruang', 'cppts', 'tagihans.obat', 'tagihans.tindakan', 'diagnosaAkhir', 'kunjungan']);
         $this->client()->konteksRawatInap($ri->id);
         $ids = $ri->ss_resources ?? [];
@@ -128,7 +149,9 @@ class SatuSehatRawatInap
             // 1. Encounter rawat inap (in-progress)
             if (empty($ids['encounter'])) {
                 $res = $this->client()->post('Encounter', $this->encounter($ri, $subject, $dpjp, 'in-progress', $ids));
-                if (! $res->ok() || ! $res->id()) throw new SatuSehatException('Encounter: '.$res->error());
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException('Encounter: '.$res->error());
+                }
                 $ids['encounter'] = $res->id();
                 $ids['lokasi'] = $ri->kamars->count();
                 $this->simpan($ri, $ids);
@@ -138,7 +161,9 @@ class SatuSehatRawatInap
             // 1b. Pindah kamar → perbarui Encounter.location (selama masih in-progress)
             if (! $pulang && empty($ids['finished']) && ($ids['lokasi'] ?? 0) !== $ri->kamars->count()) {
                 $res = $this->client()->put('Encounter/'.$ids['encounter'], ['id' => $ids['encounter']] + $this->encounter($ri, $subject, $dpjp, 'in-progress', $ids));
-                if (! $res->ok()) throw new SatuSehatException('Perbarui lokasi Encounter: '.$res->error());
+                if (! $res->ok()) {
+                    throw new SatuSehatException('Perbarui lokasi Encounter: '.$res->error());
+                }
                 $ids['lokasi'] = $ri->kamars->count();
                 $this->simpan($ri, $ids);
             }
@@ -147,7 +172,9 @@ class SatuSehatRawatInap
             foreach ($ri->cppts->sortBy('waktu') as $c) {
                 foreach ($this->vital($c) as $key => $nilai) {
                     $kunci = $c->id.'-'.$key;
-                    if (! empty($ids['observation'][$kunci])) continue;
+                    if (! empty($ids['observation'][$kunci])) {
+                        continue;
+                    }
                     [$loinc, $display, $unit, $tampil] = SatuSehatService::VITAL[$key];
                     $res = $this->client()->post('Observation', [
                         'resourceType' => 'Observation',
@@ -162,7 +189,9 @@ class SatuSehatRawatInap
                         'valueQuantity' => ['value' => $nilai, 'unit' => $tampil, 'system' => 'http://unitsofmeasure.org', 'code' => $unit],
                         'note' => [['text' => 'CPPT '.$c->profesi]],
                     ]);
-                    if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Observation $display: ".$res->error());
+                    if (! $res->ok() || ! $res->id()) {
+                        throw new SatuSehatException("Observation $display: ".$res->error());
+                    }
                     $ids['observation'][$kunci] = $res->id();
                     $this->simpan($ri, $ids);
                 }
@@ -170,8 +199,14 @@ class SatuSehatRawatInap
 
             // 3. Procedure (tindakan dengan kode ICD-9-CM)
             foreach ($ri->tagihans->where('jenis', 'tindakan') as $t) {
-                if (! empty($ids['procedure'][$t->id])) continue;
-                if (! $t->tindakan?->icd9_kode) { $lewati[] = "tindakan {$t->uraian} (kode ICD-9-CM kosong)"; continue; }
+                if (! empty($ids['procedure'][$t->id])) {
+                    continue;
+                }
+                if (! $t->tindakan?->icd9_kode) {
+                    $lewati[] = "tindakan {$t->uraian} (kode ICD-9-CM kosong)";
+
+                    continue;
+                }
                 $procedureBody = [
                     'resourceType' => 'Procedure',
                     'status' => 'completed',
@@ -186,7 +221,9 @@ class SatuSehatRawatInap
                     $procedureBody['note'] = [['text' => 'Dilakukan '.(float) $t->qty.' kali']];
                 }
                 $res = $this->client()->post('Procedure', $procedureBody);
-                if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Procedure {$t->uraian}: ".$res->error());
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException("Procedure {$t->uraian}: ".$res->error());
+                }
                 $ids['procedure'][$t->id] = $res->id();
                 $this->simpan($ri, $ids);
             }
@@ -194,8 +231,14 @@ class SatuSehatRawatInap
             // 4. Obat rawat inap: Medication + MedicationRequest + MedicationDispense (kategori inpatient)
             foreach ($ri->tagihans->where('jenis', 'obat') as $t) {
                 $obat = $t->obat;
-                if (! $obat) continue;
-                if (! $obat->kfa_kode) { $lewati[] = "obat {$obat->nama} (kode KFA kosong)"; continue; }
+                if (! $obat) {
+                    continue;
+                }
+                if (! $obat->kfa_kode) {
+                    $lewati[] = "obat {$obat->nama} (kode KFA kosong)";
+
+                    continue;
+                }
                 $noItem = $ri->no_ranap.'-'.$t->id;
                 $waktu = $this->waktuItem($t, $ri)->toIso8601String();
                 $rxId = [
@@ -212,12 +255,14 @@ class SatuSehatRawatInap
                         'extension' => [['url' => 'https://fhir.kemkes.go.id/r4/StructureDefinition/MedicationType',
                             'valueCodeableConcept' => ['coding' => [['system' => 'http://terminology.kemkes.go.id/CodeSystem/medication-type', 'code' => 'NC', 'display' => 'Non-compound']]]]],
                     ]);
-                    if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Medication {$obat->nama}: ".$res->error());
+                    if (! $res->ok() || ! $res->id()) {
+                        throw new SatuSehatException("Medication {$obat->nama}: ".$res->error());
+                    }
                     $ids['medication'][$t->id] = $res->id();
                     $this->simpan($ri, $ids);
                 }
                 $med = ['reference' => 'Medication/'.$ids['medication'][$t->id], 'display' => $obat->nama];
-                $qty = ['value' => (int) $t->qty, 'unit' => $obat->satuan];
+                $qty = SatuSehatService::jumlahObat((int) $t->qty, $obat->satuan);
                 if (empty($ids['medication_request'][$t->id])) {
                     $res = $this->client()->post('MedicationRequest', [
                         'resourceType' => 'MedicationRequest',
@@ -233,7 +278,9 @@ class SatuSehatRawatInap
                         'dosageInstruction' => [['sequence' => 1, 'text' => 'Sesuai instruksi DPJP (rawat inap)']],
                         'dispenseRequest' => ['quantity' => $qty, 'performer' => ['reference' => 'Organization/'.$this->org()]],
                     ]);
-                    if (! $res->ok() || ! $res->id()) throw new SatuSehatException("MedicationRequest {$obat->nama}: ".$res->error());
+                    if (! $res->ok() || ! $res->id()) {
+                        throw new SatuSehatException("MedicationRequest {$obat->nama}: ".$res->error());
+                    }
                     $ids['medication_request'][$t->id] = $res->id();
                     $this->simpan($ri, $ids);
                 }
@@ -254,7 +301,9 @@ class SatuSehatRawatInap
                         'whenPrepared' => $waktu,
                         'whenHandedOver' => $waktu,
                     ]);
-                    if (! $res->ok() || ! $res->id()) throw new SatuSehatException("MedicationDispense {$obat->nama}: ".$res->error());
+                    if (! $res->ok() || ! $res->id()) {
+                        throw new SatuSehatException("MedicationDispense {$obat->nama}: ".$res->error());
+                    }
                     $ids['medication_dispense'][$t->id] = $res->id();
                     $this->simpan($ri, $ids);
                 }
@@ -262,7 +311,9 @@ class SatuSehatRawatInap
 
             if ($pulang) {
                 $dx = $ri->diagnosaAkhir;
-                if (! $dx) throw new SatuSehatException('Diagnosa utama pulang (ICD-10) belum diisi.');
+                if (! $dx) {
+                    throw new SatuSehatException('Diagnosa utama pulang (ICD-10) belum diisi.');
+                }
 
                 // 5. Condition diagnosa akhir
                 if (empty($ids['condition'])) {
@@ -281,7 +332,9 @@ class SatuSehatRawatInap
                         $conditionBody['note'] = [['text' => 'Diagnosa masuk: '.$ri->diagnosa_masuk]];
                     }
                     $res = $this->client()->post('Condition', $conditionBody);
-                    if (! $res->ok() || ! $res->id()) throw new SatuSehatException("Condition {$dx->kode}: ".$res->error());
+                    if (! $res->ok() || ! $res->id()) {
+                        throw new SatuSehatException("Condition {$dx->kode}: ".$res->error());
+                    }
                     $ids['condition'] = $res->id();
                     $this->simpan($ri, $ids);
                 }
@@ -289,7 +342,9 @@ class SatuSehatRawatInap
                 // 6. Composition resume medis pulang
                 if (empty($ids['composition'])) {
                     $res = $this->client()->post('Composition', $this->resume($ri, $subject, $dpjp, $enc, $ids['condition']));
-                    if (! $res->ok() || ! $res->id()) throw new SatuSehatException('Composition resume pulang: '.$res->error());
+                    if (! $res->ok() || ! $res->id()) {
+                        throw new SatuSehatException('Composition resume pulang: '.$res->error());
+                    }
                     $ids['composition'] = $res->id();
                     $this->simpan($ri, $ids);
                 }
@@ -298,7 +353,9 @@ class SatuSehatRawatInap
                 if (empty($ids['finished'])) {
                     $body = ['id' => $ids['encounter']] + $this->encounter($ri, $subject, $dpjp, 'finished', $ids);
                     $res = $this->client()->put('Encounter/'.$ids['encounter'], $body);
-                    if (! $res->ok()) throw new SatuSehatException('Encounter selesai: '.$res->error());
+                    if (! $res->ok()) {
+                        throw new SatuSehatException('Encounter selesai: '.$res->error());
+                    }
                     $ids['finished'] = true;
                     $ids['lokasi'] = $ri->kamars->count();
                 }
@@ -315,6 +372,7 @@ class SatuSehatRawatInap
             'ss_status' => $status, 'ss_encounter_id' => $ids['encounter'], 'ss_resources' => $ids,
             'ss_error' => $lewati ? mb_substr('Belum terkirim: '.implode('; ', array_unique($lewati)).'.', 0, 500) : null, 'ss_synced_at' => now(),
         ]);
+
         return $ri;
     }
 
@@ -361,6 +419,7 @@ class SatuSehatRawatInap
     public static function ringkas(?array $ids): array
     {
         $ids ??= [];
+
         return array_filter([
             'Observation' => count($ids['observation'] ?? []), 'Procedure' => count($ids['procedure'] ?? []),
             'Obat' => count($ids['medication_request'] ?? []), 'Condition' => empty($ids['condition']) ? 0 : 1, 'Resume' => empty($ids['composition']) ? 0 : 1,
@@ -387,19 +446,22 @@ class SatuSehatRawatInap
             if ($kls = self::KELAS[$k->kelas] ?? null) {
                 $loc['extension'] = [['url' => 'https://fhir.kemkes.go.id/r4/StructureDefinition/ServiceClass', 'extension' => [
                     ['url' => 'value', 'valueCodeableConcept' => ['coding' => [['system' => 'http://terminology.kemkes.go.id/CodeSystem/locationServiceClass-Inpatient', 'code' => $kls[0], 'display' => $kls[1]]]]],
-                    ['url' => 'upgradeClassIndicator', 'valueCodeableConcept' => ['coding' => [['system' => 'http://terminology.kemkes.go.id/CodeSystem/locationUpgradeClassIndicator', 'code' => 'kelas-tetap', 'display' => 'Kelas Tetap Perawatan']]]],
+                    ['url' => 'upgradeClassIndicator', 'valueCodeableConcept' => ['coding' => [['system' => 'http://terminology.kemkes.go.id/CodeSystem/locationUpgradeClass', 'code' => 'kelas-tetap', 'display' => 'Kelas Tetap Perawatan']]]],
                 ]]];
             }
+
             return $loc;
         })->values()->all();
 
         [$asalKode, $asalDisplay] = self::ASAL[$ri->asal] ?? self::ASAL['langsung'];
         $hosp = ['admitSource' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/admit-source', 'code' => $asalKode, 'display' => $asalDisplay]]]];
-        if ($ri->diet) $hosp['dietPreference'] = [['text' => $ri->diet]];
+        if ($ri->diet) {
+            $hosp['dietPreference'] = [['text' => $ri->diet]];
+        }
         if ($status === 'finished' && $selesai) {
             [$dk, $dd] = self::DISPOSISI[$ri->cara_pulang] ?? self::DISPOSISI['membaik'];
             $hosp['dischargeDisposition'] = ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/discharge-disposition', 'code' => $dk, 'display' => $dd]],
-                'text' => \App\Models\RawatInap::CARA_PULANG[$ri->cara_pulang] ?? $ri->cara_pulang];
+                'text' => RawatInap::CARA_PULANG[$ri->cara_pulang] ?? $ri->cara_pulang];
         }
 
         $body = [
@@ -416,7 +478,9 @@ class SatuSehatRawatInap
             'serviceProvider' => ['reference' => 'Organization/'.$this->org()],
         ];
         // Episode lanjutan dari kunjungan rawat jalan yang sudah terkirim
-        if ($ri->kunjungan?->ss_encounter_id) $body['partOf'] = ['reference' => 'Encounter/'.$ri->kunjungan->ss_encounter_id];
+        if ($ri->kunjungan?->ss_encounter_id) {
+            $body['partOf'] = ['reference' => 'Encounter/'.$ri->kunjungan->ss_encounter_id];
+        }
         if ($selesai && ! empty($ids['condition'])) {
             $body['diagnosis'] = [[
                 'condition' => ['reference' => 'Condition/'.$ids['condition'], 'display' => $ri->diagnosaAkhir->nama],
@@ -424,6 +488,7 @@ class SatuSehatRawatInap
                 'rank' => 1,
             ]];
         }
+
         return $body;
     }
 
@@ -445,6 +510,7 @@ class SatuSehatRawatInap
             $section[] = ['title' => 'Instruksi pulang', 'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => '8653-8', 'display' => 'Hospital Discharge instructions']]],
                 'text' => ['status' => 'generated', 'div' => $div($instruksi)]];
         }
+
         return [
             'resourceType' => 'Composition',
             'identifier' => ['system' => 'http://sys-ids.kemkes.go.id/composition/'.$this->org(), 'value' => $ri->no_ranap],
@@ -487,6 +553,7 @@ class SatuSehatRawatInap
         if ($c->tekanan_darah && preg_match('/^(\d{2,3})\/(\d{2,3})$/', $c->tekanan_darah, $m)) {
             $v = [self::LOINC_SISTOL => (int) $m[1], 'diastol' => (int) $m[2]] + $v;
         }
+
         return collect($v)->filter(fn ($x) => $x !== null && (float) $x > 0)->map(fn ($x) => $x + 0)->all();
     }
 }

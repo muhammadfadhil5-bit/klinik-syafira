@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasGlobalId;
 use App\Models\Concerns\MilikOutlet;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** Riwayat revisi resep, tindakan, tagihan, atau pembayaran oleh farmasi & kasir. */
 class RevisiTransaksi extends Model
 {
-    use MilikOutlet;
+    use HasGlobalId, MilikOutlet;
 
     public const UPDATED_AT = null;
 

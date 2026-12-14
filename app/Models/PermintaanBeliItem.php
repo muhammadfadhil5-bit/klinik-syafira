@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasGlobalId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PermintaanBeliItem extends Model
 {
+    use HasGlobalId;
+
     public $timestamps = false;
 
     protected $fillable = ['permintaan_beli_id', 'obat_id', 'qty', 'estimasi_harga', 'catatan'];

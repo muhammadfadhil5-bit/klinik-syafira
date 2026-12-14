@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Dokter;
+use App\Models\Kunjungan;
 use App\Models\Outlet;
 use App\Models\Resep;
 use App\Services\RevisiPelayanan;
+use App\Services\SatuSehat\SatuSehatException;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class FarmasiController extends Controller
 {
@@ -37,8 +42,9 @@ class FarmasiController extends Controller
             'items.obat',
             'apoteker',
         ]);
+        $dokters = Dokter::active()->orderBy('nama')->get(['id', 'nama']);
 
-        return view('farmasi.show', compact('resep'));
+        return view('farmasi.show', compact('resep', 'dokters'));
     }
 
     /**
@@ -78,18 +84,27 @@ class FarmasiController extends Controller
 
         $data = $request->validate([
             'resep' => 'array',
-            'resep.*.obat_id' => ['required', Rule::exists('obats', 'id')->where('outlet_id', Outlet::aktif()->id)],
+            'resep.*.obat_id' => ['required', Rule::exists('obats', 'id')->where('outlet_id', Outlet::aktif()->id)->where('is_active', true)],
             'resep.*.qty' => 'required|integer|min:1|max:999',
             'resep.*.aturan_pakai' => 'nullable|string|max:100',
             'catatan' => 'nullable|string|max:500',
             'alasan' => 'required|string|max:255',
-        ], [], ['alasan' => 'alasan revisi', 'resep.*.qty' => 'jumlah obat']);
+            // Resep adalah isi rekam medis yang sudah difinalisasi dokter: penggantian obat wajib disetujui dokter
+            'dokter_penyetuju_id' => ['required', Rule::exists('dokters', 'id')->where('outlet_id', Outlet::aktif()->id)],
+        ], [], ['alasan' => 'alasan revisi', 'resep.*.qty' => 'jumlah obat', 'dokter_penyetuju_id' => 'dokter yang menyetujui']);
 
         DB::transaction(function () use ($resep, $kunjungan, $data, $revisi): void {
+            // Kunci kunjungan agar revisi tidak bentrok dengan pembayaran kasir yang sedang disimpan
+            $terkunci = Kunjungan::whereKey($kunjungan->id)->lockForUpdate()->firstOrFail();
+            if ($terkunci->pembayaran()->exists() || Resep::whereKey($resep->id)->value('status') === 'diserahkan') {
+                throw ValidationException::withMessages(['resep' => 'Resep sudah dibayar di kasir; muat ulang halaman.']);
+            }
+
             $sebelum = $revisi->snapshotResep($resep);
             $revisi->simpanResep($kunjungan, $data['resep'] ?? [], $data['catatan'] ?? null, true);
             $resep->update(['apoteker_id' => auth()->id()]);
-            $sesudah = $revisi->snapshotResep($resep->fresh('items.obat'));
+            $sesudah = $revisi->snapshotResep($resep->fresh('items.obat'))
+                + ['disetujui_dokter' => Dokter::whereKey($data['dokter_penyetuju_id'])->value('nama')];
             $revisi->catat('resep', $data['alasan'], $sebelum, $sesudah, $kunjungan->id);
         });
 
@@ -119,6 +134,12 @@ class FarmasiController extends Controller
 
         try {
             DB::transaction(function () use ($resep, $kunjungan): void {
+                // Kunci resep & cek ulang: klik ganda / dua apoteker tidak boleh memotong stok dua kali
+                $resep = Resep::whereKey($resep->id)->lockForUpdate()->firstOrFail();
+                if ($resep->status === 'diserahkan') {
+                    throw new \DomainException('Resep sudah diserahkan.');
+                }
+
                 foreach ($resep->items()->with('obat')->get() as $item) {
                     $item->obat->mutasi(-$item->qty, 'keluar', 'Resep '.$kunjungan->pasien->nama, $resep->no_resep);
                 }
@@ -130,11 +151,11 @@ class FarmasiController extends Controller
         }
 
         // Pemberian obat (MedicationDispense) ke SATUSEHAT — kegagalan tidak menghambat pelayanan
-        $ss = app(\App\Services\SatuSehat\SatuSehatService::class);
+        $ss = app(SatuSehatService::class);
         if ($kunjungan->ss_status !== null && $ss->autoSync()) {
             try {
                 $ss->kirimKunjungan($kunjungan->fresh());
-            } catch (\App\Services\SatuSehat\SatuSehatException $e) {
+            } catch (SatuSehatException $e) {
                 session()->flash('warning', 'Obat diserahkan, tetapi pengiriman ke SATUSEHAT gagal: '.$e->getMessage());
             }
         }

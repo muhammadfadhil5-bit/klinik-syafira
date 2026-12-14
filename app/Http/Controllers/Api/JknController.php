@@ -20,6 +20,7 @@ class JknController extends Controller
         if (! JknToken::credentialsValid((string) $request->header('x-username'), (string) $request->header('x-password'))) {
             return response()->json(JknAntreanService::fail('Username atau password tidak sesuai.'));
         }
+
         return response()->json(JknAntreanService::ok(['token' => JknToken::issue((string) $request->header('x-username'))]));
     }
 

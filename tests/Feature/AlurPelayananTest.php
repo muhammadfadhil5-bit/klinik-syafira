@@ -6,6 +6,8 @@ use App\Models\Dokter;
 use App\Models\Icd10;
 use App\Models\Kunjungan;
 use App\Models\Obat;
+use App\Models\Odontogram;
+use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Penjamin;
 use App\Models\Poli;
@@ -20,12 +22,19 @@ class AlurPelayananTest extends TestCase
     use RefreshDatabase;
 
     private Poli $poli;
+
     private Dokter $dokter;
+
     private Penjamin $umum;
+
     private Penjamin $bpjs;
+
     private Pasien $pasien;
+
     private Obat $obat;
+
     private int $icd;
+
     private int $tx;
 
     protected function setUp(): void
@@ -50,10 +59,10 @@ class AlurPelayananTest extends TestCase
 
     private function daftar(array $extra = []): Kunjungan
     {
-        $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', [
+        $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', $extra + [
             'pasien_id' => $this->pasien->id, 'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id,
             'penjamin_id' => $this->umum->id, 'keluhan' => 'Demam',
-        ] + $extra)->assertRedirect('/pendaftaran');
+        ])->assertRedirect('/pendaftaran');
 
         return Kunjungan::latest('id')->first();
     }
@@ -81,6 +90,47 @@ class AlurPelayananTest extends TestCase
         $this->get('/login');
         $this->post('/login', ['login' => $u->username, 'password' => 'password', 'captcha' => session('captcha_answer')])
             ->assertSessionHasErrors('login');
+        $this->assertGuest();
+    }
+
+    public function test_akun_yang_dinonaktifkan_saat_login_langsung_dikeluarkan(): void
+    {
+        $kasir = $this->user('kasir');
+        $kasir->forceFill(['remember_token' => 'token-lama'])->save();
+        $this->actingAs($kasir)->get('/kasir')->assertOk();
+
+        $this->actingAs($this->user('admin'))->delete("/pengguna/{$kasir->id}")->assertSessionHas('success');
+        $this->assertNull($kasir->fresh()->remember_token, 'Cookie "Ingat saya" dicabut');
+
+        // Sesi kasir yang masih terbuka ditolak pada request berikutnya
+        $this->actingAs($kasir->fresh())->get('/kasir')->assertRedirect('/login');
+        $this->assertGuest();
+    }
+
+    public function test_ganti_password_mencabut_cookie_ingat_saya(): void
+    {
+        $u = $this->user('kasir');
+        $u->forceFill(['remember_token' => 'token-lama'])->save();
+
+        $this->actingAs($u)->put('/profil', [
+            'name' => $u->name, 'email' => $u->email,
+            'current_password' => 'password', 'password' => 'passwordBaru123', 'password_confirmation' => 'passwordBaru123',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertNull($u->fresh()->remember_token);
+        // Perangkat yang mengganti password tetap login
+        $this->actingAs($u->fresh())->get('/kasir')->assertOk();
+    }
+
+    public function test_sesi_di_perangkat_lain_berakhir_setelah_password_direset_admin(): void
+    {
+        $kasir = $this->user('kasir');
+        $this->actingAs($kasir)->get('/kasir')->assertOk();   // sesi kasir menyimpan sidik password lama
+
+        // Admin mereset password kasir (mis. akun dicurigai dibobol) — langsung di DB, sesi kasir tetap sama
+        $kasir->forceFill(['password' => 'passwordReset123'])->save();
+
+        $this->actingAs($kasir->fresh())->get('/kasir')->assertRedirect('/login');
         $this->assertGuest();
     }
 
@@ -146,7 +196,7 @@ class AlurPelayananTest extends TestCase
             'tindak_lanjut' => 'pulang', 'diagnosa' => [['icd10_id' => $this->icd, 'jenis' => 'primer']], 'aksi' => 'selesai',
         ])->assertSessionHasNoErrors();
 
-        $this->actingAs($this->user('kasir'))->post("/kasir/{$k->id}", ['metode' => 'tunai', 'ditanggung_penjamin' => 55000])->assertRedirect();
+        $this->actingAs($this->user('kasir'))->post("/kasir/{$k->id}", ['metode' => 'tunai', 'ditanggung_penjamin' => 55000])->assertSessionHasNoErrors()->assertRedirect();
         $p = $k->fresh()->pembayaran;
         $this->assertEquals(55000, $p->total);
         $this->assertEquals(55000, $p->ditanggung_penjamin);
@@ -214,6 +264,15 @@ class AlurPelayananTest extends TestCase
         $this->actingAs($this->user('dokter'))->get('/pemeriksaan')->assertOk();
     }
 
+    public function test_form_poli_baru_hanya_mencentang_aktif(): void
+    {
+        // Penanda unit khusus yang tercentang otomatis membuat poli baru hilang dari pilihan "Poli tujuan" di pendaftaran
+        $this->actingAs($this->user('admin'))->get('/master/poli')->assertOk()
+            ->assertSee('\\u0022is_active\\u0022:true', false)
+            ->assertSee('\\u0022odontogram\\u0022:false', false)
+            ->assertSee('\\u0022imunisasi\\u0022:false', false);
+    }
+
     public function test_layar_antrean_menyamarkan_nama_pasien(): void
     {
         $k = $this->daftar();
@@ -224,12 +283,14 @@ class AlurPelayananTest extends TestCase
 
     public function test_odontogram_poli_gigi_disimpan_dibersihkan_dan_dilanjutkan(): void
     {
+        Outlet::aktif()->update(['layanan' => ['rawat_jalan', 'farmasi', 'gigi']]);
         $gigi = Poli::create(['kode' => 'B', 'nama' => 'Poli Gigi', 'odontogram' => true]);
         $drg = Dokter::create(['poli_id' => $gigi->id, 'nama' => 'drg. Uji', 'tarif_konsul' => 75000]);
         $daftarGigi = function () use ($gigi, $drg) {
             $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', [
                 'pasien_id' => $this->pasien->id, 'poli_id' => $gigi->id, 'dokter_id' => $drg->id, 'penjamin_id' => $this->umum->id,
             ]);
+
             return Kunjungan::latest('id')->first();
         };
 
@@ -257,7 +318,7 @@ class AlurPelayananTest extends TestCase
         $this->assertSame('Kalkulus +', $o->catatan);
 
         // DMF-T: 16 karies (D), 36 tambal+PSA (F), 48 hilang (M); def-t: 55 karies (d)
-        $dmf = \App\Models\Odontogram::dmf($o->data);
+        $dmf = Odontogram::dmf($o->data);
         $this->assertSame([1, 1, 1, 3, 1], [$dmf['D'], $dmf['M'], $dmf['F'], $dmf['DMF'], $dmf['d']]);
 
         // Rekam medis menampilkan odontogram

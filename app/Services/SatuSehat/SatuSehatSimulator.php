@@ -20,6 +20,7 @@ class SatuSehatSimulator
             if (($f['client_id'] ?? '') !== $this->cfg['client_id'] || ($f['client_secret'] ?? '') !== $this->cfg['client_secret']) {
                 return [401, json_encode(['error' => 'invalid_client', 'error_description' => 'Client ID atau secret salah'])];
             }
+
             return [200, json_encode(['access_token' => 'sim-'.Str::random(32), 'token_type' => 'BearerToken', 'expires_in' => '3599', 'organization_name' => 'Klinik (simulasi)'])];
         }
 
@@ -38,6 +39,7 @@ class SatuSehatSimulator
                 return [200, json_encode(['resourceType' => 'Bundle', 'type' => 'searchset', 'total' => 0, 'entry' => []])];
             }
             $id = ($resource === 'Patient' ? 'P' : 'N').str_pad((string) (crc32($resource.$nik) % 100000000000), 11, '0', STR_PAD_LEFT);
+
             return [200, json_encode(['resourceType' => 'Bundle', 'type' => 'searchset', 'total' => 1, 'entry' => [[
                 'resource' => ['resourceType' => $resource, 'id' => $id, 'identifier' => [['system' => 'https://fhir.kemkes.go.id/id/nik', 'value' => $nik]]],
             ]]])];
@@ -51,6 +53,7 @@ class SatuSehatSimulator
                 return [400, $this->outcome($err)];
             }
             $id = $method === 'PUT' ? Str::afterLast($path, '/') : (string) Str::uuid();
+
             return [$method === 'POST' ? 201 : 200, json_encode(['id' => $id, 'meta' => ['versionId' => (string) Str::uuid(), 'lastUpdated' => now()->toIso8601String()]] + $data)];
         }
 
@@ -60,6 +63,7 @@ class SatuSehatSimulator
     private function validasi(string $resource, array $d): ?string
     {
         $org = 'Organization/'.$this->cfg['org_id'];
+
         return match ($resource) {
             'Location' => match (true) {
                 ($d['managingOrganization']['reference'] ?? '') !== $org => 'managingOrganization harus '.$org,
@@ -81,8 +85,20 @@ class SatuSehatSimulator
             },
             'Condition' => ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') ? 'encounter wajib'
                 : (($d['code']['coding'][0]['system'] ?? '') !== 'http://hl7.org/fhir/sid/icd-10' ? 'code harus ICD-10' : null),
-            'Observation' => ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') ? 'encounter wajib'
-                : (($d['code']['coding'][0]['system'] ?? '') !== 'http://loinc.org' ? 'code harus LOINC' : (! isset($d['valueQuantity']['value']) ? 'valueQuantity wajib' : null)),
+            'Observation' => match (true) {
+                ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') => 'encounter wajib',
+                ! in_array($d['code']['coding'][0]['system'] ?? '', ['http://loinc.org', 'http://snomed.info/sct', 'http://terminology.kemkes.go.id/CodeSystem/clinical-term'], true) => 'code harus LOINC / SNOMED-CT / clinical-term Kemenkes',
+                empty($d['category'][0]['coding'][0]['code']) => 'category wajib',
+                ! isset($d['valueQuantity']['value']) && ! isset($d['valueInteger']) && ! isset($d['valueBoolean']) && ! isset($d['valueCodeableConcept']) => 'value[x] wajib',
+                default => null,
+            },
+            'QuestionnaireResponse' => match (true) {
+                ! str_starts_with($d['questionnaire'] ?? '', 'https://fhir.kemkes.go.id/Questionnaire/') => 'questionnaire wajib merujuk Questionnaire Kemenkes',
+                ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') => 'encounter wajib',
+                ! str_starts_with($d['subject']['reference'] ?? '', 'Patient/') => 'subject wajib',
+                empty($d['item']) => 'item wajib',
+                default => null,
+            },
             'Procedure' => ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') ? 'encounter wajib'
                 : (($d['code']['coding'][0]['system'] ?? '') !== 'http://hl7.org/fhir/sid/icd-9-cm' ? 'code harus ICD-9-CM'
                 : (! preg_match('/^\d{2}(\.\d{1,2})?$/', $d['code']['coding'][0]['code'] ?? '') ? 'kode ICD-9-CM tidak valid' : null)),
@@ -101,6 +117,7 @@ class SatuSehatSimulator
                 empty($d['occurrenceDateTime']) => 'occurrenceDateTime wajib',
                 default => null,
             },
+            'CarePlan' => empty($d['title']) ? 'title wajib' : null,
             'MedicationDispense' => ! str_starts_with($d['authorizingPrescription'][0]['reference'] ?? '', 'MedicationRequest/') ? 'authorizingPrescription wajib'
                 : (! str_starts_with($d['context']['reference'] ?? '', 'Encounter/') ? 'context Encounter wajib' : null),
             'Composition' => match (true) {

@@ -28,7 +28,7 @@
             <x-field name="dokter_id" label="DPJP (dokter penanggung jawab)" type="select" required :value="$kunjungan?->dokter_id" :options="['' => '— pilih —'] + $dokters->pluck('nama', 'id')->all()" />
             <div><label class="label">Penjamin <span class="text-rose-500">*</span></label>
                 <select name="penjamin_id" x-model="penjamin" class="input">@foreach($penjamins as $pj)<option value="{{ $pj->id }}">{{ $pj->nama }}</option>@endforeach</select></div>
-            <x-field name="asal" label="Asal pasien" type="select" :options="\App\Models\RawatInap::ASAL" :value="$kunjungan ? 'poli' : 'langsung'" />
+            <x-field name="asal" label="Asal pasien" type="select" :options="\App\Models\RawatInap::ASAL" :value="$kunjungan ? ($kunjungan->poli?->igd ? 'igd' : ($kunjungan->poli?->vk ? 'vk' : 'poli')) : 'langsung'" />
             <x-field name="diagnosa_masuk" label="Diagnosa masuk" required class="sm:col-span-2" :value="$kunjungan?->diagnosas->map(fn ($d) => $d->icd10->kode.' '.$d->icd10->nama)->join('; ')" />
             <x-field name="diet" label="Diet" placeholder="mis. Bubur rendah garam" />
             <x-field name="catatan_admisi" label="Catatan admisi" placeholder="Alergi, persetujuan umum, dll." />

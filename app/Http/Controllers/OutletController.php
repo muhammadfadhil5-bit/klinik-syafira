@@ -3,12 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Http\Middleware\OutletAktif;
+use App\Models\Kunjungan;
 use App\Models\Organisasi;
 use App\Models\Outlet;
 use App\Models\Pasien;
-use App\Models\Kunjungan;
+use App\Models\SinkronAntrean;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** Kelola outlet (klinik) di bawah organisasi, termasuk setelan & kredensial integrasi per outlet. */
 class OutletController extends Controller
@@ -18,9 +23,10 @@ class OutletController extends Controller
         $outlets = Outlet::with('organisasi')->withCount('users')->orderBy('kode')->get();
         $statistik = [
             'pasien' => Pasien::semuaOutlet()->selectRaw('outlet_id, COUNT(*) n')->groupBy('outlet_id')->pluck('n', 'outlet_id'),
-            'kunjungan' => Kunjungan::semuaOutlet()->whereDate('tanggal', today())->where('status', '!=', 'batal')
+            'kunjungan' => Kunjungan::semuaOutlet()->whereDate('tanggal', today())->hadir()
                 ->selectRaw('outlet_id, COUNT(*) n')->groupBy('outlet_id')->pluck('n', 'outlet_id'),
         ];
+
         return view('outlet.index', ['outlets' => $outlets, 'statistik' => $statistik, 'organisasi' => Organisasi::utama()]);
     }
 
@@ -36,12 +42,25 @@ class OutletController extends Controller
         $outlet->pengaturan = $this->setelan($request);
         $outlet->simpanKredensial($request->input('kredensial', []));
         $outlet->save();
-        return redirect()->route('outlet.edit', $outlet)->with('success', "Outlet {$outlet->kode} — {$outlet->nama} dibuat. Lengkapi setelan dan tugaskan petugas.");
+        $this->simpanLogo($request, $outlet);
+        $token = $this->aturTokenSinkron($request, $outlet);
+
+        return redirect()->route('outlet.edit', [$outlet, 'tab' => $token ? 'hibrid' : 'profil'])->with('token_sinkron', $token)
+            ->with('success', "Outlet {$outlet->kode} — {$outlet->nama} dibuat. Lengkapi setelan dan tugaskan petugas.");
     }
 
     public function edit(Request $request, Outlet $outlet)
     {
-        return view('outlet.form', ['outlet' => $outlet, 'tab' => $request->query('tab', 'profil')]);
+        $sinkron = [
+            'tertunda' => SinkronAntrean::tertunda()->where('outlet_id', $outlet->id)->count(),
+            'terakhir' => SinkronAntrean::where('outlet_id', $outlet->id)->max('terkirim_at'),
+            'gagal' => SinkronAntrean::tertunda()->where('outlet_id', $outlet->id)->where('percobaan', '>', 0)->count(),
+            'tarik' => DB::table('sinkron_kursors')->max('ditarik_at'),
+            'tarik_dilewati' => (int) DB::table('sinkron_kursors')->sum('dilewati'),
+            'galat' => SinkronAntrean::tertunda()->where('outlet_id', $outlet->id)->whereNotNull('galat')->latest('updated_at')->value('galat'),
+        ];
+
+        return view('outlet.form', ['outlet' => $outlet, 'tab' => $request->query('tab', 'profil'), 'sinkron' => $sinkron]);
     }
 
     public function update(Request $request, Outlet $outlet)
@@ -54,8 +73,11 @@ class OutletController extends Controller
         $outlet->pengaturan = $this->setelan($request);
         $outlet->simpanKredensial($request->input('kredensial', []));
         $outlet->save();
+        $this->simpanLogo($request, $outlet);
+        $token = $this->aturTokenSinkron($request, $outlet);
 
-        return redirect()->route('outlet.edit', [$outlet, 'tab' => $request->input('tab', 'profil')])->with('success', 'Outlet diperbarui.');
+        return redirect()->route('outlet.edit', [$outlet, 'tab' => $token ? 'hibrid' : $request->input('tab', 'profil')])
+            ->with('token_sinkron', $token)->with('success', 'Outlet diperbarui.');
     }
 
     /** Ganti outlet yang sedang dibuka pengguna (switcher di topbar). */
@@ -75,34 +97,94 @@ class OutletController extends Controller
             'nama' => 'required|string|max:100',
             'jenis_klinik' => ['required', Rule::in(array_keys(Outlet::JENIS))],
             'rawat_inap' => 'boolean',
-            'kapasitas_tt' => 'nullable|required_if:rawat_inap,1|integer|min:1|max:500',
+            'layanan' => 'array',
+            'layanan.*' => Rule::in(array_keys(Outlet::LAYANAN)),
+            'kapasitas_tt' => 'nullable|integer|min:1|max:500',
             'alamat' => 'nullable|string|max:255',
             'telepon' => 'nullable|string|max:30',
             'email' => 'nullable|email',
             'kode_faskes_bpjs' => 'nullable|string|max:20',
             'ss_org_id' => 'nullable|string|max:64',
+            'logo' => 'nullable|image|mimes:png,jpg,jpeg,webp|max:1024|dimensions:max_width=2000,max_height=2000',
+            'hapus_logo' => 'boolean',
             'setelan.biaya_admin' => 'required|numeric|min:0',
             'setelan.catatan_invoice' => 'nullable|string|max:255',
             'setelan.jam_buka' => 'nullable|date_format:H:i',
+            'setelan.booking_maks_hari' => 'nullable|integer|min:1|max:90',
             'setelan.jam_tutup' => 'nullable|date_format:H:i|after:setelan.jam_buka',
             'kredensial.bpjs.mode' => 'nullable|in:simulasi,dev,prod',
             'kredensial.bpjs.*' => 'nullable|string|max:255',
             'kredensial.satusehat.mode' => 'nullable|in:simulasi,staging,prod',
             'kredensial.satusehat.*' => 'nullable|string|max:255',
-        ], ['kapasitas_tt.required_if' => 'Isi jumlah tempat tidur untuk outlet rawat inap.'], [
+        ], [], [
             'nama' => 'nama outlet', 'kode' => 'kode outlet', 'kapasitas_tt' => 'kapasitas TT',
             'setelan.biaya_admin' => 'biaya administrasi', 'setelan.jam_tutup' => 'jam tutup',
         ]);
 
-        // Klinik utama selalu dapat memiliki rawat inap; klinik pratama juga boleh (rawat inap terbatas)
-        $data['rawat_inap'] = $request->boolean('rawat_inap');
+        // Centang layanan (form baru) menentukan rawat inap; klien lama tetap boleh mengirim rawat_inap saja
+        if ($request->has('layanan_form') || $request->has('layanan')) {
+            $data['layanan'] = array_values(array_unique($data['layanan'] ?? []));
+            $data['rawat_inap'] = in_array('rawat_inap', $data['layanan'], true);
+        } else {
+            $data['rawat_inap'] = $request->boolean('rawat_inap');
+        }
+        if (empty($data['layanan'] ?? true) && ! $data['rawat_inap']) {
+            throw ValidationException::withMessages(['layanan' => 'Pilih minimal satu layanan.']);
+        }
+        if ($data['rawat_inap'] && empty($data['kapasitas_tt'])) {
+            throw ValidationException::withMessages(['kapasitas_tt' => 'Isi jumlah tempat tidur untuk outlet rawat inap.']);
+        }
         $data['is_active'] = $request->boolean('is_active');
-        return collect($data)->except(['setelan', 'kredensial'])->all();
+
+        return collect($data)->except(['setelan', 'kredensial', 'logo', 'hapus_logo'])->all();
+    }
+
+    /** Tampilkan logo outlet. Publik agar bisa dipakai di halaman login & layar antrean. */
+    public function logo(Outlet $outlet): StreamedResponse
+    {
+        abort_unless($outlet->logo_path && Storage::disk('local')->exists($outlet->logo_path), 404);
+
+        return Storage::disk('local')->response($outlet->logo_path, null, ['Cache-Control' => 'public, max-age=604800']);
+    }
+
+    /** Ganti atau hapus logo outlet. File lama dihapus agar tidak menumpuk. */
+    private function simpanLogo(Request $request, Outlet $outlet): void
+    {
+        $lama = $outlet->logo_path;
+        if ($request->hasFile('logo')) {
+            $outlet->logo_path = $request->file('logo')->store('logo-outlet', 'local');
+        } elseif ($request->boolean('hapus_logo')) {
+            $outlet->logo_path = null;
+        } else {
+            return;
+        }
+        $outlet->save();
+        if ($lama && $lama !== $outlet->logo_path) {
+            Storage::disk('local')->delete($lama);
+        }
+    }
+
+    /**
+     * Hibrid aktif tanpa token (atau diminta token baru) → buat token koneksi server lokal; hibrid dimatikan → token dicabut.
+     * Mengembalikan token teks asli untuk ditampilkan sekali.
+     */
+    private function aturTokenSinkron(Request $request, Outlet $outlet): ?string
+    {
+        if (! $outlet->isHibrid()) {
+            if ($outlet->sinkron_token) {
+                $outlet->forceFill(['sinkron_token' => null, 'sinkron_token_at' => null])->save();
+            }
+
+            return null;
+        }
+
+        return ! $outlet->sinkron_token || $request->boolean('token_baru') ? $outlet->buatTokenSinkron() : null;
     }
 
     private function setelan(Request $request): array
     {
         $in = $request->input('setelan', []);
+
         return [
             'biaya_admin' => (float) ($in['biaya_admin'] ?? 0),
             'catatan_invoice' => $in['catatan_invoice'] ?? null,
@@ -111,6 +193,10 @@ class OutletController extends Controller
             'modul_bpjs' => $request->boolean('setelan.modul_bpjs'),
             'modul_satusehat' => $request->boolean('setelan.modul_satusehat'),
             'modul_jkn' => $request->boolean('setelan.modul_jkn'),
+            'modul_booking' => $request->boolean('setelan.modul_booking'),
+            'asesmen_wajib' => $request->boolean('setelan.asesmen_wajib'),
+            'booking_maks_hari' => (int) ($in['booking_maks_hari'] ?? 14) ?: 14,
+            'hibrid' => $request->boolean('setelan.hibrid'),
         ];
     }
 }

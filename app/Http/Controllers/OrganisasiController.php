@@ -10,6 +10,7 @@ class OrganisasiController extends Controller
     public function edit()
     {
         $organisasi = Organisasi::utama()->load(['outlets' => fn ($q) => $q->withCount(['users'])]);
+
         return view('organisasi.edit', compact('organisasi'));
     }
 
@@ -26,6 +27,7 @@ class OrganisasiController extends Controller
         ], ['npwp.regex' => 'Format NPWP 15/16 digit (boleh dengan titik/strip).'], ['nama' => 'nama organisasi', 'npwp' => 'NPWP']);
 
         Organisasi::utama()->update($data);
+
         return back()->with('success', 'Profil organisasi disimpan.');
     }
 }

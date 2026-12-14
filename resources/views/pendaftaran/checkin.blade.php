@@ -1,0 +1,30 @@
+{{-- Check-in pasien booking: nomor antrean tetap, skrining diisi sekarang. --}}
+<form method="POST" action="{{ route('pendaftaran.checkin', $k) }}" class="card sticky top-24"
+      x-data="{
+        pasien: @js(['id' => $k->pasien->id, 'no_rm' => $k->pasien->no_rm, 'nama' => $k->pasien->nama, 'jk' => $k->pasien->jenis_kelamin, 'umur' => $k->pasien->umur, 'umur_tahun' => $k->pasien->tanggal_lahir->age]),
+        skriningDiisi: {{ old('skrining_visual') ? 'true' : 'false' }},
+        visualGawat: {{ old('skrining_visual') == 3 ? 'true' : 'false' }},
+      }">
+    @csrf
+    <div class="card-head">
+        <div class="card-title">Check-in booking</div>
+        <a href="{{ route('pendaftaran.index') }}" class="text-xs font-semibold text-slate-500 hover:text-slate-700">Batal</a>
+    </div>
+    <div class="card-body space-y-4">
+        @error('checkin')<p class="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ $message }}</p>@enderror
+        <div class="flex items-center gap-3 rounded-xl bg-indigo-50 p-3 ring-1 ring-indigo-200">
+            <span class="rounded-lg bg-{{ $k->poli->warna }}-100 px-2 py-1 font-mono text-lg font-extrabold text-{{ $k->poli->warna }}-700">{{ $k->kode_antrian }}</span>
+            <div class="min-w-0 flex-1">
+                <div class="truncate font-bold text-slate-800">{{ $k->pasien->nama }}</div>
+                <div class="text-xs text-slate-500">RM {{ $k->pasien->no_rm }} · {{ $k->poli->nama }} · {{ $k->dokter->nama }}</div>
+                <div class="text-xs text-indigo-700">Kode booking <b class="font-mono">{{ $k->kode_booking }}</b></div>
+            </div>
+        </div>
+        <x-field name="penjamin_id" label="Cara bayar" type="select" :options="$penjamins->pluck('nama', 'id')->all()" :value="$k->penjamin_id" required />
+        <x-field name="keluhan" label="Keluhan utama" type="textarea" rows="2" :value="$k->keluhan" />
+        @include('pendaftaran.skrining')
+    </div>
+    <div class="border-t border-slate-100 p-5">
+        <button class="btn btn-primary w-full py-3" :disabled="!skriningDiisi"><x-icon name="ticket" class="size-4" /> Check-in & Cetak Antrean</button>
+    </div>
+</form>

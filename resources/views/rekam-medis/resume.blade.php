@@ -1,9 +1,12 @@
 <x-layouts.print title="Resume Medis {{ $pasien->no_rm }}">
     <div class="mx-auto my-6 max-w-3xl bg-white p-10 text-sm shadow print:my-0 print:p-0 print:shadow-none">
         <div class="flex items-start justify-between border-b-2 border-slate-800 pb-3">
-            <div>
+            <div class="flex items-center gap-3">
+                <x-logo-outlet class="size-12" />
+                <div>
                 <div class="text-lg font-extrabold">{{ $klinik['nama'] }}</div>
                 <div class="text-xs text-slate-600">{{ $klinik['alamat'] }} @if($klinik['telepon'])· Telp. {{ $klinik['telepon'] }}@endif</div>
+                </div>
             </div>
             <div class="text-right"><div class="font-bold uppercase tracking-wider">Resume Medis</div><div class="text-xs text-slate-500">Dicetak {{ now()->translatedFormat('d F Y H:i') }}</div></div>
         </div>

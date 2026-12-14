@@ -19,10 +19,15 @@ class RekamMedisTest extends TestCase
     use RefreshDatabase;
 
     private Poli $poli;
+
     private Dokter $dokter;
+
     private Penjamin $umum;
+
     private Pasien $pasien;
+
     private Icd10 $icd;
+
     private User $dr;
 
     protected function setUp(): void
@@ -152,12 +157,45 @@ class RekamMedisTest extends TestCase
             ->assertSee('Jejak akses')->assertSee($perawat->name);
     }
 
-    public function test_riwayat_penyakit_tersimpan_di_data_pasien(): void
+    public function test_info_medis_diisi_di_pemeriksaan_dan_tidak_ditimpa_pendaftaran(): void
     {
+        $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', [
+            'pasien_id' => $this->pasien->id, 'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id,
+        ])->assertSessionHasNoErrors();
+        $k = Kunjungan::latest('id')->firstOrFail();
+        $this->actingAs($this->user('pendaftaran'))->get('/pasien/create')->assertOk()->assertDontSee('Riwayat penyakit keluarga');
+        $this->actingAs($this->dr)->get("/pemeriksaan/{$k->id}")->assertOk()->assertSee('Info medis pasien');
+
+        $this->actingAs($this->dr)->put("/pemeriksaan/{$k->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'simpan', 'info_medis_form' => 1,
+            'golongan_darah' => 'B', 'alergi' => 'Amoxicillin, udang', 'riwayat_penyakit' => 'DM tipe 2', 'riwayat_keluarga' => 'Ibu hipertensi',
+        ])->assertSessionHasNoErrors();
+        $pasien = $this->pasien->fresh();
+        $this->assertSame('B', $pasien->golongan_darah);
+        $this->assertSame('Ibu hipertensi', $pasien->riwayat_keluarga);
+
+        // Edit identitas di pendaftaran tidak menghapus info medis
         $this->actingAs($this->user('pendaftaran'))->put("/pasien/{$this->pasien->id}", [
             'nama' => 'Rina Kartika', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1975-05-05', 'penjamin_id' => $this->umum->id,
-            'riwayat_penyakit' => 'DM tipe 2', 'riwayat_keluarga' => 'Ibu hipertensi',
+            'alergi' => '', 'riwayat_penyakit' => '',
         ])->assertSessionHasNoErrors();
-        $this->assertSame('Ibu hipertensi', $this->pasien->fresh()->riwayat_keluarga);
+        $pasien = $this->pasien->fresh();
+        $this->assertSame('Amoxicillin, udang', $pasien->alergi);
+        $this->assertSame('DM tipe 2', $pasien->riwayat_penyakit);
+    }
+
+    public function test_nama_kepala_keluarga_di_pendaftaran(): void
+    {
+        $petugas = $this->user('pendaftaran');
+        $this->actingAs($petugas)->get('/pasien/create')->assertOk()->assertSee('Nama kepala keluarga')
+            ->assertDontSee('No. KK')->assertDontSee('Nama ayah');
+        $data = ['nama' => 'Rina Kartika', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1975-05-05', 'penjamin_id' => $this->umum->id];
+
+        $this->actingAs($petugas)->put("/pasien/{$this->pasien->id}", $data + ['nama_kepala_keluarga' => str_repeat('a', 101)])
+            ->assertSessionHasErrors('nama_kepala_keluarga');
+        $this->actingAs($petugas)->put("/pasien/{$this->pasien->id}", $data + ['nama_kepala_keluarga' => 'Budi Santoso'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Budi Santoso', $this->pasien->fresh()->nama_kepala_keluarga);
+        $this->actingAs($petugas)->get("/pasien/{$this->pasien->id}")->assertSee('Budi Santoso');
     }
 }

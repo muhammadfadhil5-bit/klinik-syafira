@@ -8,6 +8,17 @@
         </select>
     @elseif($type === 'textarea')
         <textarea id="{{ $id }}" name="{{ $name }}" rows="3" placeholder="{{ $placeholder }}" @class(['input', 'input-error' => $err]) {{ $attributes->except('class') }}>{{ old($name, $value) }}</textarea>
+    @elseif($type === 'dob')
+        {{-- Tanggal lahir: umur tampil otomatis saat tanggal dipilih/diketik --}}
+        <div x-data="{ tgl: @js(old($name, $value)) }" x-init="if ($refs.tgl.value) tgl = $refs.tgl.value">
+            <div class="relative">
+                <input x-ref="tgl" id="{{ $id }}" type="date" name="{{ $name }}" value="{{ old($name, $value) }}" max="{{ now()->toDateString() }}"
+                       @input="tgl = $event.target.value" @change="tgl = $event.target.value"
+                       @class(['input pr-32', 'input-error' => $err]) {{ $attributes->except(['class', 'max']) }}>
+                <span x-show="hitungUmur(tgl)" x-cloak x-text="hitungUmur(tgl)"
+                      class="pointer-events-none absolute right-9 top-1/2 -translate-y-1/2 rounded-md bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700"></span>
+            </div>
+        </div>
     @else
         <input id="{{ $id }}" type="{{ $type }}" name="{{ $name }}" value="{{ old($name, $value) }}" placeholder="{{ $placeholder }}" @class(['input', 'input-error' => $err]) {{ $attributes->except('class') }}>
     @endif

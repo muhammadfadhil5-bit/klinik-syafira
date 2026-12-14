@@ -16,7 +16,7 @@ class LookupController extends Controller
         return Pasien::with('penjamin')->cari($request->q)->orderBy('nama')->limit(10)->get()
             ->map(fn ($p) => [
                 'id' => $p->id, 'no_rm' => $p->no_rm, 'nama' => $p->nama, 'jk' => $p->jenis_kelamin,
-                'umur' => $p->umur, 'alamat' => $p->alamat, 'penjamin_id' => $p->penjamin_id,
+                'umur' => $p->umur, 'umur_tahun' => $p->tanggal_lahir->age, 'alamat' => $p->alamat, 'penjamin_id' => $p->penjamin_id,
                 'penjamin' => $p->penjamin?->nama, 'nik' => $p->nik, 'no_kartu' => $p->no_kartu,
             ]);
     }
@@ -24,6 +24,7 @@ class LookupController extends Controller
     public function icd10(Request $request)
     {
         $q = $request->q;
+
         return Icd10::when($q, fn ($w) => $w->where('kode', 'like', "$q%")->orWhere('nama', 'like', "%$q%"))
             ->orderBy('kode')->limit(15)->get(['id', 'kode', 'nama']);
     }
@@ -31,6 +32,7 @@ class LookupController extends Controller
     public function obat(Request $request)
     {
         $q = $request->q;
+
         return Obat::active()->when($q, fn ($w) => $w->where(fn ($x) => $x->where('nama', 'like', "%$q%")->orWhere('kode', 'like', "$q%")))
             ->orderBy('nama')->limit(15)->get(['id', 'kode', 'nama', 'satuan', 'harga_jual', 'stok']);
     }
@@ -38,7 +40,9 @@ class LookupController extends Controller
     public function tindakan(Request $request)
     {
         $q = $request->q;
-        return Tindakan::active()->when($q, fn ($w) => $w->where(fn ($x) => $x->where('nama', 'like', "%$q%")->orWhere('kode', 'like', "$q%")))
+
+        // Item lab & radiologi dipesan lewat order penunjang, bukan sebagai tindakan biasa
+        return Tindakan::active()->bukanPenunjang()->when($q, fn ($w) => $w->where(fn ($x) => $x->where('nama', 'like', "%$q%")->orWhere('kode', 'like', "$q%")))
             ->orderBy('nama')->limit(15)->get(['id', 'kode', 'nama', 'tarif']);
     }
 

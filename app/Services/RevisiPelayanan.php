@@ -78,6 +78,7 @@ class RevisiPelayanan
         }
 
         $resep = $kunjungan->resep;
+        $tarif = Tarif::kunjungan($kunjungan);
         if (! empty($items)) {
             if (! $resep) {
                 $resep = $kunjungan->resep()->create([
@@ -89,7 +90,7 @@ class RevisiPelayanan
             }
             $resep->items()->delete();
             foreach ($items as $row) {
-                $harga = (float) $obats[$row['obat_id']]->harga_jual;
+                $harga = $tarif->obat($obats[$row['obat_id']]);
                 $qty = (int) $row['qty'];
                 $resep->items()->create([
                     'obat_id' => (int) $row['obat_id'],
@@ -109,6 +110,37 @@ class RevisiPelayanan
         $this->tandaiUlangSatuSehat($kunjungan, ['medication', 'medication_request']);
 
         return $resep?->fresh('items.obat');
+    }
+
+    /**
+     * Sesuaikan harga ke kelompok tarif penjamin kunjungan saat penjamin diganti.
+     * Obat selalu dihitung ulang. Tarif tindakan yang dikirim kasir dipertahankan bila memang diubah
+     * (berbeda dari tarif tersimpan); tarif yang tidak disentuh mengikuti kelompok tarif baru.
+     *
+     * @param  array<int, array{tindakan_id: int, qty: int, tarif?: float|string|null}>|null  $tindakan  null = tindakan tidak dikirim
+     */
+    public function hargaUlang(Kunjungan $kunjungan, ?array $tindakan = null): void
+    {
+        $tarif = Tarif::kunjungan($kunjungan);
+        $tersimpan = $kunjungan->tindakans()->get();
+
+        $baris = $tindakan ?? $tersimpan->map(fn ($t) => ['tindakan_id' => $t->tindakan_id, 'qty' => $t->qty])->all();
+        $baris = array_map(function (array $row) use ($tersimpan): array {
+            $lama = $tersimpan->firstWhere('tindakan_id', (int) $row['tindakan_id']);
+            if ($lama && isset($row['tarif']) && (float) $row['tarif'] === (float) $lama->tarif) {
+                $row['tarif'] = null;
+            }
+
+            return $row;
+        }, $baris);
+        $this->simpanTindakan($kunjungan, $baris);
+
+        foreach ($kunjungan->resep?->items()->with('obat')->get() ?? [] as $item) {
+            $harga = $tarif->obat($item->obat);
+            $item->update(['harga' => $harga, 'subtotal' => round($harga * $item->qty, 2)]);
+        }
+
+        app(Penunjang::class)->hargaUlang($kunjungan);
     }
 
     /**
@@ -144,12 +176,13 @@ class RevisiPelayanan
         }
 
         $master = Tindakan::whereIn('id', collect($items)->pluck('tindakan_id'))->get()->keyBy('id');
+        $harga = Tarif::kunjungan($kunjungan);
         foreach ($items as $row) {
             $tindakan = $master[$row['tindakan_id']];
             $qty = (int) $row['qty'];
             $tarif = isset($row['tarif']) && $row['tarif'] !== '' && $row['tarif'] !== null
                 ? (float) $row['tarif']
-                : (float) $tindakan->tarif;
+                : $harga->tindakan($tindakan);
             $kunjungan->tindakans()->create([
                 'tindakan_id' => $tindakan->id,
                 'qty' => $qty,

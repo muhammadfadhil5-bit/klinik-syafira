@@ -1,11 +1,11 @@
 <x-layouts.app :title="$cfg['title']">
     @php
         $fields = collect($cfg['fields']);
-        $blank = $fields->mapWithKeys(fn ($f) => [$f['name'] => ($f['type'] ?? null) === 'toggle' ? true : (($f['type'] ?? null) === 'select' ? (string) array_key_first($f['options']) : '')]);
+        $blank = $fields->mapWithKeys(fn ($f) => [$f['name'] => ($f['type'] ?? null) === 'toggle' ? $f['name'] === 'is_active' : (($f['type'] ?? null) === 'select' ? (string) array_key_first($f['options']) : (str_starts_with($f['name'], 'persen_') && is_string($f['rules']) && str_starts_with($f['rules'], 'required') ? '0' : ''))]);
         $show = function ($item, $f) {
             $v = data_get($item, $f['display'] ?? $f['name']);
             return match ($f['type'] ?? null) {
-                'money' => 'Rp '.number_format($v, 0, ',', '.'),
+                'money' => $v === null ? '—' : 'Rp '.number_format($v, 0, ',', '.'),
                 'select' => isset($f['display']) ? ($v ?? '—') : ($f['options'][$v] ?? $v),
                 default => $v ?? '—',
             };
@@ -39,6 +39,7 @@
                             @endforeach
                             <td class="text-right">
                                 <div class="flex justify-end gap-1">
+                                    @if(isset($cfg['aksi']) && ! (isset($cfg['aksi']['kecuali']) && ($cfg['aksi']['kecuali'])($item)))<a href="{{ route($cfg['aksi']['route'], $item) }}" class="btn btn-secondary btn-sm">{{ $cfg['aksi']['label'] }}</a>@endif
                                     <button @click='open(@json($fields->mapWithKeys(fn ($f) => [$f["name"] => ($f["type"] ?? null) === "toggle" ? (bool) $item->{$f["name"]} : (string) ($item->{$f["name"]} ?? "")])->put("id", $item->id)))' class="btn btn-ghost btn-sm"><x-icon name="edit" class="size-4" /></button>
                                     <form method="POST" action="{{ route('master.destroy', [$cfg['entity'], $item->id]) }}" onsubmit="return confirm('Hapus data ini?')">@csrf @method('DELETE')<button class="btn btn-ghost btn-sm text-rose-600"><x-icon name="trash" class="size-4" /></button></form>
                                 </div>

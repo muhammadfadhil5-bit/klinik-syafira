@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Outlet;
 use App\Models\Rujukan;
-use App\Models\Setting;
 use Illuminate\Http\Request;
 
 class RujukanController extends Controller
@@ -29,7 +29,7 @@ class RujukanController extends Controller
 
         return view('rujukan.cetak', [
             'r' => $rujukan,
-            'klinik' => \App\Models\Outlet::aktif()->identitas(),
+            'klinik' => Outlet::aktif()->identitas(),
         ]);
     }
 }

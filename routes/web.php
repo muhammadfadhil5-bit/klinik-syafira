@@ -3,7 +3,20 @@
 use App\Http\Controllers;
 use Illuminate\Support\Facades\Route;
 
-Route::redirect('/', '/dashboard');
+Route::get('/', fn () => redirect()->route('dashboard'));
+
+// Logo outlet: publik (dipakai di halaman login & layar antrean), dicari dengan ULID outlet
+Route::get('/outlet-logo/{outlet:uuid}', [Controllers\OutletController::class, 'logo'])->name('outlet.logo');
+
+// Booking online pasien per outlet: /booking/{kode-outlet}
+Route::prefix('booking/{outlet:kode}')->middleware('throttle:60,1')->group(function () {
+    Route::get('/', [Controllers\BookingOnlineController::class, 'form'])->name('booking.form');
+    Route::get('/dokter', [Controllers\BookingOnlineController::class, 'dokter'])->name('booking.dokter');
+    Route::post('/', [Controllers\BookingOnlineController::class, 'store'])->middleware('throttle:booking-kirim')->name('booking.store');
+    Route::get('/tiket/{kode}', [Controllers\BookingOnlineController::class, 'tiket'])->name('booking.tiket');
+    Route::post('/cek', [Controllers\BookingOnlineController::class, 'cek'])->middleware('throttle:booking-kirim')->name('booking.cek');
+    Route::post('/batal', [Controllers\BookingOnlineController::class, 'batal'])->middleware('throttle:booking-kirim')->name('booking.batal');
+});
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [Controllers\AuthController::class, 'showLogin'])->name('login');
@@ -17,10 +30,13 @@ Route::middleware('auth')->group(function () {
     Route::put('/profil', [Controllers\AuthController::class, 'updateProfil']);
 
     Route::get('/dashboard', Controllers\DashboardController::class)->name('dashboard');
+    Route::get('notifikasi', [Controllers\NotifikasiController::class, 'index'])->name('notifikasi.index');
+    Route::post('notifikasi/baca', [Controllers\NotifikasiController::class, 'baca'])->name('notifikasi.baca');
+    Route::get('notifikasi/{notifikasi}', [Controllers\NotifikasiController::class, 'buka'])->name('notifikasi.buka');
 
     // Lookup JSON (autocomplete)
     Route::prefix('lookup')->name('lookup.')->group(function () {
-        Route::get('pasien', [Controllers\LookupController::class, 'pasien'])->name('pasien');
+        Route::get('pasien', [Controllers\LookupController::class, 'pasien'])->middleware('role:pendaftaran,perawat,bidan,dokter,fisioterapis')->name('pasien');
         Route::get('icd10', [Controllers\LookupController::class, 'icd10'])->name('icd10');
         Route::get('obat', [Controllers\LookupController::class, 'obat'])->name('obat');
         Route::get('tindakan', [Controllers\LookupController::class, 'tindakan'])->name('tindakan');
@@ -58,7 +74,7 @@ Route::middleware('auth')->group(function () {
     });
 
     // Pasien & pendaftaran
-    Route::middleware('role:pendaftaran,perawat,dokter')->group(function () {
+    Route::middleware('role:pendaftaran,perawat,bidan,dokter,fisioterapis')->group(function () {
         Route::resource('pasien', Controllers\PasienController::class)->except('destroy');
         Route::get('pasien/{pasien}/kartu', [Controllers\PasienController::class, 'kartu'])->name('pasien.kartu');
     });
@@ -66,6 +82,7 @@ Route::middleware('auth')->group(function () {
         Route::get('pendaftaran', [Controllers\PendaftaranController::class, 'index'])->name('pendaftaran.index');
         Route::post('pendaftaran', [Controllers\PendaftaranController::class, 'store'])->name('pendaftaran.store');
         Route::patch('pendaftaran/{kunjungan}/batal', [Controllers\PendaftaranController::class, 'batal'])->name('pendaftaran.batal');
+        Route::post('pendaftaran/{kunjungan}/checkin', [Controllers\PendaftaranController::class, 'checkin'])->name('pendaftaran.checkin');
         Route::get('pendaftaran/{kunjungan}/tiket', [Controllers\PendaftaranController::class, 'tiket'])->name('pendaftaran.tiket');
     });
 
@@ -79,7 +96,7 @@ Route::middleware('auth')->group(function () {
     Route::get('antrean/layar/data', [Controllers\AntreanController::class, 'layarData'])->name('antrean.layar.data');
 
     // Pemeriksaan / rekam medis
-    Route::middleware('role:perawat,dokter')->group(function () {
+    Route::middleware('role:perawat,bidan,dokter')->group(function () {
         Route::get('bpjs/ref-rujukan/{jenis}', [Controllers\BpjsController::class, 'refRujukan'])->name('bpjs.ref-rujukan');
         Route::get('bpjs/faskes-rujukan/{kunjungan}', [Controllers\BpjsController::class, 'faskesRujukan'])->name('bpjs.faskes-rujukan');
         Route::get('pemeriksaan', [Controllers\PemeriksaanController::class, 'index'])->name('pemeriksaan.index');
@@ -87,7 +104,7 @@ Route::middleware('auth')->group(function () {
         Route::put('pemeriksaan/{kunjungan}', [Controllers\PemeriksaanController::class, 'update'])->name('pemeriksaan.update');
     });
     // Rekam medis elektronik — hanya tenaga klinis (admin lolos semua)
-    Route::middleware('role:perawat,dokter')->group(function () {
+    Route::middleware('role:perawat,bidan,dokter,fisioterapis')->group(function () {
         Route::get('rekam-medis', [Controllers\RekamMedisController::class, 'index'])->name('rekam-medis.index');
         Route::get('rekam-medis/pasien/{pasien}', [Controllers\RekamMedisController::class, 'pasien'])->name('rekam-medis.pasien');
         Route::get('rekam-medis/pasien/{pasien}/resume', [Controllers\RekamMedisController::class, 'resume'])->name('rekam-medis.resume');
@@ -96,13 +113,13 @@ Route::middleware('auth')->group(function () {
     Route::post('rekam-medis/{kunjungan}/addendum', [Controllers\RekamMedisController::class, 'addendum'])
         ->middleware('role:dokter')->name('rekam-medis.addendum');
 
-    Route::middleware('role:perawat,dokter,pendaftaran')->group(function () {
+    Route::middleware('role:perawat,bidan,dokter,pendaftaran')->group(function () {
         Route::get('rujukan', [Controllers\RujukanController::class, 'index'])->name('rujukan.index');
         Route::get('rujukan/{rujukan}/cetak', [Controllers\RujukanController::class, 'cetak'])->name('rujukan.cetak');
     });
 
     // Farmasi
-    Route::middleware('role:apoteker')->group(function () {
+    Route::middleware(['role:apoteker', 'layanan:farmasi'])->group(function () {
         Route::get('farmasi', [Controllers\FarmasiController::class, 'index'])->name('farmasi.index');
         Route::get('farmasi/{resep}', [Controllers\FarmasiController::class, 'show'])->name('farmasi.show');
         Route::put('farmasi/{resep}/revisi', [Controllers\FarmasiController::class, 'revisi'])->name('farmasi.revisi');
@@ -115,6 +132,109 @@ Route::middleware('auth')->group(function () {
         Route::resource('obat', Controllers\ObatController::class)->except(['show', 'destroy']);
         Route::get('obat/{obat}/kartu-stok', [Controllers\ObatController::class, 'kartuStok'])->name('obat.kartu-stok');
         Route::post('obat/{obat}/mutasi', [Controllers\ObatController::class, 'mutasi'])->name('obat.mutasi');
+    });
+
+    // IGD 24 jam: pendaftaran cepat, triase, papan pasien, mulai penanganan & disposisi
+    Route::middleware(['role:pendaftaran,perawat,dokter', 'layanan:igd'])->prefix('igd')->name('igd.')->group(function () {
+        Route::get('/', [Controllers\IgdController::class, 'index'])->name('index');
+        Route::get('daftar', [Controllers\IgdController::class, 'create'])->name('create');
+        Route::post('daftar', [Controllers\IgdController::class, 'store'])->name('store');
+        Route::middleware('role:perawat,dokter')->group(function () {
+            Route::get('{kunjungan}/triase', [Controllers\IgdController::class, 'triase'])->name('triase');
+            Route::put('{kunjungan}/triase', [Controllers\IgdController::class, 'simpanTriase'])->name('triase.simpan');
+            Route::post('{kunjungan}/tangani', [Controllers\IgdController::class, 'tangani'])->name('tangani');
+            Route::patch('{kunjungan}/disposisi', [Controllers\IgdController::class, 'disposisi'])->name('disposisi');
+        });
+    });
+
+    // Persalinan (ruang bersalin / VK): pendaftaran ibu bersalin, partograf, kala I–IV, bayi lahir & disposisi
+    Route::middleware('layanan:persalinan')->prefix('persalinan')->name('persalinan.')->group(function () {
+        Route::middleware('role:pendaftaran,bidan,perawat,dokter')->group(function () {
+            Route::get('/', [Controllers\PersalinanController::class, 'index'])->name('index');
+            Route::get('daftar', [Controllers\PersalinanController::class, 'create'])->name('create');
+            Route::post('daftar', [Controllers\PersalinanController::class, 'store'])->name('store');
+        });
+        Route::get('{persalinan}/cetak', [Controllers\PersalinanController::class, 'cetak'])
+            ->middleware('role:pendaftaran,bidan,perawat,dokter,kasir')->name('cetak');
+        Route::middleware('role:bidan,perawat,dokter')->group(function () {
+            Route::get('{persalinan}', [Controllers\PersalinanController::class, 'show'])->name('show');
+            Route::put('{persalinan}/obstetri', [Controllers\PersalinanController::class, 'obstetri'])->name('obstetri');
+            Route::post('{persalinan}/observasi', [Controllers\PersalinanController::class, 'observasi'])->name('observasi');
+            Route::delete('{persalinan}/observasi/{observasi}', [Controllers\PersalinanController::class, 'hapusObservasi'])->name('observasi.hapus');
+            Route::post('{persalinan}/kala', [Controllers\PersalinanController::class, 'kala'])->name('kala');
+            Route::post('{persalinan}/bayi', [Controllers\PersalinanController::class, 'bayi'])->name('bayi');
+            Route::post('{persalinan}/selesai', [Controllers\PersalinanController::class, 'selesai'])->name('selesai');
+        });
+    });
+
+    // Fisioterapi: program terapi per pasien, sesi (langsung ke kasir), evaluasi & cetak
+    Route::middleware('layanan:fisioterapi')->prefix('fisioterapi')->name('fisioterapi.')->group(function () {
+        Route::middleware('role:fisioterapis,dokter,perawat')->group(function () {
+            Route::get('/', [Controllers\FisioterapiController::class, 'index'])->name('index');
+            Route::get('program/baru', [Controllers\FisioterapiController::class, 'create'])->name('create');
+            Route::post('program', [Controllers\FisioterapiController::class, 'store'])->name('store');
+            Route::get('program/{program}', [Controllers\FisioterapiController::class, 'show'])->name('show');
+            Route::get('program/{program}/ubah', [Controllers\FisioterapiController::class, 'edit'])->name('edit');
+            Route::put('program/{program}', [Controllers\FisioterapiController::class, 'update'])->name('update');
+            Route::post('program/{program}/selesai', [Controllers\FisioterapiController::class, 'selesai'])->name('selesai');
+        });
+        Route::middleware('role:fisioterapis')->group(function () {
+            Route::post('program/{program}/sesi', [Controllers\FisioterapiController::class, 'sesi'])->name('sesi');
+            Route::delete('program/{program}/sesi/{sesi}', [Controllers\FisioterapiController::class, 'batalSesi'])->name('sesi.batal');
+        });
+        Route::get('program/{program}/cetak', [Controllers\FisioterapiController::class, 'cetak'])
+            ->middleware('role:fisioterapis,dokter,perawat,kasir')->name('cetak');
+    });
+
+    // Medical check-up: pendaftaran peserta (perorangan/rombongan), lembar pemeriksaan, kesimpulan dokter, surat hasil & rekap perusahaan
+    Route::middleware('layanan:mcu')->prefix('mcu')->name('mcu.')->group(function () {
+        Route::middleware('role:pendaftaran,perawat,dokter')->group(function () {
+            Route::get('/', [Controllers\McuController::class, 'index'])->name('index');
+            Route::get('rekap', [Controllers\McuController::class, 'rekap'])->name('rekap');
+        });
+        Route::middleware('role:pendaftaran')->group(function () {
+            Route::get('daftar', [Controllers\McuController::class, 'create'])->name('create');
+            Route::post('daftar', [Controllers\McuController::class, 'store'])->name('store');
+        });
+        Route::middleware('role:dokter')->group(function () {
+            Route::get('paket', [Controllers\McuController::class, 'paket'])->name('paket');
+            Route::post('paket', [Controllers\McuController::class, 'simpanPaket'])->name('paket.store');
+            Route::put('paket/{paket}', [Controllers\McuController::class, 'simpanPaket'])->name('paket.update');
+            Route::post('{mcu}/validasi', [Controllers\McuController::class, 'validasi'])->name('validasi');
+        });
+        Route::middleware('role:perawat,dokter')->group(function () {
+            Route::get('{mcu}', [Controllers\McuController::class, 'show'])->name('show');
+            Route::put('{mcu}', [Controllers\McuController::class, 'simpan'])->name('simpan');
+        });
+        Route::post('{mcu}/tagih', [Controllers\McuController::class, 'tagih'])->middleware('role:pendaftaran,perawat,dokter')->name('tagih');
+        Route::get('{mcu}/cetak', [Controllers\McuController::class, 'cetak'])->middleware('role:pendaftaran,perawat,dokter,kasir')->name('cetak');
+    });
+
+    // Ambulans: armada, penugasan (panggilan → berangkat → tiba → selesai), waktu tanggap & tagihan
+    Route::middleware(['layanan:ambulans', 'role:pendaftaran,perawat,dokter'])->prefix('ambulans')->name('ambulans.')->group(function () {
+        Route::get('/', [Controllers\AmbulansController::class, 'index'])->name('index');
+        Route::get('panggil', [Controllers\AmbulansController::class, 'create'])->name('create');
+        Route::post('panggil', [Controllers\AmbulansController::class, 'store'])->name('store');
+        Route::get('tugas/{tugas}', [Controllers\AmbulansController::class, 'show'])->name('show');
+        Route::post('tugas/{tugas}/status', [Controllers\AmbulansController::class, 'status'])->name('status');
+        Route::post('tugas/{tugas}/selesai', [Controllers\AmbulansController::class, 'selesai'])->name('selesai');
+        Route::post('tugas/{tugas}/batal', [Controllers\AmbulansController::class, 'batal'])->name('batal');
+        Route::get('tugas/{tugas}/cetak', [Controllers\AmbulansController::class, 'cetak'])->name('cetak');
+        Route::patch('armada/{ambulans}', [Controllers\AmbulansController::class, 'armada'])->name('armada');
+    });
+
+    // Laboratorium & radiologi: worklist, input hasil, validasi & cetak (layanan lab/radiologi harus aktif di outlet)
+    Route::prefix('penunjang/{jenis}')->whereIn('jenis', ['lab', 'rad'])->middleware('layanan:penunjang')->name('penunjang.')->group(function () {
+        Route::middleware('role:perawat,dokter,analis,radiografer')->group(function () {
+            Route::get('/', [Controllers\PenunjangController::class, 'index'])->name('index');
+            Route::get('{order}', [Controllers\PenunjangController::class, 'show'])->name('show');
+            Route::patch('{order}/proses', [Controllers\PenunjangController::class, 'proses'])->name('proses');
+            Route::put('{order}/hasil', [Controllers\PenunjangController::class, 'hasil'])->name('hasil');
+            Route::patch('{order}/batal', [Controllers\PenunjangController::class, 'batal'])->name('batal');
+            Route::get('{order}/lampiran/{item}', [Controllers\PenunjangController::class, 'lampiran'])->name('lampiran');
+        });
+        Route::get('{order}/cetak', [Controllers\PenunjangController::class, 'cetak'])
+            ->middleware('role:perawat,dokter,analis,radiografer,kasir,pendaftaran')->name('cetak');
     });
 
     // Kasir
@@ -139,23 +259,23 @@ Route::middleware('auth')->group(function () {
 
     // Rawat inap (aktif bila profil outlet menyediakan rawat inap)
     Route::prefix('rawat-inap')->name('rawat-inap.')->group(function () {
-        Route::middleware('role:pendaftaran,perawat,dokter,kasir,apoteker')->group(function () {
+        Route::middleware('role:pendaftaran,perawat,bidan,dokter,kasir,apoteker')->group(function () {
             Route::get('/', [Controllers\RawatInapController::class, 'index'])->name('index');
             Route::get('{rawatInap}', [Controllers\RawatInapController::class, 'show'])->whereNumber('rawatInap')->name('show');
         });
-        Route::middleware('role:pendaftaran,perawat,dokter')->group(function () {
+        Route::middleware('role:pendaftaran,perawat,bidan,dokter')->group(function () {
             Route::get('admisi', [Controllers\RawatInapController::class, 'create'])->name('create');
             Route::post('/', [Controllers\RawatInapController::class, 'store'])->name('store');
             Route::post('{rawatInap}/batal', [Controllers\RawatInapController::class, 'batal'])->name('batal');
             Route::post('{rawatInap}/pindah', [Controllers\RawatInapController::class, 'pindah'])->name('pindah');
             Route::patch('bed/{bed}', [Controllers\RawatInapController::class, 'statusBed'])->name('bed');
         });
-        Route::middleware('role:perawat,dokter')->group(function () {
+        Route::middleware('role:perawat,bidan,dokter')->group(function () {
             Route::post('{rawatInap}/cppt', [Controllers\RawatInapController::class, 'cppt'])->name('cppt');
             Route::get('{rawatInap}/resume', [Controllers\RawatInapController::class, 'cetakResume'])->name('resume');
             Route::post('{rawatInap}/satusehat', [Controllers\RawatInapController::class, 'kirimSatuSehat'])->middleware('throttle:30,1')->name('satusehat');
         });
-        Route::middleware('role:perawat,dokter,apoteker,kasir')->group(function () {
+        Route::middleware('role:perawat,bidan,dokter,apoteker,kasir')->group(function () {
             Route::post('{rawatInap}/order', [Controllers\RawatInapController::class, 'order'])->name('order');
             Route::put('{rawatInap}/order/{tagihan}', [Controllers\RawatInapController::class, 'ubahOrder'])->name('order.update');
             Route::delete('{rawatInap}/order/{tagihan}', [Controllers\RawatInapController::class, 'hapusOrder'])->name('order.hapus');
@@ -264,12 +384,36 @@ Route::middleware('auth')->group(function () {
         });
     });
 
+    // Audit owner (read-only, lintas outlet)
+    Route::middleware('role:auditor')->prefix('audit')->name('audit.')->group(function () {
+        Route::get('/', [Controllers\AuditController::class, 'index'])->name('index');
+        Route::get('pengecualian', [Controllers\AuditController::class, 'pengecualian'])->name('pengecualian');
+        Route::get('kepatuhan-rme', [Controllers\AuditController::class, 'kepatuhan'])->name('kepatuhan');
+        Route::get('aktivitas', [Controllers\AuditController::class, 'aktivitas'])->name('aktivitas');
+        Route::get('aktivitas/ekspor', [Controllers\AuditController::class, 'ekspor'])->name('ekspor');
+        Route::get('aktivitas/{log}', [Controllers\AuditController::class, 'detail'])->name('detail');
+    });
+
+    // Hibrid cloud: status sinkron (pusat: semua outlet; server lokal: antrean outlet ini)
+    Route::get('sinkron', [Controllers\SinkronStatusController::class, 'index'])->middleware('role:auditor')->name('sinkron.index');
+    Route::middleware('role:admin')->group(function () {
+        Route::post('sinkron/kirim', [Controllers\SinkronStatusController::class, 'kirim'])->name('sinkron.kirim');
+        Route::post('sinkron/tarik', [Controllers\SinkronStatusController::class, 'tarik'])->name('sinkron.tarik');
+    });
+
     // Admin: master data, pengguna, pengaturan
     Route::middleware('role:admin')->group(function () {
         Route::get('master/{entity}', [Controllers\MasterController::class, 'index'])->name('master.index');
         Route::post('master/{entity}', [Controllers\MasterController::class, 'store'])->name('master.store');
         Route::put('master/{entity}/{id}', [Controllers\MasterController::class, 'update'])->name('master.update');
         Route::delete('master/{entity}/{id}', [Controllers\MasterController::class, 'destroy'])->name('master.destroy');
+        Route::get('penunjang/parameter/{tindakan}', [Controllers\PenunjangMasterController::class, 'parameter'])->name('penunjang.parameter');
+        Route::put('penunjang/parameter/{tindakan}', [Controllers\PenunjangMasterController::class, 'simpanParameter'])->name('penunjang.parameter.simpan');
+        Route::get('penjamin/{penjamin}/tarif', [Controllers\KelompokTarifController::class, 'penjamin'])->name('penjamin.tarif');
+        Route::get('kelompok-tarif/{kelompokTarif}/harga', [Controllers\KelompokTarifController::class, 'harga'])->name('kelompok-tarif.harga');
+        Route::put('kelompok-tarif/{kelompokTarif}/harga', [Controllers\KelompokTarifController::class, 'simpanHarga'])->name('kelompok-tarif.harga.simpan');
+        Route::get('dokter/{dokter}/fee', [Controllers\FeeDokterController::class, 'index'])->name('fee-dokter.index');
+        Route::put('dokter/{dokter}/fee', [Controllers\FeeDokterController::class, 'simpan'])->name('fee-dokter.simpan');
 
         Route::resource('pengguna', Controllers\UserController::class)->except('show')->parameters(['pengguna' => 'user']);
         Route::get('pengaturan', [Controllers\SettingController::class, 'edit'])->name('pengaturan');

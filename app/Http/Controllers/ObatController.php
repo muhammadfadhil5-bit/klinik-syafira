@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Obat;
+use App\Models\Outlet;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ObatController extends Controller
 {
@@ -52,12 +54,14 @@ class ObatController extends Controller
     public function update(Request $request, Obat $obat)
     {
         $obat->update($this->validated($request, $obat));
+
         return redirect()->route('obat.index')->with('success', 'Data obat diperbarui.');
     }
 
     public function kartuStok(Obat $obat)
     {
         $mutasis = $obat->mutasis()->with('user')->latest('id')->paginate(25);
+
         return view('obat.kartu-stok', compact('obat', 'mutasis'));
     }
 
@@ -72,7 +76,7 @@ class ObatController extends Controller
         $qty = match ($data['jenis']) {
             'masuk' => $data['qty'],
             'keluar' => -$data['qty'],
-            'koreksi' => $data['qty'] - $obat->stok, // qty = stok fisik
+            'koreksi' => $data['qty'] - Obat::whereKey($obat->id)->value('stok'), // qty = stok fisik; dihitung ulang di bawah dalam kunci
         };
 
         if ($qty === 0) {
@@ -80,7 +84,16 @@ class ObatController extends Controller
         }
 
         try {
-            $obat->mutasi($qty, $data['jenis'], $data['keterangan']);
+            if ($data['jenis'] === 'koreksi') {
+                DB::transaction(function () use ($obat, $data): void {
+                    $stokTerkunci = (int) Obat::whereKey($obat->id)->lockForUpdate()->value('stok');
+                    if ((int) $data['qty'] !== $stokTerkunci) {
+                        $obat->mutasi((int) $data['qty'] - $stokTerkunci, 'koreksi', $data['keterangan']);
+                    }
+                });
+            } else {
+                $obat->mutasi($qty, $data['jenis'], $data['keterangan']);
+            }
         } catch (\DomainException $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -91,7 +104,7 @@ class ObatController extends Controller
     private function validated(Request $request, ?Obat $obat = null): array
     {
         return $request->validate([
-            'kode' => ['required', 'string', 'max:20', \Illuminate\Validation\Rule::unique('obats', 'kode')->where('outlet_id', \App\Models\Outlet::aktif()->id)->ignore($obat)],
+            'kode' => ['required', 'string', 'max:20', Rule::unique('obats', 'kode')->where('outlet_id', Outlet::aktif()->id)->ignore($obat)],
             'nama' => 'required|string|max:150',
             'kategori' => 'nullable|string|max:50',
             'kfa_kode' => ['nullable', 'regex:/^9\d{7}$/'],

@@ -17,7 +17,7 @@
         <div class="grid gap-6 xl:grid-cols-2">
             <div class="card">
                 <div class="card-head"><div class="card-title">Poli → Location</div></div>
-                <table class="table">
+                <div class="overflow-x-auto"><table class="table">
                     <thead><tr><th>Poli</th><th>Location ID</th></tr></thead>
                     <tbody>
                     @foreach($polis as $p)
@@ -25,11 +25,11 @@
                             <td><input name="lokasi[{{ $p->id }}]" value="{{ old('lokasi.'.$p->id, $p->ss_location_id) }}" class="input font-mono text-xs" placeholder="dibuat otomatis"></td></tr>
                     @endforeach
                     </tbody>
-                </table>
+                </table></div>
             </div>
             <div class="card">
                 <div class="card-head"><div class="card-title">Dokter → Practitioner</div></div>
-                <table class="table">
+                <div class="overflow-x-auto"><table class="table">
                     <thead><tr><th>Dokter</th><th>NIK</th><th>IHS Number</th></tr></thead>
                     <tbody>
                     @foreach($dokters as $d)
@@ -39,7 +39,7 @@
                             <td><input name="ihs[{{ $d->id }}]" value="{{ old('ihs.'.$d->id, $d->ihs_number) }}" class="input font-mono text-xs" placeholder="otomatis dari NIK"></td></tr>
                     @endforeach
                     </tbody>
-                </table>
+                </table></div>
             </div>
         </div>
         @if(($ruangs ?? collect())->isNotEmpty())

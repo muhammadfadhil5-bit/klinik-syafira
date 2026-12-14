@@ -10,7 +10,6 @@ use App\Models\Poli;
 use App\Models\ResepItem;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 
 class LaporanController extends Controller
 {
@@ -18,16 +17,25 @@ class LaporanController extends Controller
     {
         $dari = $request->date('dari') ?? today()->startOfMonth();
         $sampai = $request->date('sampai') ?? today();
-        if ($dari->gt($sampai)) [$dari, $sampai] = [$sampai, $dari];
+        if ($dari->gt($sampai)) {
+            [$dari, $sampai] = [$sampai, $dari];
+        }
+
         return [$dari->startOfDay(), $sampai->endOfDay()];
+    }
+
+    /** Mode cetak (?cetak=1) memuat seluruh baris periode (maks. 5.000) agar hasil cetak tidak hanya satu halaman. */
+    private function barisPerHalaman(Request $request): int
+    {
+        return $request->boolean('cetak') ? 5000 : 25;
     }
 
     public function kunjungan(Request $request)
     {
         [$dari, $sampai] = $this->periode($request);
-        $rows = $this->kunjunganQuery($request, $dari, $sampai)->paginate(25)->withQueryString();
+        $rows = $this->kunjunganQuery($request, $dari, $sampai)->paginate($this->barisPerHalaman($request))->withQueryString();
 
-        $base = Kunjungan::whereBetween('tanggal', [$dari->toDateString(), $sampai->toDateString()])->where('status', '!=', 'batal');
+        $base = Kunjungan::whereBetween('tanggal', [$dari->toDateString(), $sampai->toDateString()])->hadir();
         $ringkas = [
             'total' => (clone $base)->count(),
             'baru' => (clone $base)->where('jenis', 'baru')->count(),
@@ -44,7 +52,7 @@ class LaporanController extends Controller
     public function pendapatan(Request $request)
     {
         [$dari, $sampai] = $this->periode($request);
-        $rows = $this->pendapatanQuery($dari, $sampai)->paginate(25)->withQueryString();
+        $rows = $this->pendapatanQuery($dari, $sampai)->paginate($this->barisPerHalaman($request))->withQueryString();
 
         $sum = Pembayaran::whereBetween('created_at', [$dari, $sampai])->selectRaw('
             COUNT(*) jml, SUM(biaya_konsul) konsul, SUM(biaya_tindakan) tindakan, SUM(biaya_obat) obat,
@@ -64,6 +72,7 @@ class LaporanController extends Controller
     {
         [$dari, $sampai] = $this->periode($request);
         $rows = $this->penyakitQuery($dari, $sampai)->get();
+
         return view('laporan.penyakit', compact('rows', 'dari', 'sampai'));
     }
 
@@ -71,6 +80,7 @@ class LaporanController extends Controller
     {
         [$dari, $sampai] = $this->periode($request);
         $rows = $this->obatQuery($dari, $sampai)->get();
+
         return view('laporan.obat', compact('rows', 'dari', 'sampai'));
     }
 
@@ -111,7 +121,9 @@ class LaporanController extends Controller
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
             fputcsv($out, $header, ';');
-            foreach ($rows as $row) fputcsv($out, $row, ';');
+            foreach ($rows as $row) {
+                fputcsv($out, $row, ';');
+            }
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }

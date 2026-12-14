@@ -35,14 +35,19 @@ class JknAntreanService
     public function status(string $kodepoli, string $tanggal): array
     {
         $tgl = $this->tanggal($tanggal);
-        if (is_string($tgl)) return self::fail($tgl);
+        if (is_string($tgl)) {
+            return self::fail($tgl);
+        }
 
         $dokters = Dokter::with('poli')->active()
             ->whereHas('poli', fn ($q) => $q->active()->where('kd_poli_bpjs', $kodepoli))->orderBy('nama')->get();
-        if ($dokters->isEmpty()) return self::fail('Poli tidak ditemukan atau tidak memiliki jadwal dokter.');
+        if ($dokters->isEmpty()) {
+            return self::fail('Poli tidak ditemukan atau tidak memiliki jadwal dokter.');
+        }
 
         return self::ok($dokters->map(function (Dokter $d) use ($tgl) {
             $base = Kunjungan::where('dokter_id', $d->id)->whereDate('tanggal', $tgl)->where('status', '!=', 'batal');
+
             return [
                 'namapoli' => $d->poli->nama,
                 'totalantrean' => (clone $base)->count(),
@@ -64,17 +69,27 @@ class JknAntreanService
             'tanggalperiksa' => 'required|string', 'keluhan' => 'nullable|string|max:500', 'kodedokter' => 'required',
             'jampraktek' => 'nullable|string|max:20', 'norm' => 'nullable|string|max:20', 'nohp' => 'nullable|string|max:20',
         ], [], ['nomorkartu' => 'nomor kartu', 'kodepoli' => 'kode poli', 'tanggalperiksa' => 'tanggal periksa', 'kodedokter' => 'kode dokter']);
-        if ($v->fails()) return self::fail($v->errors()->first());
+        if ($v->fails()) {
+            return self::fail($v->errors()->first());
+        }
 
         $tgl = $this->tanggal($in['tanggalperiksa']);
-        if (is_string($tgl)) return self::fail($tgl);
-        if ($tgl->lt(today())) return self::fail('Tanggal periksa tidak boleh tanggal yang sudah lewat.');
+        if (is_string($tgl)) {
+            return self::fail($tgl);
+        }
+        if ($tgl->lt(today())) {
+            return self::fail('Tanggal periksa tidak boleh tanggal yang sudah lewat.');
+        }
         $max = (int) config('bpjs.jkn_max_hari', 7);
-        if ($tgl->gt(today()->addDays($max))) return self::fail("Pengambilan antrean maksimal $max hari ke depan.");
-        if ($tgl->isSunday()) return self::fail('Faskes tidak melayani pada hari Minggu.');
+        if ($tgl->gt(today()->addDays($max))) {
+            return self::fail("Pengambilan antrean maksimal $max hari ke depan.");
+        }
+        if ($tgl->isSunday()) {
+            return self::fail('Faskes tidak melayani pada hari Minggu.');
+        }
 
         $dokter = Dokter::with('poli')->active()->where('kd_dokter_bpjs', (string) $in['kodedokter'])->first();
-        if (! $dokter || ! $dokter->poli?->is_active || $dokter->poli->kd_poli_bpjs !== (string) $in['kodepoli']) {
+        if (! $dokter || ! $dokter->poli?->is_active || $dokter->poli->eksekutif || $dokter->poli->igd || $dokter->poli->vk || $dokter->poli->fisio || $dokter->poli->mcu || $dokter->poli->ambulans || $dokter->poli->kd_poli_bpjs !== (string) $in['kodepoli']) {
             return self::fail('Jadwal dokter tidak ditemukan pada poli tersebut.');
         }
         if ($tgl->isToday() && preg_match('/-(\d{2}:\d{2})$/', (string) $dokter->jam_praktek, $m) && now()->format('H:i') >= $m[1]) {
@@ -83,21 +98,30 @@ class JknAntreanService
 
         $pasien = Pasien::where('no_kartu', $in['nomorkartu'])->first()
             ?? (! empty($in['nik']) ? Pasien::where('nik', $in['nik'])->first() : null);
-        if (! $pasien) return self::fail('Data pasien ini tidak ditemukan, silakan melakukan registrasi pasien baru.', 202);
+        if (! $pasien) {
+            return self::fail('Data pasien ini tidak ditemukan, silakan melakukan registrasi pasien baru.', 202);
+        }
 
         $penjamin = Penjamin::active()->where('jenis', 'bpjs')->first();
-        if (! $penjamin) return self::fail('Penjamin BPJS belum diatur di faskes.');
+        if (! $penjamin) {
+            return self::fail('Penjamin BPJS belum diatur di faskes.');
+        }
 
         try {
             $k = DB::transaction(function () use ($in, $tgl, $dokter, $pasien, $penjamin) {
                 Dokter::whereKey($dokter->id)->lockForUpdate()->first(); // serialisasi cek kuota & duplikat
+                Pasien::whereKey($pasien->id)->lockForUpdate()->first(); // urutan kunci sama dengan loket pendaftaran
 
                 $sudah = Kunjungan::where('pasien_id', $pasien->id)->whereDate('tanggal', $tgl)->where('status', '!=', 'batal')
                     ->whereHas('poli', fn ($q) => $q->where('kd_poli_bpjs', $in['kodepoli']))->exists();
-                if ($sudah) throw new \DomainException('Nomor antrean hanya dapat diambil 1 kali pada tanggal dan poli yang sama.');
+                if ($sudah) {
+                    throw new \DomainException('Nomor antrean hanya dapat diambil 1 kali pada tanggal dan poli yang sama.');
+                }
 
                 $terisi = Kunjungan::where('dokter_id', $dokter->id)->whereDate('tanggal', $tgl)->where('status', '!=', 'batal')->count();
-                if ($terisi >= $dokter->kuota_harian) throw new \DomainException('Kuota antrean dokter pada tanggal tersebut sudah penuh.');
+                if ($terisi >= $dokter->kuota_harian) {
+                    throw new \DomainException('Kuota antrean dokter pada tanggal tersebut sudah penuh.');
+                }
 
                 $pasien->update(array_filter([
                     'no_kartu' => $pasien->no_kartu ?: $in['nomorkartu'],
@@ -116,6 +140,7 @@ class JknAntreanService
         }
 
         $k->load('poli');
+
         return self::ok([
             'nomorantrean' => $k->kode_antrian,
             'angkaantrean' => $k->no_antrian,
@@ -130,10 +155,14 @@ class JknAntreanService
     public function sisa(string $nomorkartu, string $kodepoli, string $tanggal): array
     {
         $tgl = $this->tanggal($tanggal);
-        if (is_string($tgl)) return self::fail($tgl);
+        if (is_string($tgl)) {
+            return self::fail($tgl);
+        }
 
         $k = $this->cari($nomorkartu, $kodepoli, $tgl);
-        if (! $k) return self::fail('Antrean tidak ditemukan.');
+        if (! $k) {
+            return self::fail('Antrean tidak ditemukan.');
+        }
 
         return self::ok([
             'nomorantrean' => $k->kode_antrian,
@@ -151,14 +180,22 @@ class JknAntreanService
             'tanggalperiksa' => 'required|string', 'kodepoli' => 'required|string|max:5',
             'nomorkartu' => 'required|digits:13', 'alasan' => 'required|string|max:200',
         ], [], ['nomorkartu' => 'nomor kartu', 'kodepoli' => 'kode poli', 'tanggalperiksa' => 'tanggal periksa']);
-        if ($v->fails()) return self::fail($v->errors()->first());
+        if ($v->fails()) {
+            return self::fail($v->errors()->first());
+        }
 
         $tgl = $this->tanggal($in['tanggalperiksa']);
-        if (is_string($tgl)) return self::fail($tgl);
+        if (is_string($tgl)) {
+            return self::fail($tgl);
+        }
 
         $k = $this->cari($in['nomorkartu'], $in['kodepoli'], $tgl);
-        if (! $k) return self::fail('Antrean tidak ditemukan atau sudah dibatalkan.');
-        if (! in_array($k->status, ['menunggu', 'dipanggil'], true)) return self::fail('Pasien sudah dilayani, antrean tidak dapat dibatalkan.');
+        if (! $k) {
+            return self::fail('Antrean tidak ditemukan atau sudah dibatalkan.');
+        }
+        if (! in_array($k->status, ['menunggu', 'dipanggil'], true)) {
+            return self::fail('Pasien sudah dilayani, antrean tidak dapat dibatalkan.');
+        }
 
         $k->update(['status' => 'batal', 'bpjs_antrean_error' => 'Dibatalkan via Mobile JKN: '.$in['alasan']]);
         if ($k->bpjs_status !== null && $k->bpjs_status !== 'dibatalkan') {
@@ -180,16 +217,22 @@ class JknAntreanService
             'nama' => 'required|string|max:100', 'jeniskelamin' => 'required|in:L,P', 'tanggallahir' => 'required|string',
             'nohp' => 'nullable|string|max:20', 'alamat' => 'nullable|string|max:255',
         ], [], ['nomorkartu' => 'nomor kartu', 'jeniskelamin' => 'jenis kelamin', 'tanggallahir' => 'tanggal lahir']);
-        if ($v->fails()) return self::fail($v->errors()->first());
+        if ($v->fails()) {
+            return self::fail($v->errors()->first());
+        }
 
         $lahir = $this->tanggal($in['tanggallahir']);
-        if (is_string($lahir) || $lahir->gt(today())) return self::fail('Tanggal lahir tidak valid.');
+        if (is_string($lahir) || $lahir->gt(today())) {
+            return self::fail('Tanggal lahir tidak valid.');
+        }
 
         if (Pasien::where('no_kartu', $in['nomorkartu'])->orWhere('nik', $in['nik'])->exists()) {
             return self::fail('Data peserta sudah pernah dientrikan.');
         }
         $penjamin = Penjamin::active()->where('jenis', 'bpjs')->first();
-        if (! $penjamin) return self::fail('Penjamin BPJS belum diatur di faskes.');
+        if (! $penjamin) {
+            return self::fail('Penjamin BPJS belum diatur di faskes.');
+        }
 
         $rtrw = ! empty($in['rt']) || ! empty($in['rw']) ? 'RT '.($in['rt'] ?? '-').'/RW '.($in['rw'] ?? '-') : null;
         $alamat = collect([$in['alamat'] ?? null, $rtrw, $in['namakel'] ?? null, $in['namakec'] ?? null, $in['namadati2'] ?? null, $in['namaprop'] ?? null])
@@ -227,13 +270,17 @@ class JknAntreanService
     {
         $k = Kunjungan::with('poli')->where('poli_id', $poliId)->whereDate('tanggal', $tgl)
             ->whereNotNull('dipanggil_at')->where('status', '!=', 'batal')->latest('dipanggil_at')->first();
+
         return $k?->kode_antrian ?? '-';
     }
 
     private function tanggal(?string $t): Carbon|string
     {
-        if (! $t || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $t)) return 'Format tanggal tidak sesuai, gunakan yyyy-mm-dd.';
+        if (! $t || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $t)) {
+            return 'Format tanggal tidak sesuai, gunakan yyyy-mm-dd.';
+        }
         $d = rescue(fn () => Carbon::createFromFormat('!Y-m-d', $t), null, false);
+
         return $d && $d->format('Y-m-d') === $t ? $d : 'Tanggal tidak valid.';
     }
 }

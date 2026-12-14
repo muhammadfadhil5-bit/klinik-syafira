@@ -5,12 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\Bed;
 use App\Models\Dokter;
 use App\Models\Kunjungan;
+use App\Models\Obat;
 use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Poli;
 use App\Models\RawatInap;
 use App\Models\Ruang;
 use App\Models\SatuSehatLog;
+use App\Models\Tindakan;
+use App\Models\Vaksin;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatRawatInap;
 use App\Services\SatuSehat\SatuSehatService;
@@ -58,9 +61,9 @@ class SatuSehatController extends Controller
             'poli_tanpa_lokasi' => Poli::where('is_active', true)->whereNull('ss_location_id')->count(),
             'ruang_tanpa_lokasi' => $ranapAktif ? Ruang::where('is_active', true)->whereNull('ss_location_id')->count() : 0,
             'bed_tanpa_lokasi' => $ranapAktif ? Bed::whereNull('ss_location_id')->whereHas('ruang', fn ($q) => $q->where('is_active', true))->count() : 0,
-            'tindakan_tanpa_icd9' => \App\Models\Tindakan::where('is_active', true)->whereNull('icd9_kode')->count(),
-            'vaksin_tanpa_kfa' => \App\Models\Vaksin::where('is_active', true)->whereNull('kfa_kode')->count(),
-            'obat_tanpa_kfa' => \App\Models\Obat::where('is_active', true)->whereNull('kfa_kode')->count(),
+            'tindakan_tanpa_icd9' => Tindakan::where('is_active', true)->whereNull('icd9_kode')->count(),
+            'vaksin_tanpa_kfa' => Vaksin::where('is_active', true)->whereNull('kfa_kode')->count(),
+            'obat_tanpa_kfa' => Obat::where('is_active', true)->whereNull('kfa_kode')->count(),
         ];
 
         return view('satusehat.index', compact('kunjungans', 'ringkas', 'ringkasRanap', 'logs', 'tanggal', 'kesiapan', 'ranaps') + ['client' => $this->ss->client()]);
@@ -74,6 +77,7 @@ class SatuSehatController extends Controller
         } catch (SatuSehatException $e) {
             return back()->with('error', 'SATUSEHAT: '.$e->getMessage());
         }
+
         return back()->with('success', "Kunjungan {$kunjungan->pasien->nama} terkirim ke SATUSEHAT.");
     }
 
@@ -83,7 +87,12 @@ class SatuSehatController extends Controller
         $ok = $gagal = 0;
         Kunjungan::whereDate('tanggal', $tanggal)->whereIn('ss_status', ['belum', 'sebagian', 'gagal'])->orderBy('id')->limit(100)->get()
             ->each(function ($k) use (&$ok, &$gagal) {
-                try { $this->ss->kirimKunjungan($k); $ok++; } catch (SatuSehatException) { $gagal++; }
+                try {
+                    $this->ss->kirimKunjungan($k);
+                    $ok++;
+                } catch (SatuSehatException) {
+                    $gagal++;
+                }
             });
         if (Outlet::aktif()->rawat_inap) {
             $ss = app(SatuSehatRawatInap::class);
@@ -91,9 +100,15 @@ class SatuSehatController extends Controller
                 ->where(fn ($q) => $q->whereNull('ss_status')->orWhereIn('ss_status', ['belum', 'berjalan', 'sebagian', 'gagal']))
                 ->orderBy('id')->limit(50)->get()
                 ->each(function ($ri) use ($ss, &$ok, &$gagal) {
-                    try { $ss->kirim($ri); $ok++; } catch (SatuSehatException) { $gagal++; }
+                    try {
+                        $ss->kirim($ri);
+                        $ok++;
+                    } catch (SatuSehatException) {
+                        $gagal++;
+                    }
                 });
         }
+
         return back()->with($gagal ? 'error' : 'success', "Kirim SATUSEHAT: $ok berhasil, $gagal gagal.");
     }
 
@@ -143,31 +158,54 @@ class SatuSehatController extends Controller
             }
             $d->update(['nik' => $v ?: null, 'ihs_number' => $ihs ?: null]);
         }
+
         return back()->with('success', 'Pemetaan SATUSEHAT disimpan.');
     }
 
     /** Ambil IHS dokter / buat Location poli & ruang/bed rawat inap langsung dari halaman pemetaan. */
     public function sinkronReferensi(Request $request)
     {
-        $ok = []; $err = [];
+        $ok = [];
+        $err = [];
         foreach (Dokter::where('is_active', true)->whereNotNull('nik')->whereNull('ihs_number')->get() as $d) {
-            try { $this->ss->ihsPraktisi($d); $ok[] = $d->nama; } catch (SatuSehatException $e) { $err[] = $e->getMessage(); }
+            try {
+                $this->ss->ihsPraktisi($d);
+                $ok[] = $d->nama;
+            } catch (SatuSehatException $e) {
+                $err[] = $e->getMessage();
+            }
         }
         foreach (Poli::where('is_active', true)->whereNull('ss_location_id')->get() as $p) {
-            try { $this->ss->lokasi($p); $ok[] = $p->nama; } catch (SatuSehatException $e) { $err[] = $e->getMessage(); }
+            try {
+                $this->ss->lokasi($p);
+                $ok[] = $p->nama;
+            } catch (SatuSehatException $e) {
+                $err[] = $e->getMessage();
+            }
         }
         if (Outlet::aktif()->rawat_inap) {
             $ri = app(SatuSehatRawatInap::class);
             foreach (Ruang::where('is_active', true)->whereNull('ss_location_id')->get() as $r) {
-                try { $ri->lokasiRuang($r); $ok[] = 'ruang '.$r->nama; } catch (SatuSehatException $e) { $err[] = $e->getMessage(); }
+                try {
+                    $ri->lokasiRuang($r);
+                    $ok[] = 'ruang '.$r->nama;
+                } catch (SatuSehatException $e) {
+                    $err[] = $e->getMessage();
+                }
             }
             foreach (Bed::with('ruang')->whereNull('ss_location_id')->whereHas('ruang', fn ($q) => $q->where('is_active', true))->get() as $b) {
-                try { $ri->lokasiBed($b); $ok[] = 'bed '.$b->kode; } catch (SatuSehatException $e) { $err[] = $e->getMessage(); }
+                try {
+                    $ri->lokasiBed($b);
+                    $ok[] = 'bed '.$b->kode;
+                } catch (SatuSehatException $e) {
+                    $err[] = $e->getMessage();
+                }
             }
         }
         if ($err) {
             return back()->with('error', implode(' ', array_slice($err, 0, 3)));
         }
+
         return back()->with('success', $ok ? 'Berhasil: '.implode(', ', $ok).'.' : 'Semua sudah terpetakan.');
     }
 
@@ -179,6 +217,7 @@ class SatuSehatController extends Controller
         } catch (SatuSehatException $e) {
             return back()->with('error', 'SATUSEHAT: '.$e->getMessage());
         }
+
         return back()->with('success', "IHS Number {$pasien->nama}: {$pasien->ihs_number}");
     }
 }

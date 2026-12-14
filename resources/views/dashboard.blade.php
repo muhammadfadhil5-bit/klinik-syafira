@@ -28,7 +28,7 @@
             <div class="card-body"><div class="h-64"><canvas id="trenChart"></canvas></div></div>
         </div>
         <div class="card">
-            <div class="card-head"><div class="card-title">Antrean per poli</div><a href="{{ route('antrean.index') }}" class="text-xs font-semibold text-brand-600 hover:underline">Kelola →</a></div>
+            <div class="card-head"><div class="card-title">Antrean per poli</div>@if(auth()->user()->hasRole('pendaftaran', 'perawat', 'dokter'))<a href="{{ route('antrean.index') }}" class="text-xs font-semibold text-brand-600 hover:underline">Kelola →</a>@endif</div>
             <div class="divide-y divide-slate-100">
                 @forelse($perPoli as $p)
                     <div class="flex items-center gap-3 px-5 py-3.5">

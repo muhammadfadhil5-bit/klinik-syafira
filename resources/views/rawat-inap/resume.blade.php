@@ -1,7 +1,7 @@
 <x-layouts.print :title="'Resume Pulang '.$ri->pasien->nama">
     <div class="mx-auto my-6 max-w-3xl bg-white p-10 text-sm shadow print:my-0 print:p-0 print:shadow-none">
         <div class="flex items-start justify-between border-b-2 border-slate-800 pb-3">
-            <div><div class="text-lg font-extrabold text-brand-700">{{ $klinik['nama'] }}</div><div class="text-xs text-slate-500">{{ $klinik['alamat'] }} · {{ $klinik['telepon'] }}</div></div>
+            <div class="flex items-center gap-3"><x-logo-outlet class="size-12" /><div><div class="text-lg font-extrabold text-brand-700">{{ $klinik['nama'] }}</div><div class="text-xs text-slate-500">{{ $klinik['alamat'] }} · {{ $klinik['telepon'] }}</div></div></div>
             <div class="text-right"><div class="text-xl font-black">RESUME MEDIS PULANG</div><div class="font-mono text-xs">{{ $ri->no_ranap }}</div></div>
         </div>
         <table class="mt-4 w-full">

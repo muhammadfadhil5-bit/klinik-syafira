@@ -116,19 +116,28 @@ class RevisiFarmasiKasirTest extends TestCase
         $this->actingAs($apoteker)->put("/farmasi/{$k->resep->id}/revisi", [
             'resep' => [['obat_id' => $this->obatB->id, 'qty' => 99, 'aturan_pakai' => '2 x 1']],
             'alasan' => 'Ganti obat',
+            'dokter_penyetuju_id' => $this->dokter->id,
         ])->assertSessionHasErrors('resep');
+
+        // Penggantian obat tanpa persetujuan dokter ditolak
+        $this->actingAs($apoteker)->put("/farmasi/{$k->resep->id}/revisi", [
+            'resep' => [['obat_id' => $this->obatB->id, 'qty' => 10, 'aturan_pakai' => '2 x 1']],
+            'alasan' => 'Ganti obat',
+        ])->assertSessionHasErrors('dokter_penyetuju_id');
 
         // Substitusi obat A -> obat B (10 x 1.000 = 10.000) + catatan
         $this->actingAs($apoteker)->put("/farmasi/{$k->resep->id}/revisi", [
             'resep' => [['obat_id' => $this->obatB->id, 'qty' => 10, 'aturan_pakai' => '2 x 1 sesudah makan']],
             'catatan' => 'Substitusi sesuai persetujuan dokter',
             'alasan' => 'Pasien alergi paracetamol',
+            'dokter_penyetuju_id' => $this->dokter->id,
         ])->assertSessionHas('success');
 
         $k->refresh()->load('resep.items');
         $this->assertSame($this->obatB->id, $k->resep->items->first()->obat_id);
         $this->assertEquals(10000, (float) $k->resep->items->sum('subtotal'));
         $this->assertDatabaseHas('revisi_transaksis', ['kunjungan_id' => $k->id, 'bagian' => 'resep', 'alasan' => 'Pasien alergi paracetamol']);
+        $this->assertSame($this->dokter->nama, RevisiTransaksi::where('kunjungan_id', $k->id)->latest('id')->first()->sesudah['disetujui_dokter']);
 
         // Kasir memproses bayar dengan nominal obat baru (50rb + 60rb + 10rb + 5rb = 125.000)
         $this->actingAs($this->user('kasir'))->post("/kasir/{$k->id}", ['metode' => 'tunai', 'bayar' => 125000])->assertRedirect();
@@ -163,26 +172,32 @@ class RevisiFarmasiKasirTest extends TestCase
 
         $this->actingAs($kasir)->get("/kasir/{$k->id}")
             ->assertOk()
-            ->assertSee('Revisi Resep & Tindakan', false);
+            ->assertSee('Revisi Penjamin & Tarif', false);
 
-        // Revisi penjamin, tambah tindakan dengan tarif khusus, ubah resep
+        // Kasir tidak boleh menambah tindakan (isi rekam medis dokter)
         $this->actingAs($kasir)->put("/kasir/{$k->id}/revisi", [
             'penjamin_id' => $this->asuransi->id,
             'tindakan' => [
                 ['tindakan_id' => $this->txA->id, 'qty' => 1, 'tarif' => 50000],
                 ['tindakan_id' => $this->txB->id, 'qty' => 1, 'tarif' => 25000],
             ],
-            'resep' => [
-                ['obat_id' => $this->obatA->id, 'qty' => 6, 'aturan_pakai' => '3 x 1'],
-                ['obat_id' => $this->obatB->id, 'qty' => 4, 'aturan_pakai' => '2 x 1'],
-            ],
-            'alasan' => 'Tambah cek gula darah & sesuaikan resep pasien',
+            'alasan' => 'Tambah cek gula darah',
+        ])->assertSessionHasErrors('tindakan');
+
+        // Kasir tidak bisa mengubah resep: field resep diabaikan
+        // Revisi penjamin & tarif tindakan diperbolehkan
+        $this->actingAs($kasir)->put("/kasir/{$k->id}/revisi", [
+            'penjamin_id' => $this->asuransi->id,
+            'tindakan' => [['tindakan_id' => $this->txA->id, 'qty' => 1, 'tarif' => 50000]],
+            'resep' => [['obat_id' => $this->obatB->id, 'qty' => 4, 'aturan_pakai' => '2 x 1']],
+            'alasan' => 'Pasien pakai asuransi, tarif nebulizer paket',
         ])->assertRedirect("/kasir/{$k->id}");
 
         $k->refresh()->load(['tindakans', 'resep.items']);
         $this->assertSame($this->asuransi->id, $k->penjamin_id);
-        $this->assertEquals(75000, (float) $k->tindakans->sum('subtotal'));
-        $this->assertEquals(7000, (float) $k->resep->items->sum('subtotal'));
+        $this->assertEquals(50000, (float) $k->tindakans->sum('subtotal'));
+        $this->assertEquals(5000, (float) $k->resep->items->sum('subtotal'), 'Resep dokter tidak berubah');
+        $this->assertSame($this->obatA->id, $k->resep->items->first()->obat_id);
 
         // Bayar dengan jasa konsul disesuaikan menjadi 0 (kontrol gratis) & biaya admin 0
         $this->actingAs($kasir)->post("/kasir/{$k->id}", [
@@ -196,9 +211,9 @@ class RevisiFarmasiKasirTest extends TestCase
         $p = $k->fresh()->pembayaran;
         $this->assertEquals(0, (float) $p->biaya_konsul);
         $this->assertEquals(0, (float) $p->biaya_admin);
-        $this->assertEquals(82000, (float) $p->total);
+        $this->assertEquals(55000, (float) $p->total);
         $this->assertEquals(50000, (float) $p->ditanggung_penjamin);
-        $this->assertEquals(32000, (float) $p->bayar);
+        $this->assertEquals(5000, (float) $p->bayar);
         $this->assertSame(2, RevisiTransaksi::where('kunjungan_id', $k->id)->count());
     }
 
@@ -217,12 +232,12 @@ class RevisiFarmasiKasirTest extends TestCase
             ->assertOk()
             ->assertSee('Revisi Pembayaran '.$p->no_invoice);
 
-        // Revisi sebelum obat diserahkan: ubah obat ke Ibuprofen 10x1000 (10.000), diskon 5.000, metode QRIS (bank)
-        // Subtotal baru = 50rb + 60rb + 10rb + 5rb = 125rb - diskon 5rb = 120rb (QRIS)
+        // Revisi: tarif nebulizer naik ke 65.000, diskon 5.000, metode QRIS (bank). Resep tidak bisa diubah kasir.
+        // Subtotal baru = 50rb + 65rb + 5rb + 5rb = 125rb - diskon 5rb = 120rb (QRIS)
         $this->actingAs($kasir)->put("/kasir/pembayaran/{$p->id}/revisi", [
             'penjamin_id' => $this->umum->id,
             'tindakan_form' => 1,
-            'tindakan' => [['tindakan_id' => $this->txA->id, 'qty' => 1, 'tarif' => 60000]],
+            'tindakan' => [['tindakan_id' => $this->txA->id, 'qty' => 1, 'tarif' => 65000]],
             'resep_form' => 1,
             'resep' => [['obat_id' => $this->obatB->id, 'qty' => 10, 'aturan_pakai' => '2 x 1']],
             'biaya_konsul' => 50000,
@@ -235,14 +250,15 @@ class RevisiFarmasiKasirTest extends TestCase
 
         $p->refresh();
         $this->assertSame('qris', $p->metode);
-        $this->assertEquals(10000, (float) $p->biaya_obat);
+        $this->assertEquals(5000, (float) $p->biaya_obat, 'Resep dokter tidak berubah oleh kasir');
+        $this->assertEquals(65000, (float) $p->biaya_tindakan);
         $this->assertEquals(5000, (float) $p->diskon);
         $this->assertEquals(120000, (float) $p->total);
 
         // Akuntansi: kas kembali 0, bank = 120.000, pend_obat = 10.000, diskon = 5.000, semua jurnal & neraca balance
         $this->assertEquals(0, $this->saldo('kas'));
         $this->assertEquals(120000, $this->saldo('bank'));
-        $this->assertEquals(10000, $this->saldo('pend_obat'));
+        $this->assertEquals(5000, $this->saldo('pend_obat'));
         $this->assertEquals(-5000, $this->saldo('diskon'), 'Akun kontra pendapatan bersaldo debit (negatif)');
         $this->assertSame(0, DB::table('jurnal_details')->select('jurnal_id')->groupBy('jurnal_id')->havingRaw('ABS(SUM(debit) - SUM(kredit)) > 0.01')->count());
         $nr = (new LaporanKeuangan([Outlet::aktif()->id]))->neraca(today()->toDateString());
