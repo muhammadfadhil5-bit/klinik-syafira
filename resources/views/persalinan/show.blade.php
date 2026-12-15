@@ -136,6 +136,7 @@
                     <x-field name="hpht" label="HPHT" type="date" :value="$p->hpht?->format('Y-m-d')" class="col-span-3" />
                     <x-field name="ketuban" label="Ketuban" type="select" :options="['utuh' => 'Utuh', 'pecah' => 'Pecah']" x-model="ketuban" class="col-span-3" />
                     <div x-show="ketuban==='pecah'" x-cloak class="col-span-3"><x-field name="ketuban_pecah_at" label="Pecah pukul" type="datetime-local" :value="$p->ketuban_pecah_at?->format('Y-m-d\TH:i')" /></div>
+                    <x-field name="kala1_at" label="Mulai kala I (his teratur)" type="datetime-local" :value="$p->kala1_at?->format('Y-m-d\TH:i')" class="col-span-3" />
                 </div>
                 <div class="flex justify-end border-t border-slate-100 p-3"><button class="btn btn-secondary btn-sm">Simpan</button></div>
             </form>

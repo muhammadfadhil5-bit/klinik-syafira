@@ -22,6 +22,7 @@ use App\Services\RevisiPelayanan;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatRawatInap;
 use App\Services\Tarif;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -185,6 +186,17 @@ class RawatInapController extends Controller
         });
 
         $this->sinkronSatuSehat($ri);
+
+        // Kunjungan asal yang sudah terkirim: susulkan permintaan rawat inapnya. Gagal kirim tidak menghentikan admisi.
+        $satusehat = app(SatuSehatService::class);
+        $asal = $ri->kunjungan_id ? Kunjungan::find($ri->kunjungan_id) : null;
+        if ($satusehat->autoSync() && $asal?->ss_encounter_id) {
+            try {
+                $satusehat->kirimKunjungan($asal);
+            } catch (SatuSehatException $e) {
+                session()->flash('warning', 'Admisi tersimpan, tetapi pengiriman kunjungan asal ke SATUSEHAT gagal: '.$e->getMessage());
+            }
+        }
 
         return redirect()->route('rawat-inap.show', $ri)->with('success', "Pasien diterima rawat inap — {$ri->no_ranap}, bed {$ri->bed->kode}.");
     }

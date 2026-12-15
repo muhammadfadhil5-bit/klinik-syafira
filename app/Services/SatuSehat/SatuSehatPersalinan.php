@@ -6,9 +6,9 @@ use App\Models\Kunjungan;
 
 /**
  * Data persalinan ibu (Playbook INC bab 4–5): Observation usia kehamilan, waktu lahir, gravida, para, abortus,
- * cara persalinan, dan waktu mulai kala II–IV.
- * Belum dikirim: kala I (yang dicatat waktu masuk, bukan mulai persalinan), cara sungsang (tidak ada kodenya),
- * keadaan ibu & penolong (daftar kode di lampiran belum ada), serta seluruh data bayi.
+ * cara persalinan, keadaan ibu, penolong, dan waktu mulai kala I–IV (kala I dari isian "Mulai kala I", bukan waktu masuk).
+ * Belum dikirim: cara sungsang (tidak ada kodenya),
+ * keadaan ibu selain "baik", serta seluruh data bayi.
  */
 class SatuSehatPersalinan
 {
@@ -43,6 +43,7 @@ class SatuSehatPersalinan
         $waktu = fn ($t) => $t ? ['valueDateTime' => $t->toIso8601String()] : null;
         $angka = fn (?int $n) => $n === null ? null : ['valueInteger' => $n];
         $cara = self::CARA[$p->jenis_persalinan] ?? null;
+        $pilihan = fn (string $kode, string $nama) => ['valueCodeableConcept' => ['coding' => [['system' => self::SNOMED, 'code' => $kode, 'display' => $nama]]]];
 
         $daftar = [
             'usia_kehamilan' => [self::LOINC, '18185-9', 'Gestational age', $p->hpht
@@ -51,8 +52,17 @@ class SatuSehatPersalinan
             'gravida' => [self::LOINC, '11996-6', '[#] Pregnancies', $angka($p->gravida)],
             'para' => [self::LOINC, '11977-6', '[#] Parity', $angka($p->para)],
             'abortus' => [self::LOINC, '69043-8', 'Other pregnancy outcomes #', $angka($p->abortus)],
+            // Lampiran 1 & 2 INC
+            'keadaan_ibu' => [self::SNOMED, '249197004', 'Postpartum condition of mother', $p->keadaan_ibu === 'baik'
+                ? $pilihan('102514002', 'Well female adult') : null],
+            'penolong' => [self::CLINICAL_TERM, 'OC000013', 'Penolong Persalinan', match (true) {
+                (bool) $p->penolong?->hasRole('bidan') => $pilihan('309453006', 'Registered midwife'),
+                (bool) $p->penolong?->hasRole('dokter') => $pilihan('309343006', 'Physician Occupation'),
+                default => null,
+            }],
             'cara' => [self::LOINC, '57071-3', 'Obstetric delivery method', $cara
                 ? ['valueCodeableConcept' => ['coding' => [['system' => self::SNOMED, 'code' => $cara[0], 'display' => $cara[1]]]]] : null],
+            'kala1' => [self::SNOMED, '249120008', 'Onset of labor first stage', $waktu($p->kala1_at)],
             'kala2' => [self::SNOMED, '249160009', 'Onset of labor second stage', $waktu($p->lengkap_at)],
             'kala3' => [self::CLINICAL_TERM, 'OC000018', 'Onset Kala III', $waktu($p->lahir_at)],
             'kala4' => [self::CLINICAL_TERM, 'OC000019', 'Onset Kala IV', $waktu($p->plasenta_at)],
@@ -80,6 +90,9 @@ class SatuSehatPersalinan
             $simpan($ids);
         }
 
-        return $p->jenis_persalinan === 'sungsang' ? ['cara persalinan sungsang (tidak ada kodenya)'] : [];
+        return array_values(array_filter([
+            $p->jenis_persalinan === 'sungsang' ? 'cara persalinan sungsang (tidak ada kodenya)' : null,
+            in_array($p->keadaan_ibu, ['komplikasi', 'meninggal'], true) ? 'keadaan ibu (tidak ada padanan yang pasti)' : null,
+        ]));
     }
 }

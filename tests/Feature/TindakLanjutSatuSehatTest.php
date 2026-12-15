@@ -111,4 +111,19 @@ class TindakLanjutSatuSehatTest extends TestCase
     {
         $this->selesai($this->rujuk(null))->assertSessionHasErrors('rujukan.tujuan_perawatan');
     }
+
+    public function test_pasien_poli_yang_dirawat_inapkan_mengirim_permintaan_dan_spri(): void
+    {
+        $this->selesai(['tindak_lanjut' => 'pulang'])->assertSessionHasNoErrors();
+        $k = $this->kunjungan->fresh();
+        \App\Models\RawatInap::create(['outlet_id' => $k->outlet_id, 'no_ranap' => 'RI-UJI', 'pasien_id' => $k->pasien_id, 'kunjungan_id' => $k->id, 'penjamin_id' => $k->penjamin_id,
+            'dokter_id' => $k->dokter_id, 'asal' => 'poli', 'diagnosa_masuk' => 'Demam', 'masuk_at' => now(), 'status' => 'dirawat']);
+
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k);
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k->fresh());
+
+        $this->assertSame(['737481003', 'spri'], array_map(fn ($s) => $s['code']['coding'][0]['code'], $this->payload('ServiceRequest')));
+        $puts = $this->payload('Encounter', 'PUT');
+        $this->assertArrayNotHasKey('hospitalization', end($puts));
+    }
 }

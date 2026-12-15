@@ -65,6 +65,7 @@
                         </div>
                     @endforeach
                     <div x-show="jenis_kasus==='trauma'" x-cloak><x-field name="mekanisme" label="Mekanisme cedera" :value="$t->mekanisme" /></div>
+                    <x-field name="exposure" label="E — Exposure (hasil pemeriksaan tubuh terbuka: luka, memar, suhu tubuh, dan sebagainya)" :value="$t->exposure" />
                 </div>
             </div>
 
@@ -108,6 +109,16 @@
                     <button type="button" x-show="pilihManual" @click="pilihManual = false" class="text-xs font-semibold text-brand-600">Ikuti saran sistem</button>
                     <div x-show="lebihRingan" x-cloak>
                         <x-field name="alasan_level" label="Alasan memilih level lebih ringan" :value="$t->alasan_level" required />
+                    </div>
+                    <div>
+                        <span class="label">Kategori triase (warna)</span>
+                        <div class="flex flex-wrap gap-2">
+                            @foreach(\App\Models\IgdTriase::WARNA as $v => [$l])
+                                <label class="cursor-pointer rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-200 has-checked:bg-brand-50 has-checked:text-brand-700 has-checked:ring-brand-400">
+                                    <input type="radio" name="warna_triase" value="{{ $v }}" @checked(old('warna_triase', $t->warna_triase) === $v) class="sr-only">{{ $l }}</label>
+                            @endforeach
+                        </div>
+                        @error('warna_triase')<p class="error">{{ $message }}</p>@enderror
                     </div>
                     @error('alasan_level')<p class="error">{{ $message }}</p>@enderror
                     @error('level')<p class="error">{{ $message }}</p>@enderror

@@ -7,6 +7,7 @@ use App\Models\Kunjungan;
 use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Poli;
+use App\Models\RawatInap;
 use Illuminate\Support\Carbon;
 
 /**
@@ -129,7 +130,7 @@ class SatuSehatService
 
     public function kirimKunjungan(Kunjungan $k): Kunjungan
     {
-        $k->loadMissing(['pasien', 'dokter', 'poli', 'pemeriksaan', 'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'imunisasis.vaksin', 'skrining', 'triase', 'persalinan']);
+        $k->loadMissing(['pasien', 'dokter', 'poli', 'pemeriksaan', 'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'imunisasis.vaksin', 'skrining', 'triase', 'persalinan', 'mcu']);
         if (! $k->pemeriksaan?->isFinal()) {
             throw new SatuSehatException('Rekam medis kunjungan ini belum difinalisasi.');
         }
@@ -216,7 +217,7 @@ class SatuSehatService
             }
 
             // 4. Encounter finished + diagnosis (dikirim ulang bila keputusan akhir IGD berubah)
-            $disposisi = $k->poli?->igd ? $k->triase?->disposisi : null;
+            $disposisi = $k->poli?->igd ? $k->triase?->disposisi : ($this->dirawatInap($k) ? 'rawat_inap' : null);
             if (($ids['disposisi'] ?? null) !== $disposisi) {
                 unset($ids['finished']);
             }
@@ -467,6 +468,9 @@ class SatuSehatService
 
             // 11. Riwayat penyakit pribadi, keluarga, dan pengobatan (berkode) dari asesmen awal
             $this->kirimRiwayat($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
+            $this->kirimPsikologis($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
+            $this->kirimFisik($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
+            $this->kirimEdukasi($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
 
             // 12. Hasil laboratorium yang sudah divalidasi
             array_push($lewati, ...(new SatuSehatLab($this->client))->kirim($k, [
@@ -477,7 +481,11 @@ class SatuSehatService
             array_push($lewati, ...(new SatuSehatPersalinan($this->client))->kirim($k, $ids, ['subject' => $ref['subject'], 'encounter' => $enc, 'dokter' => $dokter],
                 fn (array $baru) => $this->simpan($k, $baru)));
 
-            // 14. Triase IGD
+            // 14. Isian khusus MCU
+            (new SatuSehatMcu($this->client))->kirim($k, $ids, ['subject' => $ref['subject'], 'encounter' => $enc, 'dokter' => $dokter],
+                fn (array $baru) => $this->simpan($k, $baru));
+
+            // 15. Triase IGD
             if ($k->poli?->igd) {
                 (new SatuSehatIgd($this->client))->kirim($k, $ids, ['subject' => $ref['subject'], 'encounter' => $enc, 'dokter' => $dokter, 'org' => $this->org()],
                     fn (array $baru) => $this->simpan($k, $baru));
@@ -623,7 +631,7 @@ class SatuSehatService
             'period' => ['start' => $tiba->toIso8601String()] + ($status === 'finished' ? ['end' => $selesai->toIso8601String()] : []),
             'statusHistory' => $history,
             'serviceProvider' => ['reference' => 'Organization/'.$this->org()],
-        ] + ($status === 'finished' ? ($k->poli?->igd ? $this->caraKeluarIgd($k) : $this->caraKeluar($k)) : []) + $ref;
+        ] + ($status === 'finished' ? ($k->poli?->igd ? $this->caraKeluarIgd($k) : ($this->dirawatInap($k) ? [] : $this->caraKeluar($k))) : []) + $ref;
     }
 
     /** Playbook bab 3 (anamnesis) & contoh Postman resmi "03. Anamnesis". */
@@ -680,12 +688,126 @@ class SatuSehatService
         }
     }
 
+    /**
+     * Status psikologis dari asesmen awal (Playbook rawat jalan, bab Status Psikologis): Observation LOINC 8693-4, satu per
+     * pilihan. Pilihan tanpa kode resmi ("Kecenderungan bunuh diri", "Tenang" data lama) hanya disimpan di aplikasi.
+     */
+    private function kirimPsikologis(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, Carbon $waktu): void
+    {
+        $data = $k->asesmenAwal()->first()?->data['psikososial'] ?? [];
+        $pada = $waktu->toIso8601String();
+        foreach ((array) ($data['psikologis'] ?? []) as $pilihan) {
+            $kode = config("satusehat_psikologis.$pilihan");
+            if (! $kode || ! empty($ids['psikologis'][$kode[0]])) {
+                continue;
+            }
+            $nilai = ['coding' => [['system' => 'http://snomed.info/sct', 'code' => $kode[0], 'display' => $kode[1]]]];
+            if ($pilihan === 'Lain-lain' && ($teks = trim((string) ($data['psikologis_ket'] ?? ''))) !== '') {
+                $nilai['text'] = $teks;
+            }
+            $res = $this->client->post('Observation', [
+                'resourceType' => 'Observation',
+                'status' => 'final',
+                'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/observation-category', 'code' => 'survey', 'display' => 'Survey']]]],
+                'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => '8693-4', 'display' => 'Mental Status']]],
+                'subject' => $subject,
+                'encounter' => $enc,
+                'performer' => [$dokter],
+                'effectiveDateTime' => $pada,
+                'issued' => $pada,
+                'valueCodeableConcept' => $nilai,
+            ], $k->id);
+            if (! $res->ok() || ! $res->id()) {
+                throw new SatuSehatException("Status psikologis $pilihan: ".$res->error());
+            }
+            $ids['psikologis'][$kode[0]] = $res->id();
+            $this->simpan($k, $ids);
+        }
+    }
+
+    /**
+     * Pemeriksaan fisik Head to Toe dari asesmen awal (Playbook rawat jalan, bab Pemeriksaan Fisik): satu Observation naratif per
+     * bagian tubuh yang punya kode resmi (config/satusehat_fisik.php). Kulit dan data lama "ekstremitas" hanya disimpan di aplikasi.
+     */
+    private function kirimFisik(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, Carbon $waktu): void
+    {
+        $data = $k->asesmenAwal()->first()?->data['fisik'] ?? [];
+        $pada = $waktu->toIso8601String();
+        foreach (config('satusehat_fisik') as $isian => [$loinc, $nama]) {
+            $hasil = $data[$isian] ?? null;
+            if ($hasil === null || ! empty($ids['fisik'][$isian])) {
+                continue;
+            }
+            $ket = trim((string) ($data[$isian.'_ket'] ?? ''));
+            $res = $this->client->post('Observation', [
+                'resourceType' => 'Observation',
+                'status' => 'final',
+                'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/observation-category', 'code' => 'exam', 'display' => 'Exam']]]],
+                'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => $loinc, 'display' => $nama]]],
+                'subject' => $subject,
+                'encounter' => $enc,
+                'performer' => [$dokter],
+                'effectiveDateTime' => $pada,
+                'issued' => $pada,
+                'valueString' => $hasil === 'Tidak normal' && $ket !== '' ? "Tidak normal: $ket" : $hasil,
+            ], $k->id);
+            if (! $res->ok() || ! $res->id()) {
+                throw new SatuSehatException("Pemeriksaan fisik $isian: ".$res->error());
+            }
+            $ids['fisik'][$isian] = $res->id();
+            $this->simpan($k, $ids);
+        }
+    }
+
+    /**
+     * Edukasi yang sudah diberikan (Playbook rawat jalan, bab 21): Procedure kategori Education dengan kode KPTL 10913 + kode SNOMED
+     * per topik (config/satusehat_edukasi.php). Hanya bila "Edukasi sudah diberikan" dijawab ya; topik tanpa kode resmi tidak dikirim.
+     */
+    private function kirimEdukasi(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, Carbon $waktu): void
+    {
+        $edukasi = $k->asesmenAwal()->first()?->data['edukasi'] ?? [];
+        if (($edukasi['diberikan'] ?? null) !== 'ya') {
+            return;
+        }
+        $pada = $waktu->toIso8601String();
+        foreach ((array) ($edukasi['kebutuhan'] ?? []) as $topik) {
+            $kode = config("satusehat_edukasi.$topik");
+            if (! $kode || ! empty($ids['edukasi'][$kode[0]])) {
+                continue;
+            }
+            $res = $this->client->post('Procedure', [
+                'resourceType' => 'Procedure',
+                'status' => 'completed',
+                'category' => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => '409073007', 'display' => 'Education']]],
+                'code' => ['coding' => [
+                    ['system' => 'http://terminology.kemkes.go.id/CodeSystem/kptl', 'code' => '10913', 'display' => 'Edukasi Kesehatan Individu'],
+                    ['system' => 'http://snomed.info/sct', 'code' => $kode[0], 'display' => $kode[1]],
+                ]],
+                'subject' => $subject,
+                'encounter' => $enc,
+                'performedDateTime' => $pada,
+                'performer' => [['actor' => $dokter]],
+            ], $k->id);
+            if (! $res->ok() || ! $res->id()) {
+                throw new SatuSehatException("Edukasi $topik: ".$res->error());
+            }
+            $ids['edukasi'][$kode[0]] = $res->id();
+            $this->simpan($k, $ids);
+        }
+    }
+
     /** Cara keluar rawat jalan (Playbook bab 26–27): dirujuk, atau pulang atas persetujuan dokter. */
     private function caraKeluar(Kunjungan $k): array
     {
         [$kode, $nama] = $k->pemeriksaan->tindak_lanjut === 'rujuk' ? ['other-hcf', 'Other healthcare facility'] : ['home', 'Home'];
 
         return ['hospitalization' => ['dischargeDisposition' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/discharge-disposition', 'code' => $kode, 'display' => $nama]]]]];
+    }
+
+    /** Kunjungan poli yang pasiennya lalu diadmisi ("Rawat inapkan pasien"). */
+    private function dirawatInap(Kunjungan $k): bool
+    {
+        return RawatInap::where('kunjungan_id', $k->id)->exists();
     }
 
     /** Playbook IGD bab 26–27. Rawat inap tidak punya kode cara keluar. */
@@ -720,7 +842,7 @@ class SatuSehatService
         // IGD memakai keputusan akhir (disposisi), bukan tindak lanjut di layar pemeriksaan
         $rencana = $k->poli?->igd
             ? ['rawat_inap' => 'rawat_inap', 'rujuk' => 'rujuk'][$k->triase?->disposisi ?? ''] ?? null
-            : $k->pemeriksaan->tindak_lanjut;
+            : ($this->dirawatInap($k) ? 'rawat_inap' : $k->pemeriksaan->tindak_lanjut);
         if (! in_array($rencana, ['kontrol', 'rujuk', 'rawat_inap'], true)) {
             return [];
         }

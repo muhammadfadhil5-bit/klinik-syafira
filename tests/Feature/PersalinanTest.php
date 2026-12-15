@@ -197,7 +197,7 @@ class PersalinanTest extends TestCase
         config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
         $this->dokter->update(['nik' => '3201000000000011']);
         $p = $this->datang(['nik' => '3201000000000123']);
-        $p->update(['lengkap_at' => now(), 'lahir_at' => now(), 'plasenta_at' => now(), 'jenis_persalinan' => 'spontan']);
+        $p->update(['kala1_at' => now()->subHours(6), 'lengkap_at' => now(), 'lahir_at' => now(), 'plasenta_at' => now(), 'jenis_persalinan' => 'spontan', 'keadaan_ibu' => 'baik', 'penolong_id' => $this->bidan->id]);
 
         $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$p->kunjungan_id}", [
             'aksi' => 'selesai', 'tindak_lanjut' => 'pulang',
@@ -208,9 +208,24 @@ class PersalinanTest extends TestCase
 
         $kode = fn () => \App\Models\SatuSehatLog::where('method', 'POST')->where('endpoint', 'like', 'Observation%')->get()
             ->map(fn ($l) => json_decode($l->request, true)['code']['coding'][0]['code'])->all();
-        $this->assertEqualsCanonicalizing(['18185-9', '93857-1', '11996-6', '11977-6', '69043-8', '57071-3', '249160009', 'OC000018', 'OC000019'], $kode());
+        $this->assertEqualsCanonicalizing(['18185-9', '93857-1', '11996-6', '11977-6', '69043-8', '57071-3', '249120008', '249160009', 'OC000018', 'OC000019', '249197004', 'OC000013'], $kode());
 
         app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k->fresh());
-        $this->assertCount(9, $kode());
+        $this->assertCount(12, $kode());
+    }
+
+    public function test_waktu_mulai_kala_satu_tersimpan_dan_tidak_boleh_setelah_pembukaan_lengkap(): void
+    {
+        $p = $this->datang();
+        $isi = ['gravida' => 2, 'para' => 1, 'abortus' => 0, 'ketuban' => 'utuh'];
+
+        $this->actingAs($this->bidan)->put("/persalinan/{$p->id}/obstetri", $isi + ['kala1_at' => now()->subHours(5)->format('Y-m-d H:i')])->assertSessionHasNoErrors();
+        $this->assertNotNull($p->fresh()->kala1_at);
+
+        $this->actingAs($this->bidan)->put("/persalinan/{$p->id}/obstetri", $isi + ['kala1_at' => now()->addHour()->format('Y-m-d H:i')])->assertSessionHasErrors('kala1_at');
+
+        $p->update(['lengkap_at' => now()->subHours(2)]);
+        $this->actingAs($this->bidan)->put("/persalinan/{$p->id}/obstetri", $isi + ['kala1_at' => now()->subHour()->format('Y-m-d H:i')])
+            ->assertSessionHasErrors(['kala1_at' => 'Waktu mulai kala I tidak boleh setelah pembukaan lengkap.']);
     }
 }

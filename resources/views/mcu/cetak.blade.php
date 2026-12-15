@@ -38,7 +38,15 @@
                 <div class="border-b border-slate-800 pb-1 text-xs font-bold uppercase">Pemeriksaan fisik</div>
                 <table class="mt-1 w-full text-xs"><tbody class="divide-y divide-slate-100 align-top">
                     @foreach(\App\Models\McuPemeriksaan::FISIK as $kode => [$label, $satuan])
-                        @php $v = $fisik[$kode] ?? null; @endphp
+                        @php
+                            $v = $fisik[$kode] ?? null;
+                            if ($kode === 'gigi' && ! empty($fisik['gigi_kondisi'])) {
+                                $v = collect($fisik['gigi_kondisi'])->map(fn ($x) => config("satusehat_mcu.gigi.$x.0"))->join(', ').($v ? ' — '.$v : '');
+                            }
+                            if ($kode === 'pendengaran' && (! empty($fisik['pendengaran_kanan']) || ! empty($fisik['pendengaran_kiri']))) {
+                                $v = 'Kanan: '.(config('satusehat_mcu.pendengaran.'.($fisik['pendengaran_kanan'] ?? '').'.0') ?? '—').'; kiri: '.(config('satusehat_mcu.pendengaran.'.($fisik['pendengaran_kiri'] ?? '').'.0') ?? '—').($v ? ' — '.$v : '');
+                            }
+                        @endphp
                         <tr><td class="w-40 py-0.5 text-slate-500">{{ $label }}</td><td>{{ $v === null ? '—' : ($kode === 'buta_warna' ? (\App\Models\McuPemeriksaan::BUTA_WARNA[$v] ?? $v) : $v.(in_array($kode, ['tinggi', 'berat', 'lingkar_perut', 'nadi', 'respirasi', 'suhu'], true) ? ' '.$satuan : ($kode === 'td' ? ' mmHg' : ''))) }}</td></tr>
                     @endforeach
                     @if($imt)<tr><td class="py-0.5 text-slate-500">IMT</td><td>{{ $imt['nilai'] }} kg/m² ({{ $imt['kategori'] }})</td></tr>@endif

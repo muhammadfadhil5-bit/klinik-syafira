@@ -143,8 +143,10 @@ class PersalinanController extends Controller
             'hpht' => 'nullable|date|before:today',
             'ketuban' => 'required|in:utuh,pecah',
             'ketuban_pecah_at' => 'nullable|required_if:ketuban,pecah|date|before_or_equal:now',
-        ], ['para.lt' => 'Para harus lebih kecil dari gravida.', 'ketuban_pecah_at.required_if' => 'Isi waktu ketuban pecah.'], ['hpht' => 'HPHT']);
-        $persalinan->update($data + ['hpl' => Persalinan::hitungHpl($data['hpht'] ?? null), 'ketuban_pecah_at' => $data['ketuban'] === 'pecah' ? $data['ketuban_pecah_at'] : null]);
+            'kala1_at' => ['nullable', 'date', 'before_or_equal:now', $persalinan->lengkap_at ? 'before_or_equal:'.$persalinan->lengkap_at->toDateTimeString() : 'date'],
+        ], ['para.lt' => 'Para harus lebih kecil dari gravida.', 'ketuban_pecah_at.required_if' => 'Isi waktu ketuban pecah.',
+            'kala1_at.before_or_equal' => 'Waktu mulai kala I tidak boleh setelah pembukaan lengkap.'], ['hpht' => 'HPHT']);
+        $persalinan->update($data + ['kala1_at' => $data['kala1_at'] ?? null, 'hpl' => Persalinan::hitungHpl($data['hpht'] ?? null), 'ketuban_pecah_at' => $data['ketuban'] === 'pecah' ? $data['ketuban_pecah_at'] : null]);
 
         return back()->with('success', 'Data obstetri disimpan.');
     }

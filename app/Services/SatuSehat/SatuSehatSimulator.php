@@ -106,7 +106,7 @@ class SatuSehatSimulator
                 default => null,
             },
             'Procedure' => ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') ? 'encounter wajib'
-                : (($d['code']['coding'][0]['code'] ?? '') === '225390008' ? null
+                : (in_array($d['code']['coding'][0]['code'] ?? '', ['225390008'], true) || ($d['category']['coding'][0]['code'] ?? '') === '409073007' ? null
                 : (($d['code']['coding'][0]['system'] ?? '') !== 'http://hl7.org/fhir/sid/icd-9-cm' ? 'code harus ICD-9-CM'
                 : (! preg_match('/^\d{2}(\.\d{1,2})?$/', $d['code']['coding'][0]['code'] ?? '') ? 'kode ICD-9-CM tidak valid' : null))),
             'Medication' => ($d['code']['coding'][0]['system'] ?? '') !== 'http://sys-ids.kemkes.go.id/kfa' ? 'code harus KFA'

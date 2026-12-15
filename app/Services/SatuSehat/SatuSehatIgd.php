@@ -10,7 +10,7 @@ use Illuminate\Support\Carbon;
  * Triase & gawat darurat (Playbook Pelayanan IGD bab 3): Observation kedatangan, level triase (CTAS),
  * penilaian ABC, tanda vital saat triase, Procedure triase, dan Composition "Triage note".
  * Belum dikirim karena belum ada padanan resminya: warna triase, ABCDE bagian D & E, surat pengantar
- * rujukan, kendaraan selain ambulans, dan GCS.
+ * rujukan, kendaraan selain ambulans, dan GCS. Skala nyeri triase dikirim sebagai NRS (0–10).
  */
 class SatuSehatIgd
 {
@@ -86,7 +86,18 @@ class SatuSehatIgd
                 $komponen[] = ['code' => $kode(self::LOINC, $loinc, $nama), 'valueString' => $opsi[$t->$kolom]];
             }
         }
+        // D (Disability) = GCS yang dicatat di layar triase; E (Exposure) = catatan pemeriksaan tubuh terbuka
+        if ($t->gcs() !== null) {
+            $komponen[] = ['code' => $kode(self::LOINC, '101720-1', 'Disability status'), 'valueString' => "GCS {$t->gcs()} (E{$t->gcs_e} V{$t->gcs_v} M{$t->gcs_m})"];
+        }
+        if (trim((string) $t->exposure) !== '') {
+            $komponen[] = ['code' => $kode(self::LOINC, '104964-2', 'Exposure description Narrative'), 'valueString' => trim($t->exposure)];
+        }
         $abc = $komponen ? $post('abcde', 'Observation', $obs('exam', $kode(self::KEMKES, 'TK000316', 'Penilaian ABCDE'), $waktu) + ['component' => $komponen], 'penilaian ABCDE') : null;
+
+        // Kategori triase (warna) bila petugas memilihnya
+        $warna = isset(IgdTriase::WARNA[$t->warna_triase]) ? $post('warna_triase', 'Observation', $obs('exam', $kode(self::SNOMED, '273887006', 'Triage index'), $waktu)
+            + ['valueCodeableConcept' => $kode(self::SNOMED, IgdTriase::WARNA[$t->warna_triase][1], IgdTriase::WARNA[$t->warna_triase][2])], 'kategori triase') : null;
 
         // Tanda vital saat triase (pengukuran tersendiri, bukan yang di layar dokter)
         $vital = [];
@@ -97,6 +108,15 @@ class SatuSehatIgd
             [$loinc, $display, $unit, $tampil] = SatuSehatService::VITAL[$kunci];
             $vital[] = $post("vital_$kunci", 'Observation', $obs('vital-signs', $kode(self::LOINC, $loinc, $display), $waktu)
                 + ['valueQuantity' => ['value' => $t->$kolom + 0, 'unit' => $tampil, 'system' => 'http://unitsofmeasure.org', 'code' => $unit]], $display);
+        }
+
+        // Asesmen nyeri (bab 5): skala NRS dikirim dulu, lalu Observation "Pain" merujuknya
+        $nyeri = [];
+        if ($t->nyeri !== null) {
+            $anggota = $t->nyeri > 0 ? [$post('skala_nyeri', 'Observation', $obs('survey', $kode(self::SNOMED, '1172399009', 'Numeric rating scale score'), $waktu)
+                + ['valueInteger' => (int) $t->nyeri], 'skala nyeri')] : [];
+            $nyeri = [$post('nyeri', 'Observation', $obs('survey', $kode(self::SNOMED, '22253000', 'Pain'), $waktu)
+                + ['valueBoolean' => $t->nyeri > 0] + ($anggota ? ['hasMember' => $anggota] : []), 'nyeri'), ...$anggota];
         }
 
         $prosedur = $post('prosedur', 'Procedure', [
@@ -121,7 +141,7 @@ class SatuSehatIgd
         if ($vital) {
             $section[] = $bagian('Tanda Vital', $kode(self::LOINC, '8716-3', 'Vital signs'), $vital);
         }
-        $section[] = $bagian('Triase', $kode(self::LOINC, '11283-9', 'Acuity assessment'), [$ctas, $prosedur]);
+        $section[] = $bagian('Triase', $kode(self::LOINC, '11283-9', 'Acuity assessment'), [$ctas, ...($warna ? [$warna] : []), ...$nyeri, $prosedur]);
         if ($t->disposisi) {
             $section[] = $bagian('Rencana / Disposisi IGD', $kode(self::LOINC, '11302-7', 'ED disposition'), [['reference' => $ref['encounter']['reference']]]);
         }

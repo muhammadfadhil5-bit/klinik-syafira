@@ -178,7 +178,7 @@ class McuTest extends TestCase
         $this->actingAs($this->dokterUser)->get('/mcu')->assertNotFound();
     }
 
-    private function validasiDenganSatuSehat(string $nik): McuPemeriksaan
+    private function validasiDenganSatuSehat(string $nik, array $fisikTambahan = []): McuPemeriksaan
     {
         config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
         $this->dokter->update(['nik' => '3201000000000011']);
@@ -187,7 +187,7 @@ class McuTest extends TestCase
         $p->update(['nik' => $nik]);
         $this->daftar([$p], $this->umum)->assertSessionHasNoErrors();
         $m = McuPemeriksaan::latest('id')->firstOrFail();
-        $this->actingAs($this->user('perawat'))->put("/mcu/{$m->id}", ['fisik' => ['tinggi' => 170, 'berat' => 70, 'td' => '120/80']])->assertSessionHasNoErrors();
+        $this->actingAs($this->user('perawat'))->put("/mcu/{$m->id}", ['fisik' => ['tinggi' => 170, 'berat' => 70, 'td' => '120/80'] + $fisikTambahan])->assertSessionHasNoErrors();
         $this->selesaikanPenunjang($m->kunjungan);
         $this->assertSame(0, SatuSehatLog::count());
         $this->actingAs($this->dokterUser)->post("/mcu/{$m->id}/validasi", ['kategori' => 'fit'])->assertSessionHasNoErrors();
@@ -200,6 +200,46 @@ class McuTest extends TestCase
         $k = $this->validasiDenganSatuSehat('3201000000000123')->kunjungan;
 
         $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $this->assertEqualsCanonicalizing(['sistol', 'diastol', 'berat_badan', 'tinggi_badan'], array_keys($k->ss_resources['observation']));
+        $this->assertEqualsCanonicalizing(['imt', 'keperluan'], array_keys($k->ss_resources['mcu']));
+    }
+
+    public function test_keperluan_gigi_dan_pendengaran_dikirim_dengan_kode_resmi(): void
+    {
+        $m = $this->validasiDenganSatuSehat('3201000000000123', ['gigi_kondisi' => ['karies', 'kalkulus'], 'pendengaran_kanan' => 'normal', 'pendengaran_kiri' => 'campur_ringan']);
+        $k = $m->kunjungan;
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $this->assertEqualsCanonicalizing(['imt', 'keperluan', 'gigi_karies', 'gigi_kalkulus', 'dengar_kanan', 'dengar_kiri'], array_keys($k->ss_resources['mcu']));
+
+        $badan = fn (string $kode) => SatuSehatLog::where('method', 'POST')->where('endpoint', 'like', 'Observation%')->get()
+            ->map(fn ($l) => json_decode($l->request, true))->first(fn ($d) => ($d['code']['coding'][0]['code'] ?? '') === $kode);
+        $this->assertSame('TK000660', $badan('TK000659')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('survey', $badan('TK000659')['category'][0]['coding'][0]['code']);
+        $this->assertSame('245543004', $badan('278544002')['bodySite']['coding'][0]['code']);
+        $this->assertSame('TK000700', collect(SatuSehatLog::where('method', 'POST')->get())->map(fn ($l) => json_decode($l->request, true))
+            ->first(fn ($d) => ($d['code']['coding'][0]['code'] ?? '') === 'TK000698' && ($d['bodySite']['coding'][0]['code'] ?? '') === '89644007')['valueCodeableConcept']['coding'][0]['code']);
+
+        $mulai = SatuSehatLog::where('method', 'POST')->count();
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k->fresh());
+        $this->assertSame($mulai, SatuSehatLog::where('method', 'POST')->count());
+    }
+
+    public function test_keperluan_tanpa_padanan_resmi_dikirim_sebagai_lain_lain_dengan_tulisan(): void
+    {
+        config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
+        $m = $this->validasiDenganSatuSehat('3201000000000123');
+        $m->update(['keperluan' => 'sekolah']);
+        $k = $m->kunjungan->fresh();
+        $ss = $k->ss_resources;
+        unset($ss['mcu']['keperluan']);
+        $k->update(['ss_resources' => $ss]);
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k->fresh());
+
+        $d = SatuSehatLog::where('method', 'POST')->get()->map(fn ($l) => json_decode($l->request, true))
+            ->filter(fn ($d) => ($d['code']['coding'][0]['code'] ?? '') === 'TK000659')->last();
+        $this->assertSame('74964007', $d['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('Sekolah / kuliah', $d['note'][0]['text']);
     }
 
     public function test_gagal_kirim_satusehat_tidak_membatalkan_validasi_mcu(): void

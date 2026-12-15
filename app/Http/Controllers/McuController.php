@@ -159,6 +159,11 @@ class McuController extends Controller
         $rules['fisik.berat'] = 'nullable|numeric|between:2,300';
         $rules['fisik.td'] = ['nullable', 'regex:/^\d{2,3}\/\d{2,3}$/'];
         $rules['fisik.buta_warna'] = 'nullable|in:'.implode(',', array_keys(McuPemeriksaan::BUTA_WARNA));
+        $rules['fisik.gigi_kondisi'] = 'nullable|array';
+        $rules['fisik.gigi_kondisi.*'] = 'in:'.implode(',', array_keys(config('satusehat_mcu.gigi')));
+        foreach (['kanan', 'kiri'] as $sisi) {
+            $rules["fisik.pendengaran_$sisi"] = 'nullable|in:'.implode(',', array_keys(config('satusehat_mcu.pendengaran')));
+        }
         $data = $request->validate($rules, ['fisik.td.regex' => 'Format tekanan darah: 120/80.'], ['fisik.tinggi' => 'tinggi badan', 'fisik.berat' => 'berat badan']);
 
         $mcu->update([
@@ -200,8 +205,11 @@ class McuController extends Controller
                 'tekanan_darah' => $m->fisik['td'] ?? null, 'nadi' => $m->fisik['nadi'] ?? null, 'suhu' => $m->fisik['suhu'] ?? null,
                 'respirasi' => $m->fisik['respirasi'] ?? null, 'berat_badan' => $m->fisik['berat'] ?? null, 'tinggi_badan' => $m->fisik['tinggi'] ?? null,
                 'subjektif' => collect($m->anamnesis ?? [])->map(fn ($v, $f) => McuPemeriksaan::ANAMNESIS[$f].': '.$v)->join("\n") ?: 'Medical check-up',
-                'objektif' => collect($m->fisik ?? [])->except(['td', 'nadi', 'suhu', 'respirasi', 'berat', 'tinggi'])
-                    ->map(fn ($v, $f) => McuPemeriksaan::FISIK[$f][0].': '.$v)->join("\n").($imt ? "\nIMT {$imt['nilai']} ({$imt['kategori']})" : ''),
+                'objektif' => collect($m->fisik ?? [])->except(['td', 'nadi', 'suhu', 'respirasi', 'berat', 'tinggi', 'gigi_kondisi', 'pendengaran_kanan', 'pendengaran_kiri'])
+                    ->map(fn ($v, $f) => McuPemeriksaan::FISIK[$f][0].': '.$v)
+                    ->when($m->fisik['gigi_kondisi'] ?? null, fn ($c, $g) => $c->prepend('Gigi: '.collect($g)->map(fn ($x) => config("satusehat_mcu.gigi.$x.0"))->join(', '), 'gigi_kondisi'))
+                    ->when(($m->fisik['pendengaran_kanan'] ?? null) || ($m->fisik['pendengaran_kiri'] ?? null), fn ($c) => $c->prepend('Pendengaran kanan: '.(config('satusehat_mcu.pendengaran.'.($m->fisik['pendengaran_kanan'] ?? '').'.0') ?? '—').'; kiri: '.(config('satusehat_mcu.pendengaran.'.($m->fisik['pendengaran_kiri'] ?? '').'.0') ?? '—'), 'pendengaran_sisi'))
+                    ->join("\n").($imt ? "\nIMT {$imt['nilai']} ({$imt['kategori']})" : ''),
                 'asesmen' => 'Kesimpulan MCU: '.McuPemeriksaan::KATEGORI[$data['kategori']][0].($data['temuan'] ?? null ? "\n".$data['temuan'] : ''),
                 'plan' => $data['saran'] ?? null, 'tindak_lanjut' => 'pulang', 'user_id' => auth()->id(),
             ]);

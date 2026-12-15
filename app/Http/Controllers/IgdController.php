@@ -149,6 +149,8 @@ class IgdController extends Controller
             'spo2' => 'nullable|integer|between:0,100',
             'nyeri' => 'nullable|integer|between:0,10',
             'level' => 'required|integer|in:0,1,2,3,4,5',
+            'warna_triase' => 'nullable|in:'.implode(',', array_keys(IgdTriase::WARNA)),
+            'exposure' => 'nullable|string|max:500',
             'alasan_level' => 'nullable|string|max:255',
         ], [], ['gcs_e' => 'GCS mata', 'gcs_v' => 'GCS verbal', 'gcs_m' => 'GCS motorik', 'td_sistolik' => 'sistolik', 'td_diastolik' => 'diastolik', 'spo2' => 'SpO₂']);
 

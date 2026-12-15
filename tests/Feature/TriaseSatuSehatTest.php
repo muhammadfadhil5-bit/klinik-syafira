@@ -44,7 +44,8 @@ class TriaseSatuSehatTest extends TestCase
     {
         $this->actingAs($this->user('perawat'))->put("/igd/{$this->kunjungan->id}/triase", [
             'jenis_kasus' => 'non_trauma', 'airway' => 'bebas', 'breathing' => 'distres_ringan', 'circulation' => 'normal',
-            'gcs_e' => 4, 'gcs_v' => 5, 'gcs_m' => 6, 'td_sistolik' => 150, 'td_diastolik' => 95, 'nadi' => 100, 'level' => 2,
+            'gcs_e' => 4, 'gcs_v' => 5, 'gcs_m' => 6, 'td_sistolik' => 150, 'td_diastolik' => 95, 'nadi' => 100, 'nyeri' => 7, 'level' => 2,
+            'warna_triase' => 'kuning', 'exposure' => 'Memar di dada kiri',
         ])->assertSessionHasNoErrors();
         $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
             'aksi' => 'selesai', 'tindak_lanjut' => 'pulang',
@@ -69,10 +70,18 @@ class TriaseSatuSehatTest extends TestCase
 
         $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
         $kode = array_map(fn ($o) => $o['code']['coding'][0]['code'], $this->payload('Observation'));
-        foreach (['74286-6', '75910-0', 'TK000316', '8480-6', '8462-4', '8867-4'] as $wajib) {
+        foreach (['74286-6', '75910-0', 'TK000316', '22253000', '1172399009', '8480-6', '8462-4', '8867-4'] as $wajib) {
             $this->assertContains($wajib, $kode);
         }
         $this->assertSame('225390008', $this->payload('Procedure')[0]['code']['coding'][0]['code']);
+
+        $obs = collect($this->payload('Observation'));
+        $abcde = $obs->first(fn ($o) => $o['code']['coding'][0]['code'] === 'TK000316');
+        $komponen = collect($abcde['component'])->mapWithKeys(fn ($c) => [$c['code']['coding'][0]['code'] => $c['valueString']]);
+        $this->assertSame('GCS 15 (E4 V5 M6)', $komponen['101720-1']);
+        $this->assertSame('Memar di dada kiri', $komponen['104964-2']);
+        $warna = $obs->first(fn ($o) => $o['code']['coding'][0]['code'] === '273887006');
+        $this->assertSame(['371244009', 'Yellow', 'exam'], [$warna['valueCodeableConcept']['coding'][0]['code'], $warna['valueCodeableConcept']['coding'][0]['display'], $warna['category'][0]['coding'][0]['code']]);
         $dokumen = $this->payload('Composition')[0];
         $this->assertSame('75500-9', $dokumen['type']['coding'][0]['code']);
         $this->assertContains('11283-9', array_map(fn ($s) => $s['code']['coding'][0]['code'], $dokumen['section']));

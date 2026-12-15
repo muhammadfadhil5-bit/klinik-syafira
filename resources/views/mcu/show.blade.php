@@ -52,6 +52,21 @@
                         @foreach(\App\Models\McuPemeriksaan::FISIK as $kode => [$label, $petunjuk])
                             @if($kode === 'buta_warna')
                                 <x-field :name="'fisik['.$kode.']'" :label="$label" type="select" :options="['' => '—'] + \App\Models\McuPemeriksaan::BUTA_WARNA" :value="$f($kode)" />
+                            @elseif($kode === 'gigi')
+                                <div class="sm:col-span-3">
+                                    <span class="label">Gigi &amp; mulut</span>
+                                    <div class="flex flex-wrap gap-2">
+                                        @foreach(config('satusehat_mcu.gigi') as $pil => $c)
+                                            <label class="cursor-pointer rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ring-slate-200 has-checked:bg-brand-50 has-checked:text-brand-700 has-checked:ring-brand-300">
+                                                <input type="checkbox" name="fisik[gigi_kondisi][]" value="{{ $pil }}" class="sr-only" @checked(in_array($pil, (array) old('fisik.gigi_kondisi', $m->fisik['gigi_kondisi'] ?? []), true))>{{ $c[0] }}</label>
+                                        @endforeach
+                                    </div>
+                                    <x-field name="fisik[gigi]" label="Keterangan gigi & mulut" :value="$f('gigi')" placeholder="Temuan lain (opsional)" class="mt-2" />
+                                </div>
+                            @elseif($kode === 'pendengaran')
+                                <x-field name="fisik[pendengaran_kanan]" label="Pendengaran telinga kanan" type="select" :options="['' => '—'] + array_map(fn ($c) => $c[0], config('satusehat_mcu.pendengaran'))" :value="$f('pendengaran_kanan')" />
+                                <x-field name="fisik[pendengaran_kiri]" label="Pendengaran telinga kiri" type="select" :options="['' => '—'] + array_map(fn ($c) => $c[0], config('satusehat_mcu.pendengaran'))" :value="$f('pendengaran_kiri')" />
+                                <x-field name="fisik[pendengaran]" label="Keterangan pendengaran" :value="$f('pendengaran')" placeholder="Temuan lain (opsional)" />
                             @else
                                 <x-field :name="'fisik['.$kode.']'" :label="$label" :value="$f($kode)" :placeholder="$petunjuk ?: 'Normal / temuan'"
                                          :required="in_array($kode, ['tinggi', 'berat', 'td'], true)" />

@@ -111,4 +111,74 @@ class RiwayatSatuSehatTest extends TestCase
         $this->actingAs($this->user('dokter'))->getJson('/lookup/riwayat?jenis=rpd&q=asthma')->assertOk()->assertJsonFragment(['kode' => '161527007']);
         $this->actingAs($this->user('dokter'))->getJson('/lookup/riwayat?jenis=rpk&q=hypertens')->assertOk()->assertJsonFragment(['kode' => '160357008']);
     }
+
+    public function test_status_psikologis_dikirim_sesuai_kode_resmi_dan_data_lama_tidak(): void
+    {
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => ['psikososial' => [
+                'psikologis' => ['Cemas', 'Lain-lain', 'Kecenderungan bunuh diri', 'Tenang', 'Bukan opsi'], 'psikologis_ket' => 'Sulit tidur',
+            ]],
+        ])->assertSessionHasNoErrors();
+
+        $obs = collect($this->payload('Observation'))->where('code.coding.0.code', '8693-4')->values();
+        $this->assertSame(['48694002', '74964007'], $obs->pluck('valueCodeableConcept.coding.0.code')->all());
+        $this->assertSame('survey', $obs[0]['category'][0]['coding'][0]['code']);
+        $this->assertSame('Sulit tidur', $obs[1]['valueCodeableConcept']['text']);
+        $this->assertSame(['Cemas', 'Lain-lain', 'Kecenderungan bunuh diri', 'Tenang'], $this->kunjungan->asesmenAwal->fresh()->data['psikososial']['psikologis']);
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+
+        $this->actingAs($this->user('admin'))->post("/satusehat/kunjungan/{$this->kunjungan->id}");
+        $this->assertCount(2, collect($this->payload('Observation'))->where('code.coding.0.code', '8693-4'));
+    }
+
+    public function test_pemeriksaan_fisik_dikirim_per_bagian_tubuh_dan_data_lama_tidak(): void
+    {
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => ['fisik' => [
+                'kepala' => 'Normal', 'leher' => 'Tidak normal', 'leher_ket' => 'KGB membesar', 'tungkai_bawah' => 'Normal',
+                'kulit' => 'Normal', 'ekstremitas' => 'Tidak normal', 'ekstremitas_ket' => 'Data lama',
+            ]],
+        ])->assertSessionHasNoErrors();
+
+        $obs = collect($this->payload('Observation'))->filter(fn ($o) => str_starts_with($o['code']['coding'][0]['display'] ?? '', 'Physical findings'))->keyBy('code.coding.0.code');
+        $this->assertEqualsCanonicalizing(['10199-8', '11411-6', '11389-4'], $obs->keys()->all());
+        $this->assertSame('Tidak normal: KGB membesar', $obs['11411-6']['valueString']);
+        $this->assertSame(['exam', 'Normal'], [$obs['10199-8']['category'][0]['coding'][0]['code'], $obs['10199-8']['valueString']]);
+        $this->assertSame('Tidak normal', $this->kunjungan->asesmenAwal->fresh()->data['fisik']['ekstremitas']);
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+
+        $this->actingAs($this->user('admin'))->post("/satusehat/kunjungan/{$this->kunjungan->id}");
+        $this->assertCount(3, collect($this->payload('Observation'))->filter(fn ($o) => str_starts_with($o['code']['coding'][0]['display'] ?? '', 'Physical findings')));
+    }
+
+    public function test_edukasi_dikirim_bila_sudah_diberikan_dan_hanya_topik_berkode(): void
+    {
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => ['edukasi' => [
+                'kebutuhan' => ['Obat-obatan', 'Diet / nutrisi', 'Tanda bahaya'], 'diberikan' => 'ya', 'penerima' => 'Pasien',
+            ]],
+        ])->assertSessionHasNoErrors();
+
+        $edu = collect($this->payload('Procedure'))->where('category.coding.0.code', '409073007')->values();
+        $this->assertSame(['967006', '61310001'], $edu->map(fn ($p) => $p['code']['coding'][1]['code'])->all());
+        $this->assertSame(['10913', 'http://terminology.kemkes.go.id/CodeSystem/kptl'], [$edu[0]['code']['coding'][0]['code'], $edu[0]['code']['coding'][0]['system']]);
+        $this->assertSame('ya', $this->kunjungan->asesmenAwal->fresh()->data['edukasi']['diberikan']);
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+
+        $this->actingAs($this->user('admin'))->post("/satusehat/kunjungan/{$this->kunjungan->id}");
+        $this->assertCount(2, collect($this->payload('Procedure'))->where('category.coding.0.code', '409073007'));
+    }
+
+    public function test_edukasi_belum_diberikan_tidak_dikirim(): void
+    {
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => ['edukasi' => ['kebutuhan' => ['Obat-obatan'], 'diberikan' => 'tidak']],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame([], collect($this->payload('Procedure'))->where('category.coding.0.code', '409073007')->all());
+    }
 }

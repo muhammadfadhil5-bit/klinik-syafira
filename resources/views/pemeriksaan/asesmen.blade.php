@@ -56,6 +56,7 @@
                 <div x-show="buka" class="mt-3 space-y-3">
                     @foreach($bagian['item'] as $k => $item)
                         @continue(($item['khusus'] ?? null) && $item['khusus'] !== $p->jenis_kelamin)
+                        @continue($item['lama'] ?? false)
                         @php
                             $nama = "asesmen_awal[$b][$k]";
                             $opsi = isset($item['opsi']) ? (array_is_list($item['opsi']) ? $item['opsi'] : array_keys($item['opsi'])) : [];
@@ -92,19 +93,22 @@
                                         @endforeach
                                     </div>
                                 @else
-                                    <input name="{{ $nama }}" list="{{ $listId }}" :value="nilai('{{ $b }}', '{{ $k }}') ?? ''" @input="set('{{ $b }}', '{{ $k }}', $event.target.value)" class="input py-1.5" placeholder="Ketik atau pilih saran…" autocomplete="off">
+                                    <x-input-saran :name="$nama" :b="$b" :k="$k" :saran="$item['saran'] ?? []" />
                                 @endif
 
                                 @php $berkode = $b === 'riwayat' && array_key_exists($k, Asesmen::DAFTAR_KODE); @endphp
                                 @if(! $berkode && (($item['ket'] ?? false) || ($item['tipe'] === 'teks' && isset($item['saran']))))
                                     @if($item['ket'] ?? false)
-                                        <input name="asesmen_awal[{{ $b }}][{{ $k }}_ket]" list="{{ $listId }}" :value="nilai('{{ $b }}', '{{ $k }}_ket') ?? ''" @input="set('{{ $b }}', '{{ $k }}_ket', $event.target.value)"
-                                               x-show="{{ $item['tipe'] === 'yt' ? "nilai('$b', '$k') === 'ya'" : "nilai('$b', '$k') === 'Tidak normal'" }}" x-cloak
-                                               class="input py-1.5" placeholder="{{ $item['tipe'] === 'yt' ? 'Sebutkan…' : 'Temuan…' }}" autocomplete="off">
+                                        @php
+                                            $tampilKet = match ($item['tipe']) {
+                                                'yt' => "nilai('$b', '$k') === 'ya'",
+                                                'multi' => "(nilai('$b', '$k') ?? []).includes('Lain-lain')",
+                                                default => "nilai('$b', '$k') === 'Tidak normal'",
+                                            };
+                                        @endphp
+                                        <x-input-saran :name="'asesmen_awal['.$b.']['.$k.'_ket]'" :b="$b" :k="$k.'_ket'" :saran="$item['saran'] ?? []"
+                                                       :placeholder="in_array($item['tipe'], ['yt', 'multi'], true) ? 'Sebutkan…' : 'Temuan…'" :show="$tampilKet" />
                                     @endif
-                                    @isset($item['saran'])
-                                        <datalist id="{{ $listId }}">@foreach($item['saran'] as $s)<option value="{{ $s }}"></option>@endforeach</datalist>
-                                    @endisset
                                 @endif
 
                                 {{-- Satu kotak: yang dipilih dari daftar dikirim ke SATUSEHAT, ketikan lain hanya jadi catatan --}}

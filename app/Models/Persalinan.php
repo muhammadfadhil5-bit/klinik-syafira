@@ -44,12 +44,12 @@ class Persalinan extends Model
     public const LAJU_PEMBUKAAN = 1;
 
     protected $fillable = ['outlet_id', 'kunjungan_id', 'masuk_at', 'cara_datang', 'rujukan_dari', 'gravida', 'para', 'abortus', 'hpht', 'hpl',
-        'ketuban', 'ketuban_pecah_at', 'status', 'lengkap_at', 'lahir_at', 'plasenta_at', 'plasenta_lengkap', 'laserasi', 'perdarahan_ml',
+        'ketuban', 'ketuban_pecah_at', 'kala1_at', 'status', 'lengkap_at', 'lahir_at', 'plasenta_at', 'plasenta_lengkap', 'laserasi', 'perdarahan_ml',
         'jenis_persalinan', 'keadaan_ibu', 'disposisi', 'catatan', 'selesai_at', 'penolong_id'];
 
     protected function casts(): array
     {
-        return ['masuk_at' => 'datetime', 'hpht' => 'date', 'hpl' => 'date', 'ketuban_pecah_at' => 'datetime', 'lengkap_at' => 'datetime',
+        return ['masuk_at' => 'datetime', 'hpht' => 'date', 'hpl' => 'date', 'ketuban_pecah_at' => 'datetime', 'kala1_at' => 'datetime', 'lengkap_at' => 'datetime',
             'lahir_at' => 'datetime', 'plasenta_at' => 'datetime', 'selesai_at' => 'datetime', 'plasenta_lengkap' => 'boolean'];
     }
 

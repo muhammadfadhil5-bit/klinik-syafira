@@ -61,7 +61,7 @@ class Asesmen extends Model
                 'haid' => ['label' => 'Hari pertama haid terakhir / hamil', 'tipe' => 'teks', 'khusus' => 'P', 'saran' => ['Tidak hamil', 'Hamil trimester I', 'Hamil trimester II', 'Hamil trimester III', 'Menopause']],
             ]],
             'psikososial' => ['judul' => 'Psikologis, sosial, ekonomi & spiritual', 'item' => [
-                'psikologis' => ['label' => 'Status psikologis', 'tipe' => 'multi', 'wajib' => true, 'opsi' => ['Tenang', 'Cemas', 'Takut', 'Marah', 'Sedih', 'Kecenderungan bunuh diri']],
+                'psikologis' => ['label' => 'Status psikologis', 'tipe' => 'multi', 'wajib' => true, 'ket' => true, 'opsi' => ['Tidak ada kelainan', 'Cemas', 'Takut', 'Marah', 'Sedih', 'Lain-lain', 'Kecenderungan bunuh diri'], 'opsi_lama' => ['Tenang']],
                 'mental' => ['label' => 'Status mental', 'tipe' => 'pilih', 'wajib' => true, 'opsi' => ['Sadar & orientasi baik', 'Ada masalah perilaku', 'Perilaku kekerasan']],
                 'tinggal' => ['label' => 'Tinggal bersama', 'tipe' => 'pilih', 'opsi' => ['Keluarga', 'Sendiri', 'Panti / asrama', 'Lainnya']],
                 'hubungan_keluarga' => ['label' => 'Hubungan dengan keluarga', 'tipe' => 'pilih', 'opsi' => ['Baik', 'Tidak baik']],
@@ -82,11 +82,16 @@ class Asesmen extends Model
             'fisik' => ['judul' => 'Pemeriksaan fisik', 'item' => [
                 'keadaan_umum' => ['label' => 'Keadaan umum', 'tipe' => 'pilih', 'wajib' => true, 'opsi' => ['Baik', 'Sedang', 'Lemah', 'Buruk']],
                 'kesadaran' => ['label' => 'Kesadaran', 'tipe' => 'pilih', 'wajib' => true, 'opsi' => ['Compos mentis', 'Apatis', 'Somnolen', 'Sopor', 'Koma']],
-                'kepala' => ['label' => 'Kepala & leher', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Konjungtiva anemis', 'Sklera ikterik', 'Faring hiperemis', 'Tonsil membesar T2/T2', 'Pembesaran KGB leher']],
+                'kepala' => ['label' => 'Kepala', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Konjungtiva anemis', 'Sklera ikterik', 'Faring hiperemis', 'Tonsil membesar T2/T2']],
+                'leher' => ['label' => 'Leher', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Pembesaran KGB leher', 'Pembesaran tiroid', 'Kaku kuduk']],
                 'thoraks' => ['label' => 'Thoraks (jantung & paru)', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Ronkhi basah kasar', 'Wheezing', 'Murmur sistolik', 'Vesikuler menurun']],
                 'abdomen' => ['label' => 'Abdomen', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Nyeri tekan epigastrium', 'Nyeri tekan McBurney', 'Bising usus meningkat', 'Hepatomegali', 'Distensi']],
-                'ekstremitas' => ['label' => 'Ekstremitas', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Akral dingin', 'Edema tungkai', 'CRT > 2 detik', 'Luka terbuka']],
+                'lengan_atas' => ['label' => 'Lengan atas', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Edema', 'Nyeri', 'Luka terbuka']],
+                'lengan_bawah' => ['label' => 'Lengan bawah', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Edema', 'Nyeri', 'Luka terbuka']],
+                'tungkai_atas' => ['label' => 'Tungkai atas', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Edema', 'Nyeri', 'Luka terbuka']],
+                'tungkai_bawah' => ['label' => 'Tungkai bawah', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Edema tungkai', 'Akral dingin', 'CRT > 2 detik']],
                 'kulit' => ['label' => 'Kulit', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Ruam makulopapular', 'Turgor menurun', 'Ptekie', 'Pruritus']],
+                'ekstremitas' => ['label' => 'Ekstremitas', 'lama' => true, 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Akral dingin', 'Edema tungkai', 'CRT > 2 detik', 'Luka terbuka']],
             ]],
             'edukasi' => ['judul' => 'Kebutuhan edukasi', 'item' => [
                 'bahasa' => ['label' => 'Bahasa sehari-hari', 'tipe' => 'teks', 'saran' => ['Indonesia', 'Sunda', 'Jawa', 'Betawi', 'Inggris']],
@@ -94,6 +99,7 @@ class Asesmen extends Model
                 'hambatan' => ['label' => 'Hambatan belajar', 'tipe' => 'multi', 'wajib' => true, 'opsi' => ['Tidak ada', 'Pendengaran', 'Penglihatan', 'Kognitif', 'Bahasa', 'Emosional', 'Fisik lemah']],
                 'kebutuhan' => ['label' => 'Kebutuhan edukasi', 'tipe' => 'multi', 'wajib' => true, 'opsi' => ['Diagnosis & penyakit', 'Obat-obatan', 'Diet / nutrisi', 'Rehabilitasi', 'Manajemen nyeri', 'Pencegahan infeksi', 'Tanda bahaya']],
                 'penerima' => ['label' => 'Edukasi diberikan kepada', 'tipe' => 'pilih', 'opsi' => ['Pasien', 'Keluarga', 'Pasien & keluarga']],
+                'diberikan' => ['label' => 'Edukasi sudah diberikan', 'tipe' => 'yt'],
             ]],
             'rencana' => ['judul' => 'Rencana pulang & persetujuan', 'item' => [
                 'perlu_rencana' => ['label' => 'Perlu perencanaan pulang khusus (lansia, kronis, ketergantungan)', 'tipe' => 'yt', 'ket' => true, 'saran' => ['Perlu pendamping saat pulang', 'Rujuk home care', 'Kontrol rutin prolanis']],
@@ -117,6 +123,7 @@ class Asesmen extends Model
                 $nilai = $isian[$bagian][$kode] ?? null;
                 $ket = trim((string) ($isian[$bagian][$kode.'_ket'] ?? '')) ?: null;
                 $opsi = isset($item['opsi']) ? (array_is_list($item['opsi']) ? $item['opsi'] : array_keys($item['opsi'])) : [];
+                $opsi = [...$opsi, ...($item['opsi_lama'] ?? [])]; // nilai lama tetap dikenali, tidak lagi ditawarkan
                 $nilai = match ($item['tipe']) {
                     'yt' => in_array($nilai, ['ya', 'tidak'], true) ? $nilai : null,
                     'pilih' => in_array($nilai, $opsi, true) ? $nilai : null,
