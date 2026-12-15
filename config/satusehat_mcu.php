@@ -112,6 +112,40 @@ return [
         ]],
     ],
 
+    // Riwayat kebiasaan (Playbook MCU bab 3.3). [label, kode, display]; sistem kode: lihat satusehat_mcu.php pengirim.
+    'merokok' => [ // Observation LOINC 72166-2, nilai SNOMED
+        'tidak' => ['Tidak', '8392000', 'Non-smoker'],
+        'ya' => ['Ya', '77176002', 'Smoker'],
+        'berhenti' => ['Sudah berhenti', '160617001', 'Stopped smoking'],
+    ],
+    'vape' => [ // Observation LOINC 105045-9, nilai SNOMED
+        'tidak' => ['Tidak', '1137690000', 'Never used electronic cigarette'],
+        'ya' => ['Ya', '722499006', 'Electronic cigarette user'],
+        'berhenti' => ['Sudah berhenti', '35361000087100', 'Ex-electronic cigarette user'],
+    ],
+    'alkohol' => [ // Observation LOINC 11331-6, nilai SNOMED
+        'tidak' => ['Tidak', '105542008', 'Non - drinker'],
+        'ya' => ['Ya', '219006', 'Current drinker'],
+        'berhenti' => ['Sudah berhenti', '82581004', 'Ex-drinker'],
+    ],
+    'aktivitas' => [ // Observation SNOMED 68130003. [label, system, kode, display]
+        'kurang' => ['Aktivitas fisik kurang', $snomed, '43994002', 'Lack of physical activity'],
+        'cukup' => ['Aktivitas fisik cukup', $kemkes, 'TK000687', 'Aktivitas fisik cukup'],
+    ],
+
+    // Skrining gejala TB: QuestionnaireResponse untuk Questionnaire Q0045; linkId = nomor pertanyaan.
+    'tb' => [
+        1 => 'Apakah anda sering batuk berdahak di pagi hari?',
+        2 => 'Apakah anda pernah atau sedang mengalami batuk yang tidak sembuh-sembuh?',
+        3 => 'Apakah anda sering merasa sesak saat berjalan cepat atau menanjak?',
+        4 => 'Apakah anda sedang mengalami salah satu atau lebih gejala berikut yang telah diobati namun tidak sembuh-sembuh: batuk dalam jangka waktu yang lama / batuk berdarah / sesak napas / nyeri dada / leher bengkak / terdapat benjolan pada leher?',
+        5 => 'Apakah berat badan anda turun tanpa penyebab yang jelas?',
+        6 => 'Apakah anda mengalami demam hilang timbul tanpa sebab yang jelas?',
+        7 => 'Apakah anda mengalami keringat di malam hari tanpa kegiatan?',
+        8 => 'Apakah anda ada kontak dengan penderita tuberkulosis?',
+        9 => 'Apakah anda terpapar atau menghirup asap rokok dari orang lain dalam 1 bulan terakhir?',
+    ],
+
     // Kesimpulan audiometri per telinga: Observation TK000698; lokasi kanan 25577004, kiri 89644007.
     // "Tuli total" (473421004, bernama "Deafness of right ear") sengaja tidak dipakai: tidak cocok untuk telinga kiri.
     'pendengaran' => [

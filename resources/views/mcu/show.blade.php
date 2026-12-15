@@ -4,6 +4,16 @@
     $imt = $m->imt();
     $pg = $m->progresPenunjang();
     $f = fn ($kunci2) => old('fisik.'.$kunci2, $m->fisik[$kunci2] ?? null);
+    $tombolPilih = 'rounded-lg px-3 py-1.5 text-sm ring-1';
+    $fr = fn ($nama) => old('fisik.rinci.'.$nama, $m->fisik['rinci'][$nama] ?? null);
+    $tabsMcu = ['anam' => ['Anamnesis', 'clipboard'], 'kebiasaan' => ['Kebiasaan & TB', 'activity'], 'kerja' => ['Pekerjaan & Pajanan', 'user'], 'fisik' => ['Pemeriksaan Fisik', 'stethoscope']];
+    // Bila ada galat validasi, buka tab yang berisi isian bermasalah
+    $tabAwal = 'anam';
+    foreach ($errors->keys() as $galat) {
+        if (str_starts_with($galat, 'fisik')) { $tabAwal = 'fisik'; break; }
+        if (preg_match('/^anamnesis\.(merokok_|vape|alkohol_|aktivitas|tb_)/', $galat)) { $tabAwal = 'kebiasaan'; break; }
+        if (preg_match('/^anamnesis\.(pendidikan|status_bekerja|satuan|lama|pajanan)/', $galat)) { $tabAwal = 'kerja'; break; }
+    }
 @endphp
 <x-layouts.app :title="'MCU — '.$pasien->nama">
     <a href="{{ route('mcu.index', ['tanggal' => $k->tanggal->toDateString()]) }}" class="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> Medical Check-up</a>
@@ -31,20 +41,114 @@
     </div>
 
     <div class="grid gap-6 xl:grid-cols-3">
-        <form method="POST" action="{{ route('mcu.simpan', $m) }}" class="space-y-6 xl:col-span-2">
+        <form method="POST" action="{{ route('mcu.simpan', $m) }}" class="space-y-6 xl:col-span-2" x-data="{ tab: @js($tabAwal) }">
             @csrf @method('PUT')
+            <div class="flex gap-1 rounded-2xl bg-white p-1.5 ring-1 ring-slate-200/70">
+                @foreach($tabsMcu as $t => [$l, $i])
+                    <button type="button" @click="tab='{{ $t }}'" :class="tab==='{{ $t }}' ? 'bg-brand-600 text-white shadow' : 'text-slate-600 hover:bg-slate-100'" class="flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition">
+                        <x-icon :name="$i" class="size-4" /> <span class="hidden sm:inline">{{ $l }}</span>
+                    </button>
+                @endforeach
+            </div>
             <fieldset @disabled($kunci) class="space-y-6">
+                <div x-show="tab==='anam'" x-cloak class="space-y-6">
                 <div class="card">
                     <div class="card-head"><div class="card-title">Anamnesis</div></div>
                     <div class="card-body grid gap-4 sm:grid-cols-2">
                         @foreach(\App\Models\McuPemeriksaan::ANAMNESIS as $kode => $label)
+                            @continue(in_array($kode, ['merokok', 'alkohol', 'olahraga'], true))
                             <x-field :name="'anamnesis['.$kode.']'" :label="$label" :value="old('anamnesis.'.$kode, $m->anamnesis[$kode] ?? null)"
                                      :type="in_array($kode, ['riwayat_penyakit', 'paparan_kerja'], true) ? 'textarea' : 'text'" rows="2"
                                      :class="in_array($kode, ['riwayat_penyakit', 'paparan_kerja'], true) ? 'sm:col-span-2' : ''" />
                         @endforeach
                     </div>
                 </div>
+                </div>
 
+                @php
+                    $na = old('anamnesis', $m->anamnesis ?? []);
+                    $awalKeb = collect(['merokok_status', 'merokok_tahun', 'merokok_batang', 'vape_status', 'alkohol_status', 'aktivitas_fisik'])->mapWithKeys(fn ($kk) => [$kk => $na[$kk] ?? null])->all();
+                    foreach (array_keys(config('satusehat_mcu.tb')) as $n) {
+                        $awalKeb["tb_$n"] = $na["tb_$n"] ?? null;
+                    }
+                @endphp
+                <div x-show="tab==='kebiasaan'" x-cloak class="space-y-6" x-data="{ v: @js((object) $awalKeb), set(k, x) { this.v[k] = this.v[k] === x ? null : x } }">
+                    <div class="card">
+                        <div class="card-head">
+                            <div>
+                                <div class="card-title">Kebiasaan hidup</div>
+                                <div class="text-xs text-slate-500">Standar SATUSEHAT — klik jawaban.</div>
+                            </div>
+                        </div>
+                        <div class="divide-y divide-slate-100">
+                            <section class="space-y-3 p-5">
+                                @foreach(['merokok_status' => ['Merokok', 'merokok'], 'vape_status' => ['Vape / rokok elektrik', 'vape'], 'alkohol_status' => ['Konsumsi alkohol', 'alkohol'], 'aktivitas_fisik' => ['Tingkat aktivitas fisik', 'aktivitas']] as $kunciKeb => [$labelKeb, $cfgKeb])
+                                    <div class="grid gap-2 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-start">
+                                        <div class="pt-1.5 text-sm text-slate-600">{{ $labelKeb }}</div>
+                                        <div class="min-w-0">
+                                            <input type="hidden" name="anamnesis[{{ $kunciKeb }}]" :value="v.{{ $kunciKeb }} ?? ''">
+                                            <div class="flex flex-wrap gap-1.5">
+                                                @foreach(config('satusehat_mcu.'.$cfgKeb) as $o => $info)
+                                                    <button type="button" @click="set('{{ $kunciKeb }}', @js($o))"
+                                                            :class="v.{{ $kunciKeb }} === @js($o) ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-600 ring-slate-200 hover:ring-brand-300'"
+                                                            class="{{ $tombolPilih }}">{{ $info[0] }}</button>
+                                                @endforeach
+                                            </div>
+                                        </div>
+                                    </div>
+                                    @if($kunciKeb === 'merokok_status')
+                                        <div x-show="['ya', 'berhenti'].includes(v.merokok_status)" x-cloak class="space-y-3">
+                                            <div class="grid gap-2 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-start">
+                                                <div class="pt-1.5 text-sm text-slate-600">Sudah berapa tahun merokok</div>
+                                                <input type="number" name="anamnesis[merokok_tahun]" x-model="v.merokok_tahun" min="0" max="80" step="1" class="input max-w-40" placeholder="Tahun">
+                                            </div>
+                                            <div class="grid gap-2 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-start">
+                                                <div class="pt-1.5 text-sm text-slate-600">Jumlah batang rokok per hari</div>
+                                                <input type="number" name="anamnesis[merokok_batang]" x-model="v.merokok_batang" min="0" max="100" step="1" class="input max-w-40" placeholder="Batang">
+                                            </div>
+                                        </div>
+                                    @endif
+                                @endforeach
+                            </section>
+                            <section class="space-y-3 p-5">
+                                <div class="text-sm font-bold text-slate-800">Keterangan tambahan</div>
+                                <div class="grid gap-4 sm:grid-cols-3">
+                                    @foreach(['merokok', 'alkohol', 'olahraga'] as $kode)
+                                        <x-field :name="'anamnesis['.$kode.']'" :label="\App\Models\McuPemeriksaan::ANAMNESIS[$kode]" :value="old('anamnesis.'.$kode, $m->anamnesis[$kode] ?? null)" />
+                                    @endforeach
+                                </div>
+                            </section>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-head">
+                            <div>
+                                <div class="card-title">Skrining gejala TB</div>
+                                <div class="text-xs text-slate-500">Jawab Ya atau Tidak. Pertanyaan yang tidak dijawab tidak dikirim.</div>
+                            </div>
+                        </div>
+                        <section class="space-y-3 p-5">
+                            @foreach(config('satusehat_mcu.tb') as $n => $teks)
+                                <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                                    <div class="text-sm text-slate-600">{{ $n }}. {{ $teks }}</div>
+                                    <div>
+                                        <input type="hidden" name="anamnesis[tb_{{ $n }}]" :value="v.tb_{{ $n }} ?? ''">
+                                        <div class="inline-flex rounded-xl bg-slate-100 p-1 text-sm font-semibold">
+                                            @foreach(['tidak' => 'Tidak', 'ya' => 'Ya'] as $o => $l)
+                                                <button type="button" @click="set('tb_{{ $n }}', '{{ $o }}')"
+                                                        :class="v.tb_{{ $n }} === '{{ $o }}' ? '{{ $o === 'ya' ? 'bg-amber-500 text-white' : 'bg-white text-slate-800 shadow-sm' }}' : 'text-slate-500'"
+                                                        class="rounded-lg px-4 py-1.5">{{ $l }}</button>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </section>
+                    </div>
+                </div>
+
+                <div x-show="tab==='kerja'" x-cloak class="space-y-6">
                 @php
                     $nilaiAnam = old('anamnesis', $m->anamnesis ?? []);
                     $awalKerja = collect(['pendidikan', 'status_bekerja', 'satuan_kerja', 'lama_bekerja'])->mapWithKeys(fn ($k) => [$k => $nilaiAnam[$k] ?? null])->all();
@@ -177,7 +281,9 @@
                         </section>
                     </div>
                 </div>
+                </div>
 
+                <div x-show="tab==='fisik'" x-cloak class="space-y-6">
                 <div class="card">
                     <div class="card-head"><div class="card-title">Pemeriksaan fisik</div>
                         @if($imt)<span class="text-sm font-semibold text-slate-600">IMT {{ $imt['nilai'] }} · {{ $imt['kategori'] }}</span>@endif</div>
@@ -207,9 +313,84 @@
                         @endforeach
                         <x-field name="jabatan" label="Jabatan / bagian" :value="$m->jabatan" />
                     </div>
-                    @unless($kunci)<div class="flex justify-end border-t border-slate-100 p-4"><button class="btn btn-primary">Simpan pemeriksaan fisik</button></div>@endunless
                     @if($m->pemeriksa)<p class="px-5 pb-4 text-xs text-slate-500">Diperiksa oleh {{ $m->pemeriksa->name }} · {{ $m->updated_at->format('d/m H:i') }}</p>@endif
                 </div>
+
+                <div class="card" x-data="{ buka: null }">
+                    <div class="card-head">
+                        <div>
+                            <div class="card-title">Pemeriksaan fisik rinci</div>
+                            <div class="text-xs text-slate-500">Standar SATUSEHAT — buka kelompok, lalu pilih hasilnya.</div>
+                        </div>
+                    </div>
+                    <div class="divide-y divide-slate-100">
+                        @foreach(config('satusehat_fisik_rinci.kelompok') as $kel => $kelompok)
+                            @continue($kel === 'ginekologi' && $pasien->jenis_kelamin === 'L')
+                            @php
+                                $terisi = collect(\App\Models\McuPemeriksaan::isianRinci())->where('kelompok', $kel)->filter(fn ($x) => filled($fr($x['kunci'])))->count();
+                                if ($kel === 'mata') {
+                                    foreach (array_keys((array) old('fisik.rinci', $m->fisik['rinci'] ?? [])) as $nama) {
+                                        if (preg_match('/^mata_(tio|ref)/', $nama) && filled($fr($nama))) { $terisi++; }
+                                    }
+                                }
+                            @endphp
+                            <section>
+                                <div role="button" tabindex="0" @click="buka = buka === '{{ $kel }}' ? null : '{{ $kel }}'" @keydown.enter.prevent="buka = buka === '{{ $kel }}' ? null : '{{ $kel }}'" class="flex w-full cursor-pointer items-center justify-between px-5 py-3 text-left">
+                                    <span class="text-sm font-bold text-slate-800">{{ $kelompok['judul'] }}</span>
+                                    <span class="flex items-center gap-2 text-xs text-slate-500">
+                                        @if($terisi)<span class="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-700">{{ $terisi }} terisi</span>@endif
+                                        <span class="transition" :class="buka === '{{ $kel }}' ? 'rotate-180' : ''"><x-icon name="chevron-down" class="size-4" /></span>
+                                    </span>
+                                </div>
+                                <div x-show="buka === '{{ $kel }}'" x-cloak class="space-y-3 px-5 pb-5">
+                                    @foreach($kelompok['item'] as $item)
+                                        @php
+                                            $sisiItem = array_keys($item['sisi'] ?? $item['code_sisi'] ?? []);
+                                            $opsiItem = config('satusehat_fisik_rinci.opsi.'.$item['opsi']);
+                                        @endphp
+                                        <div class="grid gap-2 sm:grid-cols-[minmax(0,12rem)_1fr_1fr] sm:items-center">
+                                            <div class="text-sm text-slate-600">{{ $item['label'] }}</div>
+                                            @foreach($sisiItem ?: [null] as $sisi)
+                                                @php $namaIsi = $kel.'_'.$item['kunci'].($sisi ? '_'.$sisi : ''); @endphp
+                                                <div class="min-w-0 {{ $sisi ? '' : 'sm:col-span-2' }}">
+                                                    <select name="fisik[rinci][{{ $namaIsi }}]" class="input">
+                                                        <option value="">{{ $sisi ? ucfirst($sisi).' —' : '—' }}</option>
+                                                        @foreach($opsiItem as $o => $c)<option value="{{ $o }}" @selected((string) $fr($namaIsi) === (string) $o)>{{ $c[0] }}</option>@endforeach
+                                                    </select>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @endforeach
+                                    @if($kel === 'mata')
+                                        <div class="grid gap-2 sm:grid-cols-[minmax(0,12rem)_1fr_1fr] sm:items-center">
+                                            <div class="text-sm text-slate-600">Tekanan intraokular (mmHg)</div>
+                                            @foreach(['kanan', 'kiri'] as $sisi)
+                                                <input type="number" step="0.1" min="0" max="80" name="fisik[rinci][mata_tio_{{ $sisi }}]" value="{{ $fr('mata_tio_'.$sisi) }}" class="input" placeholder="{{ ucfirst($sisi) }}">
+                                            @endforeach
+                                        </div>
+                                        @foreach(['kanan', 'kiri'] as $sisi)
+                                            <div class="grid gap-2 sm:grid-cols-[minmax(0,12rem)_repeat(3,minmax(0,1fr))] sm:items-center">
+                                                <div class="text-sm text-slate-600">Refraksi jauh {{ $sisi }} (dioptri)</div>
+                                                <input type="number" step="0.25" min="-30" max="30" name="fisik[rinci][mata_refjauh_{{ $sisi }}_sph]" value="{{ $fr('mata_refjauh_'.$sisi.'_sph') }}" class="input" placeholder="Sferis">
+                                                <input type="number" step="0.25" min="-15" max="15" name="fisik[rinci][mata_refjauh_{{ $sisi }}_cyl]" value="{{ $fr('mata_refjauh_'.$sisi.'_cyl') }}" class="input" placeholder="Silinder">
+                                                <input type="number" step="1" min="0" max="180" name="fisik[rinci][mata_refjauh_{{ $sisi }}_axis]" value="{{ $fr('mata_refjauh_'.$sisi.'_axis') }}" class="input" placeholder="Axis (°)">
+                                            </div>
+                                        @endforeach
+                                        <div class="grid gap-2 sm:grid-cols-[minmax(0,12rem)_1fr_1fr] sm:items-center">
+                                            <div class="text-sm text-slate-600">Refraksi dekat, addisi (dioptri)</div>
+                                            @foreach(['kanan', 'kiri'] as $sisi)
+                                                <input type="number" step="0.25" min="0" max="10" name="fisik[rinci][mata_refdekat_{{ $sisi }}]" value="{{ $fr('mata_refdekat_'.$sisi) }}" class="input" placeholder="{{ ucfirst($sisi) }}">
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                </div>
+                            </section>
+                        @endforeach
+                    </div>
+                </div>
+                </div>
+
+                @unless($kunci)<div class="flex justify-end"><button class="btn btn-primary">Simpan pemeriksaan</button></div>@endunless
             </fieldset>
         </form>
 

@@ -15,9 +15,13 @@ use App\Models\McuPemeriksaan;
  * Pendidikan terakhir, status bekerja (dengan nama institusi, satuan kerja, lama bekerja) dan lima kelompok pajanan kerja
  * (Playbook MCU bab 2.1 dan 3.1). Pajanan dikirim hanya bila dijawab "ya", tiap pilihan yang dicentang menjadi komponen bernilai true
  * (mengikuti pola asesmen awal: jawaban "tidak" tidak dikirim).
+ * Riwayat kebiasaan (merokok, lama merokok, batang per hari, vape, alkohol, aktivitas fisik) dan skrining gejala TB
+ * (QuestionnaireResponse Q0045, hanya pertanyaan yang dijawab). Indeks Brinkman TIDAK dikirim: Playbook menulis kodenya (72166-2)
+ * dengan sistem SNOMED padahal itu kode LOINC, jadi belum jelas sistem mana yang benar.
  * Keperluan MCU, gigi, dan kesimpulan pendengaran per telinga memakai pilihan resmi di config/satusehat_mcu.php (Playbook MCU v1.0).
- * Belum dikirim: visus yang bukan pecahan (mis. "6/6"), buta warna parsial/total
- * (tidak ada kodenya), dan pemeriksaan lain yang diisi teks bebas.
+ * Pemeriksaan fisik rinci (mata, telinga, hidung, rongga mulut, wajah, ginekologi) dan buta warna normal/parsial/total memakai
+ * config/satusehat_fisik_rinci.php (Playbook MCU bab 4). Lidah, gusi, dan interpretasi tekanan intraokular tidak dikirim (lihat catatan di config).
+ * Belum dikirim: visus yang bukan pecahan (mis. "6/6") dan pemeriksaan lain yang diisi teks bebas.
  */
 class SatuSehatMcu
 {
@@ -57,9 +61,8 @@ class SatuSehatMcu
                 ['valueQuantity' => ['value' => $imt['nilai'], 'unit' => 'kg/m2', 'system' => 'http://unitsofmeasure.org', 'code' => 'kg/m2'],
                     'interpretation' => [$kode(self::SNOMED, $code, $display)]]];
         }
-        if (($m->fisik['buta_warna'] ?? null) === 'normal') {
-            $daftar['buta_warna'] = [$kode(self::SNOMED, '193683001', 'Color blindness'),
-                ['valueCodeableConcept' => $kode(self::SNOMED, '827066007', 'Normal color vision')]];
+        if ($warna = config('satusehat_fisik_rinci.buta_warna.'.($m->fisik['buta_warna'] ?? ''))) {
+            $daftar['buta_warna'] = [$kode(self::SNOMED, '193683001', 'Color blindness'), ['valueCodeableConcept' => $kode(...$warna)]];
         }
 
         // Data pekerjaan: pendidikan terakhir dan status bekerja (+ institusi, satuan kerja, lama bekerja sebagai komponen).
@@ -95,6 +98,31 @@ class SatuSehatMcu
             $ket = trim((string) ($a["pajanan_{$g}_ket"] ?? ''));
             $daftar["pajanan_$g"] = [$kode(...$grup['kode']), ['component' => $komponen]
                 + (in_array('lain', $pilihan, true) && $ket !== '' ? ['note' => [['text' => $ket]]] : []), 'survey'];
+        }
+
+        // Riwayat kebiasaan (Playbook MCU bab 3.3).
+        $sosial = 'social-history';
+        $unit = 'http://unitsofmeasure.org';
+        if ($c = config('satusehat_mcu.merokok.'.($a['merokok_status'] ?? ''))) {
+            $daftar['merokok'] = [$kode('http://loinc.org', '72166-2', 'Tobacco smoking status'), ['valueCodeableConcept' => $kode(self::SNOMED, $c[1], $c[2])], $sosial];
+            if ($a['merokok_status'] !== 'tidak' && is_numeric($a['merokok_tahun'] ?? null)) {
+                $daftar['merokok_tahun'] = [$kode(self::SNOMED, '228487000', 'Total time smoked'),
+                    ['valueQuantity' => ['value' => (float) $a['merokok_tahun'], 'unit' => 'year', 'system' => $unit, 'code' => 'a']], $sosial];
+            }
+            if ($a['merokok_status'] !== 'tidak' && is_numeric($a['merokok_batang'] ?? null)) {
+                $daftar['merokok_batang'] = [$kode('http://loinc.org', '67744-3', 'Approximately how many cigarettes did you smoke on average'),
+                    ['valueRatio' => ['numerator' => ['value' => (float) $a['merokok_batang'], 'unit' => 'number', 'system' => $unit, 'code' => '{#}'],
+                        'denominator' => ['value' => 1, 'unit' => 'day', 'system' => $unit, 'code' => 'd']]], $sosial];
+            }
+        }
+        if ($c = config('satusehat_mcu.vape.'.($a['vape_status'] ?? ''))) {
+            $daftar['vape'] = [$kode('http://loinc.org', '105045-9', 'Electronic cigarette status'), ['valueCodeableConcept' => $kode(self::SNOMED, $c[1], $c[2])], $sosial];
+        }
+        if ($c = config('satusehat_mcu.alkohol.'.($a['alkohol_status'] ?? ''))) {
+            $daftar['alkohol'] = [$kode('http://loinc.org', '11331-6', 'History of Alcohol use'), ['valueCodeableConcept' => $kode(self::SNOMED, $c[1], $c[2])], $sosial];
+        }
+        if ($c = config('satusehat_mcu.aktivitas.'.($a['aktivitas_fisik'] ?? ''))) {
+            $daftar['aktivitas_fisik'] = [$kode(self::SNOMED, '68130003', 'Physical activity'), ['valueCodeableConcept' => $kode($c[1], $c[2], $c[3])], $sosial];
         }
 
         // Klasifikasi tekanan darah (Playbook MCU bab 4.1c): valueRatio sistolik/diastolik + interpretasi Lampiran 9, derivedFrom 2 Observation tanda vital.
@@ -146,11 +174,57 @@ class SatuSehatMcu
             }
         }
 
+        // Pemeriksaan fisik rinci (Playbook MCU bab 4): satu Observation per isian dan sisi.
+        $rinci = $m->fisik['rinci'] ?? [];
+        foreach (McuPemeriksaan::isianRinci() as $i) {
+            $item = $i['item'];
+            $pilih = config('satusehat_fisik_rinci.opsi.'.$item['opsi'].'.'.($rinci[$i['kunci']] ?? ''));
+            if (! $pilih) {
+                continue;
+            }
+            $dataKode = $i['sisi'] && isset($item['code_sisi']) ? $item['code_sisi'][$i['sisi']] : $item['code'];
+            $lokasi = $i['sisi'] && isset($item['sisi']) ? $item['sisi'][$i['sisi']] : ($item['site'] ?? null);
+            $daftar['r_'.$i['kunci']] = [$kode(...$dataKode),
+                ($lokasi ? ['bodySite' => $kode(...$lokasi)] : []) + ['valueCodeableConcept' => $kode($pilih[1], $pilih[2], $pilih[3])],
+                'exam', $item['kunci'] === 'kesimpulan_visus' ? ['visus_od', 'visus_os', 'r_mata_visus_dekat_kanan', 'r_mata_visus_dekat_kiri'] : []];
+        }
+        $angka = fn (string $isian) => str_replace(',', '.', (string) ($rinci[$isian] ?? ''));
+        $diopter = fn (float $nilai, string $satuan = '[diop]') => ['value' => $nilai, 'unit' => $satuan, 'system' => 'http://unitsofmeasure.org', 'code' => $satuan];
+        foreach (config('satusehat_fisik_rinci.angka.tio') as $sisi => $kodeTio) {
+            if (is_numeric($angka("mata_tio_$sisi"))) {
+                $daftar["r_mata_tio_$sisi"] = [$kode(...$kodeTio), ['valueQuantity' => $diopter((float) $angka("mata_tio_$sisi"), 'mm[Hg]')]];
+            }
+        }
+        foreach (config('satusehat_fisik_rinci.angka.refraksi_jauh') as $sisi => $kodeRef) {
+            $komponen = [];
+            foreach ([['sph', 'OC000136', 'Trial lens sferis', '[diop]'], ['cyl', 'OC000137', 'Trial lens silinder', '[diop]'], ['axis', 'OC000002', 'Trial lens axis', 'deg']] as [$bagian, $kodeKomponen, $nama, $satuan]) {
+                if (is_numeric($angka("mata_refjauh_{$sisi}_$bagian"))) {
+                    $komponen[] = ['code' => $kode('http://terminology.kemkes.go.id/CodeSystem/clinical-term', $kodeKomponen, $nama),
+                        'valueQuantity' => $diopter((float) $angka("mata_refjauh_{$sisi}_$bagian"), $satuan)];
+                }
+            }
+            if ($komponen) {
+                $daftar["r_mata_refjauh_$sisi"] = [$kode(...$kodeRef), ['valueString' => McuPemeriksaan::refraksiJauhTeks($rinci, $sisi), 'component' => $komponen]];
+            }
+        }
+        foreach (config('satusehat_fisik_rinci.angka.refraksi_dekat') as $sisi => $kodeRef) {
+            if (is_numeric($angka("mata_refdekat_$sisi"))) {
+                $daftar["r_mata_refdekat_$sisi"] = [$kode(...$kodeRef), ['valueString' => 'Add '.$angka("mata_refdekat_$sisi"),
+                    'component' => [['code' => $kode(self::SNOMED, '251796008', 'Spherical addition'), 'valueQuantity' => $diopter((float) $angka("mata_refdekat_$sisi"))]]]];
+            }
+        }
+
         foreach ($daftar as $kunci => $d) {
             [$code, $nilai] = $d;
             $kategori = $d[2] ?? 'exam';
             if (! empty($ids['mcu'][$kunci])) {
                 continue;
+            }
+            if (! empty($d[3])) {
+                $asal = collect($d[3])->map(fn ($x) => $ids['mcu'][$x] ?? null)->filter()->map(fn ($id) => ['reference' => 'Observation/'.$id])->values()->all();
+                if ($asal) {
+                    $nilai['derivedFrom'] = $asal;
+                }
             }
             $res = $this->client->post('Observation', [
                 'resourceType' => 'Observation',
@@ -168,6 +242,35 @@ class SatuSehatMcu
             }
             $ids['mcu'][$kunci] = $res->id();
             $simpan($ids);
+        }
+
+        // Skrining gejala TB (Questionnaire Q0045): hanya pertanyaan yang dijawab ya atau tidak.
+        if (empty($ids['mcu']['tb'])) {
+            $item = [];
+            foreach (config('satusehat_mcu.tb') as $no => $teks) {
+                $jawab = $a["tb_$no"] ?? null;
+                if (in_array($jawab, ['ya', 'tidak'], true)) {
+                    $item[] = ['linkId' => (string) $no, 'text' => $teks, 'answer' => [['valueBoolean' => $jawab === 'ya']]];
+                }
+            }
+            if ($item) {
+                $res = $this->client->post('QuestionnaireResponse', [
+                    'resourceType' => 'QuestionnaireResponse',
+                    'questionnaire' => 'https://fhir.kemkes.go.id/Questionnaire/Q0045',
+                    'status' => 'completed',
+                    'subject' => $ref['subject'],
+                    'encounter' => $ref['encounter'],
+                    'authored' => $m->divalidasi_at->toIso8601String(),
+                    'author' => $ref['dokter'],
+                    'source' => $ref['subject'],
+                    'item' => $item,
+                ], $k->id);
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException('MCU skrining TB: '.$res->error());
+                }
+                $ids['mcu']['tb'] = $res->id();
+                $simpan($ids);
+            }
         }
     }
 }

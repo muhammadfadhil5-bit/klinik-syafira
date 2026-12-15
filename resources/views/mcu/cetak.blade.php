@@ -52,6 +52,7 @@
                         @endphp
                         <tr><td class="w-40 py-0.5 text-slate-500">{{ $label }}</td><td>{{ $v === null ? '—' : ($kode === 'buta_warna' ? (\App\Models\McuPemeriksaan::BUTA_WARNA[$v] ?? $v) : $v.(in_array($kode, ['tinggi', 'berat', 'lingkar_perut', 'nadi', 'respirasi', 'suhu'], true) ? ' '.$satuan : ($kode === 'td' ? ' mmHg' : ''))) }}</td></tr>
                     @endforeach
+                    @foreach($m->ringkasRinci() as $labelRinci => $nilaiRinci)<tr><td class="w-40 py-0.5 text-slate-500">{{ $labelRinci }}</td><td>{{ $nilaiRinci }}</td></tr>@endforeach
                     @if($imt)<tr><td class="py-0.5 text-slate-500">IMT</td><td>{{ $imt['nilai'] }} kg/m² ({{ $imt['kategori'] }})</td></tr>@endif
                 </tbody></table>
             </div>

@@ -16,6 +16,7 @@ use App\Models\Poli;
 use App\Models\SatuSehatLog;
 use App\Models\Tindakan;
 use App\Models\User;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -340,6 +341,70 @@ class McuTest extends TestCase
         $this->assertNull($this->obsMcu('82589-3'), 'pendidikan kosong tidak boleh dikirim');
     }
 
+
+    public function test_riwayat_kebiasaan_dikirim_dengan_kode_resmi(): void
+    {
+        $m = $this->validasiDenganSatuSehat('3201000000000123', [], [
+            'merokok_status' => 'ya', 'merokok_tahun' => 10, 'merokok_batang' => 12,
+            'vape_status' => 'tidak', 'alkohol_status' => 'berhenti', 'aktivitas_fisik' => 'kurang',
+        ]);
+
+        $this->assertSame('terkirim', $m->kunjungan->ss_status, (string) $m->kunjungan->ss_error);
+        $this->assertEqualsCanonicalizing(['imt', 'keperluan', 'klasifikasi_td', 'merokok', 'merokok_tahun', 'merokok_batang', 'vape', 'alkohol', 'aktivitas_fisik'], array_keys($m->kunjungan->ss_resources['mcu']));
+
+        $this->assertSame('77176002', $this->obsMcu('72166-2')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('social-history', $this->obsMcu('72166-2')['category'][0]['coding'][0]['code']);
+        $tahun = $this->obsMcu('228487000');
+        $this->assertEquals(10, $tahun['valueQuantity']['value']);
+        $this->assertSame('a', $tahun['valueQuantity']['code']);
+        $batang = $this->obsMcu('67744-3');
+        $this->assertEquals([12, 1], [$batang['valueRatio']['numerator']['value'], $batang['valueRatio']['denominator']['value']]);
+        $this->assertSame('{#}', $batang['valueRatio']['numerator']['code']);
+        $this->assertSame('1137690000', $this->obsMcu('105045-9')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('82581004', $this->obsMcu('11331-6')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('43994002', $this->obsMcu('68130003')['valueCodeableConcept']['coding'][0]['code']);
+
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($m->kunjungan->fresh());
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'kirim ulang tidak boleh membuat data ganda');
+    }
+
+    public function test_tidak_merokok_membuang_lama_dan_batang_serta_tidak_mengirimnya(): void
+    {
+        $m = $this->validasiDenganSatuSehat('3201000000000123', [], ['merokok_status' => 'tidak', 'merokok_tahun' => 5, 'merokok_batang' => 3, 'aktivitas_fisik' => 'cukup']);
+
+        $this->assertArrayNotHasKey('merokok_tahun', $m->anamnesis);
+        $this->assertArrayNotHasKey('merokok_batang', $m->anamnesis);
+        $this->assertSame('8392000', $this->obsMcu('72166-2')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertNull($this->obsMcu('228487000'));
+        $this->assertNull($this->obsMcu('67744-3'));
+        $this->assertSame('TK000687', $this->obsMcu('68130003')['valueCodeableConcept']['coding'][0]['code']);
+    }
+
+    public function test_skrining_tb_dikirim_hanya_pertanyaan_yang_dijawab(): void
+    {
+        $m = $this->validasiDenganSatuSehat('3201000000000123', [], ['tb_1' => 'ya', 'tb_2' => 'tidak', 'tb_5' => 'ya']);
+
+        $this->assertSame('terkirim', $m->kunjungan->ss_status, (string) $m->kunjungan->ss_error);
+        $this->assertArrayHasKey('tb', $m->kunjungan->ss_resources['mcu']);
+        $qr = SatuSehatLog::where('method', 'POST')->where('endpoint', 'QuestionnaireResponse')->get()->map(fn ($l) => json_decode($l->request, true))->last();
+        $this->assertSame('https://fhir.kemkes.go.id/Questionnaire/Q0045', $qr['questionnaire']);
+        $this->assertSame(['1', '2', '5'], collect($qr['item'])->pluck('linkId')->all());
+        $this->assertSame([true, false, true], collect($qr['item'])->map(fn ($i) => $i['answer'][0]['valueBoolean'])->all());
+
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($m->kunjungan->fresh());
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'kirim ulang tidak boleh membuat data ganda');
+    }
+
+    public function test_tanpa_jawaban_tb_tidak_ada_kuesioner_dikirim(): void
+    {
+        $m = $this->validasiDenganSatuSehat('3201000000000123');
+
+        $this->assertArrayNotHasKey('tb', $m->kunjungan->ss_resources['mcu']);
+        $this->assertSame(0, SatuSehatLog::where('method', 'POST')->where('endpoint', 'QuestionnaireResponse')->count());
+    }
+
     public function test_keperluan_tanpa_padanan_resmi_dikirim_sebagai_lain_lain_dengan_tulisan(): void
     {
         config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
@@ -363,5 +428,60 @@ class McuTest extends TestCase
 
         $this->assertTrue($m->tervalidasi());
         $this->assertSame('gagal', $m->kunjungan->ss_status);
+    }
+
+    public function test_pemeriksaan_fisik_rinci_dikirim_dengan_kode_resmi(): void
+    {
+        $m = $this->validasiDenganSatuSehat('3201000000000123', [
+            'buta_warna' => 'parsial', 'visus_od' => '6/6',
+            'rinci' => [
+                'mata_palpebra_kanan' => 'normal', 'mata_konjungtiva_kiri' => 'abnormal', 'mata_visus_dekat_kanan' => 'j2',
+                'mata_kesimpulan_visus' => 'miopia', 'mata_tio_kanan' => '15.5',
+                'mata_refjauh_kanan_sph' => '-1.5', 'mata_refjauh_kanan_cyl' => '-0.5', 'mata_refjauh_kanan_axis' => '90', 'mata_refdekat_kiri' => '1.25',
+                'telinga_serumen_kanan' => 'sebagian', 'hidung_septum' => 'deviasi', 'hidung_sinus' => 'nyeri', 'mulut_tonsil_kiri' => 'abnormal', 'wajah_wajah' => 'tidak',
+            ],
+        ]);
+        $k = $m->kunjungan;
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $palpebra = $this->obsMcu('363929009');
+        $this->assertSame('721066003', $palpebra['bodySite']['coding'][0]['code']);
+        $this->assertSame('17621005', $palpebra['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('67548002', $this->obsMcu('32424-4')['bodySite']['coding'][0]['code']);
+        $this->assertSame('263654008', $this->obsMcu('32424-4')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('260252003', $this->obsMcu('98502-8')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('57190000', $this->obsMcu('TK000690')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertCount(2, $this->obsMcu('TK000690')['derivedFrom'], 'kesimpulan visus menunjuk visus jauh kanan dan visus dekat kanan');
+        $this->assertSame(15.5, $this->obsMcu('79892-6')['valueQuantity']['value']);
+        $this->assertSame('Sph -1.5 Cyl -0.5 Axis 90', $this->obsMcu('386714003')['valueString']);
+        $this->assertCount(3, $this->obsMcu('386714003')['component']);
+        $this->assertSame(1.25, $this->obsMcu('386711006')['component'][0]['valueQuantity']['value']);
+        $this->assertSame('LA6751-7', $this->obsMcu('88341-3')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('249316004', $this->obsMcu('32457-4')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('TK000697', $this->obsMcu('TK000696')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('15058008', $this->obsMcu('32482-2')['bodySite']['coding'][0]['code']);
+        $this->assertSame('4128009', $this->obsMcu('32432-7')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('1208840000', $this->obsMcu('193683001')['valueCodeableConcept']['coding'][0]['code']);
+
+        $kirim = SatuSehatLog::where('method', 'POST')->count();
+        app(SatuSehatService::class)->kirimKunjungan($k->fresh());
+        $this->assertSame($kirim, SatuSehatLog::where('method', 'POST')->count(), 'kirim ulang tidak membuat data dobel');
+    }
+
+    public function test_pemeriksaan_fisik_rinci_kosong_tidak_mengirim_apa_pun(): void
+    {
+        $m = $this->validasiDenganSatuSehat('3201000000000123', ['rinci' => ['mata_palpebra_kanan' => '', 'hidung_luar' => '']]);
+
+        $this->assertSame([], array_filter(array_keys($m->kunjungan->ss_resources['mcu']), fn ($x) => str_starts_with($x, 'r_')));
+        $this->assertArrayNotHasKey('rinci', $m->fisik ?? []);
+    }
+
+    public function test_pemeriksaan_fisik_rinci_menolak_pilihan_di_luar_daftar(): void
+    {
+        $this->daftar([$this->pasien('Dani')], $this->umum)->assertSessionHasNoErrors();
+        $m = McuPemeriksaan::latest('id')->firstOrFail();
+
+        $this->actingAs($this->user('perawat'))->put("/mcu/{$m->id}", ['fisik' => ['tinggi' => 170, 'berat' => 70, 'td' => '120/80', 'rinci' => ['hidung_septum' => 'bengkok']]])
+            ->assertSessionHasErrors('fisik.rinci.hidung_septum');
     }
 }

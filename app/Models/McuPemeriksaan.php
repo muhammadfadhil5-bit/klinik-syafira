@@ -41,6 +41,69 @@ class McuPemeriksaan extends Model
         'obat' => 'Obat yang rutin diminum', 'merokok' => 'Merokok', 'alkohol' => 'Alkohol', 'olahraga' => 'Olahraga', 'paparan_kerja' => 'Riwayat pekerjaan & paparan (debu, bising, bahan kimia)',
     ];
 
+    /**
+     * Semua isian pilihan pemeriksaan fisik rinci (config/satusehat_fisik_rinci.php), satu baris per item dan sisi.
+     *
+     * @return list<array{kunci: string, kelompok: string, item: array<string, mixed>, sisi: ?string}>
+     */
+    public static function isianRinci(): array
+    {
+        $hasil = [];
+        foreach (config('satusehat_fisik_rinci.kelompok') as $kelompok => $c) {
+            foreach ($c['item'] as $item) {
+                foreach (array_keys($item['sisi'] ?? $item['code_sisi'] ?? ['' => 1]) as $sisi) {
+                    $sisi = $sisi === '' ? null : $sisi;
+                    $hasil[] = ['kunci' => $kelompok.'_'.$item['kunci'].($sisi ? '_'.$sisi : ''), 'kelompok' => $kelompok, 'item' => $item, 'sisi' => $sisi];
+                }
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Teks refraksi jauh satu mata, mis. "Sph -1.5 Cyl -0.5 Axis 90"; kosong bila belum diisi.
+     *
+     * @param  array<string, mixed>  $rinci
+     */
+    public static function refraksiJauhTeks(array $rinci, string $sisi): string
+    {
+        return collect(['sph' => 'Sph', 'cyl' => 'Cyl', 'axis' => 'Axis'])
+            ->filter(fn ($label, $bagian) => is_numeric(str_replace(',', '.', (string) ($rinci["mata_refjauh_{$sisi}_$bagian"] ?? ''))))
+            ->map(fn ($label, $bagian) => $label.' '.str_replace(',', '.', (string) $rinci["mata_refjauh_{$sisi}_$bagian"]))
+            ->join(' ');
+    }
+
+    /**
+     * Ringkasan pemeriksaan fisik rinci untuk resume dan cetakan: label => nilai.
+     *
+     * @return array<string, string>
+     */
+    public function ringkasRinci(): array
+    {
+        $r = $this->fisik['rinci'] ?? [];
+        $baris = [];
+        foreach (self::isianRinci() as $i) {
+            $label = config('satusehat_fisik_rinci.opsi.'.$i['item']['opsi'].'.'.($r[$i['kunci']] ?? '').'.0');
+            if ($label) {
+                $baris[config("satusehat_fisik_rinci.kelompok.{$i['kelompok']}.judul").' — '.$i['item']['label'].($i['sisi'] ? ' '.$i['sisi'] : '')] = $label;
+            }
+        }
+        foreach (['kanan', 'kiri'] as $sisi) {
+            if (filled($r["mata_tio_$sisi"] ?? null)) {
+                $baris["Mata — Tekanan intraokular $sisi"] = $r["mata_tio_$sisi"].' mmHg';
+            }
+            if (($jauh = self::refraksiJauhTeks($r, $sisi)) !== '') {
+                $baris["Mata — Refraksi jauh $sisi"] = $jauh;
+            }
+            if (filled($r["mata_refdekat_$sisi"] ?? null)) {
+                $baris["Mata — Refraksi dekat $sisi (addisi)"] = 'Add '.$r["mata_refdekat_$sisi"];
+            }
+        }
+
+        return $baris;
+    }
+
     /** Ringkasan data pekerjaan dan pajanan untuk resume dan cetakan: label => nilai. */
     public function ringkasPekerjaan(): array
     {
@@ -53,6 +116,24 @@ class McuPemeriksaan extends Model
             $baris['Status bekerja'] = collect(['Bekerja', $this->instansi, $a['satuan_kerja'] ?? null, config('satusehat_mcu.lama_bekerja.'.($a['lama_bekerja'] ?? '').'.0')])->filter()->join(', ');
         } elseif (($a['status_bekerja'] ?? null) === 'tidak') {
             $baris['Status bekerja'] = 'Tidak bekerja';
+        }
+        $pilihan = fn (string $cfg, string $kunci) => config("satusehat_mcu.$cfg.".($a[$kunci] ?? '').'.0');
+        if ($s = $pilihan('merokok', 'merokok_status')) {
+            $baris['Status merokok'] = collect([$s, filled($a['merokok_tahun'] ?? null) ? $a['merokok_tahun'].' tahun' : null, filled($a['merokok_batang'] ?? null) ? $a['merokok_batang'].' batang/hari' : null])->filter()->join(', ');
+        }
+        if ($s = $pilihan('vape', 'vape_status')) {
+            $baris['Vape'] = $s;
+        }
+        if ($s = $pilihan('alkohol', 'alkohol_status')) {
+            $baris['Konsumsi alkohol'] = $s;
+        }
+        if ($s = $pilihan('aktivitas', 'aktivitas_fisik')) {
+            $baris['Aktivitas fisik'] = $s;
+        }
+        $dijawab = collect(array_keys(config('satusehat_mcu.tb')))->filter(fn ($n) => in_array($a["tb_$n"] ?? null, ['ya', 'tidak'], true));
+        if ($dijawab->isNotEmpty()) {
+            $ya = $dijawab->filter(fn ($n) => $a["tb_$n"] === 'ya');
+            $baris['Skrining gejala TB'] = $ya->isEmpty() ? 'Semua jawaban tidak' : 'Ya pada pertanyaan nomor '.$ya->join(', ');
         }
         foreach (config('satusehat_mcu.pajanan') as $g => $c) {
             if (($a["pajanan_$g"] ?? null) === 'ya' && ! empty($a["pajanan_{$g}_opsi"])) {
