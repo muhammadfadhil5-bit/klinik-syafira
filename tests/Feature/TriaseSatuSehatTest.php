@@ -63,6 +63,73 @@ class TriaseSatuSehatTest extends TestCase
         $this->actingAs($this->user('dokter'))->patch("/igd/{$this->kunjungan->id}/disposisi", ['disposisi' => $pilihan, 'catatan_disposisi' => 'uji'])->assertSessionHasNoErrors();
     }
 
+    private function disposisiLengkap(string $pilihan, array $tambahan): void
+    {
+        $this->actingAs($this->user('dokter'))->patch("/igd/{$this->kunjungan->id}/disposisi", ['disposisi' => $pilihan, 'catatan_disposisi' => 'uji'] + $tambahan)->assertSessionHasNoErrors();
+    }
+
+    /** Spec Tahap 1 B4, Playbook IGD bab 26 (Tabel 32): Luka-luka dan False emergency sebagai cara keluar. */
+    public function test_luka_luka_dan_false_emergency_dikirim_sebagai_cara_keluar_resmi(): void
+    {
+        $this->triaseLaluSelesai();
+        $this->disposisi('luka');
+        $disp = collect($this->payload('Encounter', 'PUT'))->map(fn ($e) => $e['hospitalization']['dischargeDisposition']['coding'][0] ?? null)->filter()->last();
+        $this->assertSame(['http://snomed.info/sct', '416462003', 'Wound'], [$disp['system'], $disp['code'], $disp['display']]);
+
+        $this->disposisi('false_emerg');
+        $disp = collect($this->payload('Encounter', 'PUT'))->map(fn ($e) => $e['hospitalization']['dischargeDisposition']['coding'][0] ?? null)->filter()->last();
+        $this->assertSame(['TK000323', 'False emergency'], [$disp['code'], $disp['display']]);
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+
+        $this->assertContains('Luka-luka', \App\Models\IgdTriase::DISPOSISI);
+        $this->assertContains('False emergency', \App\Models\IgdTriase::DISPOSISI);
+        $this->assertSame('Pulang', \App\Models\IgdTriase::DISPOSISI['pulang'], 'pilihan lama tidak diubah');
+    }
+
+    /** Spec Tahap 1 B4, Playbook IGD bab 8, 14, 23. */
+    public function test_catatan_dokter_igd_dikirim_dengan_kode_resmi_dan_tidak_dobel(): void
+    {
+        $this->triaseLaluSelesai();
+        $this->disposisiLengkap('pulang', [
+            'riwayat_perjalanan' => 'Nyeri dada sejak 2 jam, menjalar ke lengan kiri.',
+            'rasional_klinis' => 'Nyeri dada tipikal dengan faktor risiko hipertensi.',
+            'kriteria_pulang' => 'lansia', 'rencana_pulang' => 'Kontrol 3 hari lagi, ditemani keluarga.',
+        ]);
+        $k = $this->kunjungan->fresh();
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+
+        $impresi = collect($this->payload('ClinicalImpression'))->mapWithKeys(fn ($c) => [$c['code']['coding'][0]['code'] => $c]);
+        $this->assertSame('History of disorder', $impresi['312850006']['code']['coding'][0]['display']);
+        $this->assertSame('http://snomed.info/sct', $impresi['312850006']['code']['coding'][0]['system']);
+        $this->assertSame('Nyeri dada sejak 2 jam, menjalar ke lengan kiri.', $impresi['312850006']['summary']);
+        $this->assertSame('Rasional Klinis', $impresi['TK000056']['code']['coding'][0]['display']);
+        $this->assertSame('completed', $impresi['TK000056']['status']);
+
+        $kriteria = $this->obsKode('OC000055');
+        $this->assertSame(['105436006', 'Elderly person', 'http://snomed.info/sct'], [$kriteria['valueCodeableConcept']['coding'][0]['code'], $kriteria['valueCodeableConcept']['coding'][0]['display'], $kriteria['valueCodeableConcept']['coding'][0]['system']]);
+        $this->assertSame('survey', $kriteria['category'][0]['coding'][0]['code']);
+
+        $plan = $this->payload('CarePlan')[0];
+        $this->assertSame('736372004', $plan['category'][0]['coding'][0]['code']);
+        $this->assertSame('Kontrol 3 hari lagi, ditemani keluarga.', $plan['description']);
+
+        $sebelum = SatuSehatLog::count();
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertSame($sebelum, SatuSehatLog::count(), 'kirim ulang tidak membuat data dobel');
+    }
+
+    public function test_catatan_dokter_igd_kosong_tidak_dikirim_dan_kriteria_hanya_dari_daftar_resmi(): void
+    {
+        $this->triaseLaluSelesai();
+        $this->disposisi('pulang');
+        $this->assertSame([], $this->payload('ClinicalImpression'));
+        $this->assertNull($this->obsKode('OC000055'));
+        $this->assertSame([], $this->payload('CarePlan'));
+
+        $this->actingAs($this->user('dokter'))->patch("/igd/{$this->kunjungan->id}/disposisi", ['disposisi' => 'pulang', 'kriteria_pulang' => 'bukan-kode'])->assertSessionHasErrors('kriteria_pulang');
+        $this->assertEqualsCanonicalizing(['lansia', 'muskuloskeletal', 'berkelanjutan', 'ketergantungan', 'bukan_kriteria'], array_keys(config('satusehat_igd.kriteria_pulang')));
+    }
+
     public function test_triase_dikirim_lengkap_dengan_dokumen(): void
     {
         $this->triaseLaluSelesai();
@@ -184,8 +251,44 @@ class TriaseSatuSehatTest extends TestCase
 
         $this->assertSame($sebelum, count($this->payload('Observation')));
         $this->assertSame(['737481003', 'spri'], array_map(fn ($s) => $s['code']['coding'][0]['code'], $this->payload('ServiceRequest')));
-        $this->assertCount(1, $this->payload('Composition'));
+        // dua dokumen: dokumen triase dan resume medis IGD (Playbook IGD bab 29, tipe 97663-9)
+        $this->assertSame(['75500-9', '97663-9'], array_map(fn ($c) => $c['type']['coding'][0]['code'], $this->payload('Composition')));
         $this->assertContains('11302-7', array_map(fn ($s) => $s['code']['coding'][0]['code'], $this->payload('Composition', 'PUT')[0]['section']));
+    }
+
+    /** Spec Tahap 1 A4 (Playbook IGD bab 29, Tabel 34): resume IGD merujuk data triase dan kunjungan. */
+    public function test_resume_igd_dikirim_dengan_tipe_resmi_dan_merujuk_data_triase(): void
+    {
+        $this->triaseLaluSelesai();
+        $k = $this->kunjungan->fresh();
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+
+        $c = collect($this->payload('Composition'))->first(fn ($c) => $c['type']['coding'][0]['code'] === '97663-9');
+        $this->assertSame(['http://loinc.org', '97663-9', 'Emergency medicine Emergency department Discharge summary'], array_values($c['type']['coding'][0]));
+        $this->assertSame('LP173421-1', $c['category'][0]['coding'][0]['code']);
+        $this->assertSame('Resume Medis IGD', $c['title']);
+
+        $tr = $k->ss_resources['triase'];
+        $bagian = collect($c['section'])->keyBy(fn ($b) => $b['code']['coding'][0]['code']);
+        $anak = fn (string $induk, string $kode) => collect($bagian[$induk]['section'])->first(fn ($b) => $b['code']['coding'][0]['code'] === $kode);
+
+        $asesmen = array_column($bagian['97667-0']['entry'], 'reference');
+        $this->assertContains('Observation/'.$tr['ctas'], $asesmen, 'level triase');
+        $this->assertContains('Observation/'.$tr['abcde'], $asesmen, 'penilaian ABCDE');
+        $this->assertContains('Observation/'.$tr['warna_triase'], $asesmen, 'warna triase');
+        $vital = array_column($anak('TK000007', '8716-3')['entry'], 'reference');
+        $kunciVital = array_values(array_filter(array_keys($tr), fn ($x) => str_starts_with($x, 'vital_')));
+        $this->assertNotEmpty($kunciVital);
+        foreach ($kunciVital as $x) {
+            $this->assertContains('Observation/'.$tr[$x], $vital, "tanda vital triase $x");
+        }
+        $this->assertContains('Procedure/'.$tr['prosedur'], array_column($bagian['TK000005']['entry'], 'reference'), 'prosedur triase');
+        $this->assertSame(['Condition/'.array_values($k->ss_resources['condition'])[0]], array_column($anak('TK000004', '78375-3')['entry'], 'reference'));
+        $this->assertSame('Encounter/'.$k->ss_encounter_id, $c['encounter']['reference']);
+
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'kirim ulang tidak membuat data ganda');
     }
 
     public function test_disposisi_pulang_mengisi_cara_keluar(): void

@@ -33,7 +33,15 @@ class Persalinan extends Model
 
     public const JENIS = ['spontan' => 'Spontan belakang kepala', 'sungsang' => 'Spontan sungsang', 'vakum' => 'Ekstraksi vakum', 'sc' => 'Seksio sesarea'];
 
-    public const KEADAAN_IBU = ['baik' => 'Baik', 'komplikasi' => 'Dengan komplikasi', 'meninggal' => 'Meninggal'];
+    /**
+     * Pilihan lama (baik, komplikasi, meninggal) tetap ada; pilihan rinci sesuai Lampiran 1 Playbook INC ditambahkan
+     * (config/satusehat_inc.php). "Dengan komplikasi" dan "Meninggal" tidak punya kode resmi, jadi tidak dikirim ke SATUSEHAT.
+     */
+    public const KEADAAN_IBU = ['baik' => 'Baik', 'komplikasi' => 'Dengan komplikasi', 'meninggal' => 'Meninggal',
+        'sakit' => 'Sakit', 'perdarahan' => 'Perdarahan', 'demam' => 'Demam', 'kejang' => 'Kejang', 'lokhia' => 'Lokhia berbau', 'lain' => 'Lain-lain'];
+
+    /** Jenis penolong: tenaga kesehatan klinik dari Lampiran 2 Playbook INC (Keluarga, Dukun, dan Lainnya tidak ditambahkan). */
+    public const JENIS_PENOLONG = ['bidan' => 'Bidan', 'dokter' => 'Dokter', 'dokter_spesialis' => 'Dokter spesialis kandungan'];
 
     public const DISPOSISI = ['nifas' => 'Ruang nifas / rawat gabung', 'rawat_inap' => 'Rawat inap', 'pulang' => 'Pulang', 'rujuk' => 'Dirujuk', 'meninggal' => 'Meninggal'];
 
@@ -45,7 +53,7 @@ class Persalinan extends Model
 
     protected $fillable = ['outlet_id', 'kunjungan_id', 'masuk_at', 'cara_datang', 'rujukan_dari', 'gravida', 'para', 'abortus', 'hpht', 'hpl',
         'ketuban', 'ketuban_pecah_at', 'kala1_at', 'status', 'lengkap_at', 'lahir_at', 'plasenta_at', 'plasenta_lengkap', 'laserasi', 'perdarahan_ml',
-        'jenis_persalinan', 'keadaan_ibu', 'disposisi', 'catatan', 'selesai_at', 'penolong_id'];
+        'jenis_persalinan', 'keadaan_ibu', 'disposisi', 'catatan', 'selesai_at', 'penolong_id', 'jenis_penolong'];
 
     protected function casts(): array
     {

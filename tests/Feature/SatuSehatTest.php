@@ -381,6 +381,57 @@ class SatuSehatTest extends TestCase
             ->assertSessionHasErrors('kondisi_pulang');
     }
 
+    /** Spec Tahap 1 A4 (Playbook Resume Medis RJ bab 29, Tabel 35): Composition resume rawat jalan merujuk data kunjungan. */
+    public function test_resume_rawat_jalan_dikirim_sebagai_composition_yang_merujuk_data_kunjungan(): void
+    {
+        $k = $this->selesai($this->resepTindakan() + ['keluhan_snomed' => '386661006', 'kondisi_pulang' => 'stabil']);
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        [$c] = $this->payload('Composition');
+        $this->assertSame(['http://loinc.org', '88645-7', 'Outpatient hospital Discharge summary'], array_values($c['type']['coding'][0]));
+        $this->assertSame(['http://loinc.org', 'LP173421-1', 'Report'], array_values($c['category'][0]['coding'][0]));
+        $this->assertSame('final', $c['status']);
+        $this->assertSame('Resume Medis Rawat Jalan', $c['title']);
+        $this->assertSame('Encounter/'.$k->ss_encounter_id, $c['encounter']['reference']);
+        $this->assertStringStartsWith('Practitioner/', $c['author'][0]['reference']);
+
+        $bagian = collect($c['section'])->keyBy(fn ($b) => $b['code']['coding'][0]['code']);
+        $anak = fn (string $induk, string $kode) => collect($bagian[$induk]['section'])->first(fn ($b) => $b['code']['coding'][0]['code'] === $kode);
+        $this->assertSame(['Condition/'.$k->ss_resources['keluhan']], array_column($anak('TK000003', '10154-3')['entry'], 'reference'));
+        $this->assertEqualsCanonicalizing(array_map(fn ($id) => 'Observation/'.$id, array_values($k->ss_resources['observation'])), array_column($anak('TK000007', '8716-3')['entry'], 'reference'));
+        $this->assertSame(['Condition/'.array_values($k->ss_resources['condition'])[0]], array_column($anak('TK000004', '78375-3')['entry'], 'reference'));
+        $this->assertSame(['Procedure/'.array_values($k->ss_resources['procedure'])[0]], array_column($bagian['TK000005']['entry'], 'reference'));
+        $this->assertSame(['MedicationRequest/'.array_values($k->ss_resources['medication_request'])[0]], array_column($anak('TK000013', '75311-1')['entry'], 'reference'));
+        $this->assertSame(['Condition/'.$k->ss_resources['kondisi_pulang']], array_column($bagian['10184-0']['entry'], 'reference'));
+        $this->assertStringContainsString('Diagnosis: I10', $bagian['8648-8']['text']['div']);
+        $this->assertStringContainsString('Kondisi saat pulang: Stabil.', $bagian['8648-8']['text']['div']);
+        $this->assertArrayNotHasKey('34895-3', $bagian->all(), 'bagian tanpa data tidak dikirim');
+        $this->assertSame($c['section'], array_values(array_filter($c['section'], fn ($b) => ! empty($b['entry']) || ! empty($b['section']) || ! empty($b['text']))), 'tidak ada bagian kosong');
+        $this->assertNotEmpty($k->ss_resources['resume']['id']);
+    }
+
+    public function test_resume_rawat_jalan_diperbarui_saat_obat_diserahkan_dan_tidak_dobel(): void
+    {
+        $k = $this->selesai($this->resepTindakan());
+        $this->assertCount(1, $this->payload('Composition'));
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
+        app(SatuSehatService::class)->kirimKunjungan($k->fresh());
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'isi sama: tidak dikirim lagi');
+
+        $k->resep->update(['status' => 'disiapkan']);
+        Pembayaran::create(['no_invoice' => 'INV2', 'kunjungan_id' => $k->id, 'total' => 1, 'bayar' => 1, 'metode' => 'tunai']);
+        $apoteker = User::create(['name' => 'ap2', 'username' => 'ap2', 'email' => 'ap2@t.test', 'password' => 'password', 'role' => 'apoteker']);
+        $this->actingAs($apoteker)->patch("/farmasi/{$k->resep->id}/serahkan")->assertSessionHas('success');
+
+        $k = $k->fresh();
+        $this->assertCount(1, $this->payload('Composition'), 'tetap satu dokumen');
+        $put = SatuSehatLog::where('endpoint', 'like', 'Composition/%')->where('method', 'PUT')->latest('id')->first();
+        $this->assertNotNull($put, 'resume diperbarui lewat PUT setelah obat diserahkan');
+        $farmasi = collect(json_decode($put->request, true)['section'])->first(fn ($b) => $b['code']['coding'][0]['code'] === 'TK000013');
+        $this->assertStringStartsWith('MedicationDispense/', collect($farmasi['section'][0]['entry'])->pluck('reference')->last());
+        $this->assertSame($k->ss_resources['resume']['id'], json_decode($put->request, true)['id']);
+    }
+
     public function test_keluhan_utama_opsional_dan_kode_divalidasi(): void
     {
         $k = $this->selesai();

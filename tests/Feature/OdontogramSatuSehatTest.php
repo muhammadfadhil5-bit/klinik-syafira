@@ -43,11 +43,11 @@ class OdontogramSatuSehatTest extends TestCase
         return User::create(['name' => $role, 'username' => $role.uniqid(), 'email' => uniqid().'@t.test', 'password' => 'password', 'role' => $role]);
     }
 
-    private function selesai(?array $odontogram, ?string $catatan = null, array $mulut = []): void
+    private function selesai(?array $odontogram, ?string $catatan = null, array $mulut = [], array $klinis = []): void
     {
         $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
             'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
-        ] + ($odontogram === null ? [] : ['odontogram' => json_encode($odontogram), 'catatan_odontogram' => $catatan, 'mulut' => $mulut]))->assertSessionHasNoErrors();
+        ] + ($odontogram === null ? [] : ['odontogram' => json_encode($odontogram), 'catatan_odontogram' => $catatan, 'mulut' => $mulut, 'klinis' => $klinis]))->assertSessionHasNoErrors();
     }
 
     /** @return array<int, array<string, mixed>> */
@@ -141,6 +141,108 @@ class OdontogramSatuSehatTest extends TestCase
         foreach (['25272006', '46752004', '11625007', '32460-8', '734009000', '81256000'] as $kode) {
             $this->assertNull(collect($this->observasi())->first(fn ($x) => $x['code']['coding'][0]['code'] === $kode), $kode);
         }
+    }
+
+    /** Spec Tahap 1 A2 (Playbook Gigi bab 3 Anamnesis, Tabel 3 butir 1): golongan darah dari data pasien. */
+    public function test_golongan_darah_pasien_dikirim_di_anamnesis_gigi(): void
+    {
+        $this->kunjungan->pasien->update(['golongan_darah' => 'AB']);
+        $this->selesai(['16' => ['s' => ['O' => 'car']]]);
+
+        $k = $this->kunjungan->fresh();
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $gd = collect($this->observasi())->first(fn ($o) => $o['code']['coding'][0]['code'] === '883-9');
+        $this->assertSame(['http://loinc.org', 'ABO group [Type] in Blood'], [$gd['code']['coding'][0]['system'], $gd['code']['coding'][0]['display']]);
+        $this->assertSame(['http://loinc.org', 'LA28449-9', 'Group AB'], array_values($gd['valueCodeableConcept']['coding'][0]));
+        $this->assertSame('survey', $gd['category'][0]['coding'][0]['code']);
+        $this->assertNotEmpty($k->ss_resources['gigi']['golongan_darah']);
+
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
+        app(SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'kirim ulang tidak membuat data ganda');
+    }
+
+    public function test_semua_golongan_darah_punya_kode_loinc_resmi(): void
+    {
+        $this->assertSame(['A' => 'LA19710-5', 'B' => 'LA19709-7', 'AB' => 'LA28449-9', 'O' => 'LA19708-9'],
+            collect(config('satusehat_gigi.golongan_darah.nilai'))->map(fn ($n) => $n[0])->all());
+    }
+
+    public function test_golongan_darah_kosong_tidak_mengirim_dan_tidak_error(): void
+    {
+        $this->kunjungan->pasien->update(['golongan_darah' => null]);
+        $this->selesai(['16' => ['s' => ['O' => 'car']]]);
+
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+        $this->assertNull(collect($this->observasi())->first(fn ($o) => $o['code']['coding'][0]['code'] === '883-9'));
+    }
+
+    /** Spec Tahap 1 skenario 4 (Playbook Gigi bab 3 butir 1 dan 2): golongan darah A dengan rhesus +. */
+    public function test_golongan_darah_dan_rhesus_dikirim_dengan_kode_playbook_gigi(): void
+    {
+        $this->kunjungan->pasien->update(['golongan_darah' => 'A', 'rhesus' => '+']);
+        $this->selesai(['16' => ['s' => ['O' => 'car']]]);
+
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+        $nilai = fn (string $kode) => collect($this->observasi())->first(fn ($o) => $o['code']['coding'][0]['code'] === $kode);
+        $this->assertSame(['http://loinc.org', 'LA19710-5', 'Group A'], array_values($nilai('883-9')['valueCodeableConcept']['coding'][0]));
+        $rh = $nilai('10331-7');
+        $this->assertSame('Rh [Type] in Blood', $rh['code']['coding'][0]['display']);
+        $this->assertSame(['http://loinc.org', 'LA6576-8', 'Positive'], array_values($rh['valueCodeableConcept']['coding'][0]));
+        $this->assertSame('survey', $rh['category'][0]['coding'][0]['code']);
+    }
+
+    public function test_rhesus_kosong_tidak_dikirim_dan_tidak_error(): void
+    {
+        $this->kunjungan->pasien->update(['golongan_darah' => 'O', 'rhesus' => null]);
+        $this->selesai(['16' => ['s' => ['O' => 'car']]]);
+
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+        $this->assertNull(collect($this->observasi())->first(fn ($o) => $o['code']['coding'][0]['code'] === '10331-7'));
+        $this->assertNotNull(collect($this->observasi())->first(fn ($o) => $o['code']['coding'][0]['code'] === '883-9'));
+    }
+
+    /** Spec Tahap 1 skenario 8 (Playbook Gigi bab 3 butir 3, bab 4 OHIS, bab 11 prognosis). */
+    public function test_kehamilan_ohis_dan_prognosis_dikirim_dengan_kode_playbook(): void
+    {
+        $this->kunjungan->pasien->update(['jenis_kelamin' => 'P']);
+        $this->selesai(['16' => ['s' => ['O' => 'car']]], null, [], [
+            'kehamilan' => 'hamil', 'prognosis' => 'dubia_bonam',
+            'ohis' => ['debris' => [16 => 2, 11 => 0, 26 => ''], 'kalkulus' => [16 => 3, 46 => 1]],
+        ]);
+
+        $k = $this->kunjungan->fresh();
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $obs = collect($this->observasi());
+        $hamil = $obs->first(fn ($o) => $o['code']['coding'][0]['code'] === '82810-3');
+        $this->assertSame(['http://snomed.info/sct', '77386006', 'Pregnancy'], array_values($hamil['valueCodeableConcept']['coding'][0]));
+
+        $di = $obs->filter(fn ($o) => $o['code']['coding'][0]['code'] === 'OC000062')->values();
+        $this->assertCount(1, $di, 'skor 0 dan kosong tidak dikirim');
+        $this->assertSame('865995000', $di[0]['bodySite']['coding'][0]['code']);
+        $this->assertSame(['http://terminology.kemkes.go.id/CodeSystem/clinical-term', 'OV000098'], [$di[0]['valueCodeableConcept']['coding'][0]['system'], $di[0]['valueCodeableConcept']['coding'][0]['code']]);
+        $this->assertSame('exam', $di[0]['category'][0]['coding'][0]['code']);
+        $ci = $obs->filter(fn ($o) => $o['code']['coding'][0]['code'] === 'OC000063')->map(fn ($o) => $o['valueCodeableConcept']['coding'][0]['code'])->sort()->values()->all();
+        $this->assertSame(['OV000100', 'OV000102'], $ci);
+
+        $ci = SatuSehatLog::where('method', 'POST')->where('endpoint', 'ClinicalImpression')->get()->map(fn ($l) => json_decode($l->request, true))->all();
+        $this->assertCount(1, $ci);
+        $this->assertSame(['http://snomed.info/sct', '20481000'], [$ci[0]['code']['coding'][0]['system'], $ci[0]['code']['coding'][0]['code']]);
+        $this->assertSame(['http://snomed.info/sct', '65872000', 'Fair prognosis'], array_values($ci[0]['prognosisCodeableConcept'][0]['coding'][0]));
+        $this->assertSame('Encounter/'.$k->ss_encounter_id, $ci[0]['encounter']['reference']);
+
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'kirim ulang tidak membuat data ganda');
+    }
+
+    public function test_status_kehamilan_pasien_laki_laki_tidak_disimpan_dan_data_lama_tampil_normal(): void
+    {
+        $this->selesai(['16' => ['s' => ['O' => 'car']]], null, [], ['kehamilan' => 'hamil', 'prognosis' => 'baik']);
+
+        $this->assertSame(['prognosis' => 'baik'], $this->kunjungan->fresh()->odontogram->klinis);
+        $this->assertNull(collect($this->observasi())->first(fn ($o) => $o['code']['coding'][0]['code'] === '82810-3'));
+        $this->assertSame(['Prognosis' => 'Baik'], $this->kunjungan->fresh()->odontogram->ringkasKlinis());
     }
 
     public function test_kirim_ulang_tidak_membuat_data_ganda(): void

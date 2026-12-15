@@ -417,10 +417,12 @@
                     <div class="flex items-center gap-2"><span class="text-slate-500">Kesimpulan:</span><x-badge :color="$m->kategoriWarna()">{{ $m->kategoriLabel() }}</x-badge></div>
                     @if($m->temuan)<div><span class="text-slate-500">Temuan:</span><div class="whitespace-pre-line">{{ $m->temuan }}</div></div>@endif
                     @if($m->saran)<div><span class="text-slate-500">Saran:</span><div class="whitespace-pre-line">{{ $m->saran }}</div></div>@endif
+                    @if($m->hubungan_kerja)<div><span class="text-slate-500">Hubungan dengan pekerjaan:</span> {{ config('satusehat_mcu.hubungan_kerja.label.'.$m->hubungan_kerja) }}@if($m->hubungan_kerja_catatan) <span class="text-slate-500">({{ $m->hubungan_kerja_catatan }})</span>@endif</div>@endif
+                    @if($m->status_kesehatan)<div><span class="text-slate-500">Status kesehatan:</span> {{ config('satusehat_mcu.status_kesehatan.nilai.'.$m->status_kesehatan.'.2') }}</div>@endif
                     <p class="text-xs text-slate-500">Divalidasi {{ $m->validator?->name }} · {{ $m->divalidasi_at->format('d/m/Y H:i') }}</p>
                 </div></div>
             @elseif(auth()->user()->hasRole('dokter'))
-                <form method="POST" action="{{ route('mcu.validasi', $m) }}" class="card" x-data="{ kat: @js(old('kategori', 'fit')) }">
+                <form method="POST" action="{{ route('mcu.validasi', $m) }}" class="card" x-data="{ kat: @js(old('kategori', 'fit')), hk: @js(old('hubungan_kerja', '')) }">
                     @csrf
                     <div class="card-head"><div class="card-title">Kesimpulan dokter</div></div>
                     <div class="card-body space-y-3">
@@ -433,6 +435,23 @@
                         @error('kategori')<p class="error">{{ $message }}</p>@enderror
                         <x-field name="temuan" label="Temuan" type="textarea" rows="3" placeholder="mis. Hipertensi grade 1, kolesterol 245 mg/dL, IMT 27,1" />
                         <x-field name="saran" label="Saran" type="textarea" rows="3" placeholder="mis. Diet rendah garam & lemak, olahraga 150 menit/minggu, kontrol TD 1 bulan" />
+                        <div>
+                            <label class="label" for="status_kesehatan">Status kesehatan</label>
+                            <select id="status_kesehatan" name="status_kesehatan" class="input">
+                                <option value="">—</option>
+                                @foreach(config('satusehat_mcu.status_kesehatan.nilai') as $v => $c)<option value="{{ $v }}" @selected(old('status_kesehatan') === $v)>{{ $c[2] }}</option>@endforeach
+                            </select>
+                            @error('status_kesehatan')<p class="error">{{ $message }}</p>@enderror
+                        </div>
+                        <div>
+                            <label class="label" for="hubungan_kerja">Hubungan dengan pekerjaan</label>
+                            <select id="hubungan_kerja" name="hubungan_kerja" x-model="hk" class="input">
+                                <option value="">—</option>
+                                @foreach(config('satusehat_mcu.hubungan_kerja.label') as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
+                            </select>
+                            @error('hubungan_kerja')<p class="error">{{ $message }}</p>@enderror
+                            <input type="text" x-show="hk === 'ada'" x-cloak name="hubungan_kerja_catatan" value="{{ old('hubungan_kerja_catatan') }}" maxlength="500" class="input mt-2" placeholder="Catatan indikasi penyakit akibat kerja (opsional)">
+                        </div>
                         <button class="btn btn-primary w-full" @disabled($pg['selesai'] < $pg['total'])>Validasi & kunci</button>
                         @if($pg['selesai'] < $pg['total'])<p class="hint">Menunggu seluruh hasil lab/radiologi divalidasi.</p>@endif
                     </div>

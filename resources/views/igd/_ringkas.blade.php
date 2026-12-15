@@ -27,6 +27,16 @@
             </select>
             <input name="catatan_disposisi" value="{{ old('catatan_disposisi', $t->catatan_disposisi) }}" class="input py-1.5" :placeholder="{ rujuk: 'Tujuan rujukan', meninggal: 'Waktu & sebab kematian', aps: 'Alasan pulang paksa' }[d] || 'Keterangan (opsional)'">
             @error('catatan_disposisi')<p class="error">{{ $message }}</p>@enderror
+            <label class="label">Riwayat perjalanan penyakit</label>
+            <textarea name="riwayat_perjalanan" rows="2" class="input py-1.5" placeholder="Perkembangan penyakit pasien (opsional)">{{ old('riwayat_perjalanan', $t->riwayat_perjalanan) }}</textarea>
+            <label class="label">Rasional klinis</label>
+            <textarea name="rasional_klinis" rows="2" class="input py-1.5" placeholder="Dasar penegakan diagnosis (opsional)">{{ old('rasional_klinis', $t->rasional_klinis) }}</textarea>
+            <label class="label">Kriteria perencanaan pemulangan</label>
+            <select name="kriteria_pulang" class="input py-1.5">
+                <option value="">—</option>
+                @foreach(config('satusehat_igd.kriteria_pulang') as $v => $kr)<option value="{{ $v }}" @selected(old('kriteria_pulang', $t->kriteria_pulang) === $v)>{{ $kr[2] }}</option>@endforeach
+            </select>
+            <textarea name="rencana_pulang" rows="2" class="input py-1.5" placeholder="Rencana pemulangan (opsional)">{{ old('rencana_pulang', $t->rencana_pulang) }}</textarea>
             <button class="btn btn-secondary btn-sm w-full" x-text="d === 'rawat_inap' ? 'Simpan & admisi rawat inap' : 'Simpan disposisi'"></button>
             @if($t->disposisi_at)<p class="text-xs text-slate-500">Dicatat {{ $t->disposisi_at->format('d/m H:i') }}</p>@endif
         </form>

@@ -97,7 +97,7 @@ class Asesmen extends Model
                 'bahasa' => ['label' => 'Bahasa sehari-hari', 'tipe' => 'teks', 'saran' => ['Indonesia', 'Sunda', 'Jawa', 'Betawi', 'Inggris']],
                 'penerjemah' => ['label' => 'Perlu penerjemah / bahasa isyarat', 'tipe' => 'yt'],
                 'hambatan' => ['label' => 'Hambatan belajar', 'tipe' => 'multi', 'wajib' => true, 'opsi' => ['Tidak ada', 'Pendengaran', 'Penglihatan', 'Kognitif', 'Bahasa', 'Emosional', 'Fisik lemah']],
-                'kebutuhan' => ['label' => 'Kebutuhan edukasi', 'tipe' => 'multi', 'wajib' => true, 'opsi' => ['Diagnosis & penyakit', 'Obat-obatan', 'Diet / nutrisi', 'Rehabilitasi', 'Manajemen nyeri', 'Pencegahan infeksi', 'Tanda bahaya']],
+                'kebutuhan' => ['label' => 'Kebutuhan edukasi', 'tipe' => 'multi', 'wajib' => true, 'opsi' => ['Diagnosis & penyakit', 'Obat-obatan', 'Diet / nutrisi', 'Rehabilitasi', 'Manajemen nyeri', 'Pencegahan infeksi', 'Tanda bahaya', 'Risiko tindakan', 'Komplikasi', 'Prognosis', 'Alternatif tindakan dan risikonya']],
                 'penerima' => ['label' => 'Edukasi diberikan kepada', 'tipe' => 'pilih', 'opsi' => ['Pasien', 'Keluarga', 'Pasien & keluarga']],
                 'diberikan' => ['label' => 'Edukasi sudah diberikan', 'tipe' => 'yt'],
             ]],

@@ -17,6 +17,40 @@ return [
     ],
     'keperluan_lainnya' => [$snomed, '74964007', 'Other'],
 
+    // Status kelaikan (kesimpulan dokter): Observation SNOMED 901681000000103 "Assessment of fitness for work".
+    // Sumber: Playbook MCU v1.0 bab 14 "Pengiriman Data Resume MCU", butir 10 Status Kelaikan (hlm. 204-205).
+    // Pilihan aplikasi cocok satu lawan satu dengan empat pilihan resmi.
+    'kelaikan' => [
+        'fit' => [$snomed, '160926000', 'Fit for work'],
+        'fit_catatan' => [$snomed, '225891002', 'Fit for work with restrictions'],
+        'sementara' => [$kemkes, 'TK000714', 'Tidak laik sementara'],
+        'tidak_fit' => [$snomed, '160910001', 'Unfit for work'],
+    ],
+
+    /**
+     * Hubungan dengan pekerjaan (Playbook MCU v1.0 bab 14 butir 8, hlm. 202-203): Observation TK000708 bernilai boolean.
+     * FALSE = tidak ada indikasi penyakit akibat kerja, TRUE = ada indikasi penyakit akibat kerja; catatan teks di Observation.note.
+     */
+    'hubungan_kerja' => [
+        'kode' => [$kemkes, 'TK000708', 'Hubungan dengan pekerjaan'],
+        'label' => ['tidak' => 'Tidak ada indikasi penyakit akibat kerja', 'ada' => 'Ada indikasi penyakit akibat kerja'],
+    ],
+
+    /**
+     * Status kesehatan (Playbook MCU v1.0 bab 14 butir 9, hlm. 203-204): Observation SNOMED 406221003 "Health status".
+     * Di PDF, isian kode dan nama pada baris ini tertukar (kode tertulis "Health status", nama tertulis "406221003"); dipakai 406221003
+     * sebagai kode. Nama pilihan ditulis persis seperti di tabel Playbook (nama pilihan keempat di tabel tidak memuat kata "masalah").
+     */
+    'status_kesehatan' => [
+        'kode' => [$snomed, '406221003', 'Health status'],
+        'nilai' => [
+            'tidak_ada' => [$kemkes, 'TK000710', 'Tidak terdapat masalah kesehatan berdasarkan hasil pemeriksaan yang dilakukan'],
+            'gaya_hidup' => [$kemkes, 'TK000711', 'Terdapat masalah kesehatan yang hanya memerlukan modifikasi gaya hidup'],
+            'tatalaksana' => [$kemkes, 'TK000712', 'Terdapat masalah kesehatan yang memerlukan tatalaksana lebih lanjut'],
+            'segera' => [$kemkes, 'TK000713', 'Terdapat kesehatan yang memerlukan tindak lanjut segera'],
+        ],
+    ],
+
     // Pemeriksaan gigi: Observation SNOMED 278544002 (Tooth finding), lokasi 245543004 (Structure of dentition)
     'gigi' => [
         'normal' => ['Normal', $snomed, '162005007', 'No tooth problem'],

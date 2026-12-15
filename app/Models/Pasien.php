@@ -23,7 +23,7 @@ class Pasien extends Model
         return $this->hasMany(PasienAlergi::class);
     }
 
-    protected $fillable = ['outlet_id', 'no_rm', 'nik', 'no_kk', 'nama_ayah', 'nama_kepala_keluarga', 'nama', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'golongan_darah',
+    protected $fillable = ['outlet_id', 'no_rm', 'nik', 'no_kk', 'nama_ayah', 'nama_kepala_keluarga', 'nama', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'golongan_darah', 'rhesus',
         'agama', 'pekerjaan', 'status_nikah', 'alamat', 'telepon', 'penjamin_id', 'no_kartu', 'ihs_number', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'];
 
     protected $casts = ['tanggal_lahir' => 'date'];

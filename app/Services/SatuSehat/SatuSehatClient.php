@@ -161,6 +161,15 @@ class SatuSehatClient
         return [$res->status(), $res->body()];
     }
 
+    /**
+     * Mencatat resource yang sengaja tidak dikirim (kode resmi tidak bisa ditentukan atau isian kosong) beserta alasannya.
+     * Baris log bermetode SKIP, tanpa status HTTP.
+     */
+    public function catatLewati(string $endpoint, string $alasan, ?int $kunjunganId = null): void
+    {
+        $this->log('SKIP', $endpoint, null, null, $alasan, null, microtime(true), $kunjunganId);
+    }
+
     private function log(string $method, string $path, ?string $request, ?int $http, ?string $message, ?string $response, float $start, ?int $kunjunganId): void
     {
         SatuSehatLog::create([

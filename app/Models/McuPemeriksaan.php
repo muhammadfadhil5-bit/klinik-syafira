@@ -166,7 +166,7 @@ class McuPemeriksaan extends Model
     }
 
     protected $fillable = ['outlet_id', 'kunjungan_id', 'paket_id', 'keperluan', 'instansi', 'jabatan', 'anamnesis', 'fisik', 'kategori', 'temuan', 'saran',
-        'diperiksa_oleh', 'divalidasi_oleh', 'divalidasi_at'];
+        'hubungan_kerja', 'hubungan_kerja_catatan', 'status_kesehatan', 'diperiksa_oleh', 'divalidasi_oleh', 'divalidasi_at'];
 
     protected function casts(): array
     {

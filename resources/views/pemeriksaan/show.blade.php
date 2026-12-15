@@ -48,7 +48,7 @@
                 <div class="mb-2 font-bold text-slate-800">Odontogram</div>
                 <x-odontogram :data="$kunjungan->odontogram->data" />
                 @if($kunjungan->odontogram->catatan)<div class="mt-2"><span class="text-slate-500">Catatan:</span> {{ $kunjungan->odontogram->catatan }}</div>@endif
-                @foreach($kunjungan->odontogram->ringkasMulut() as $labelMulut => $teksMulut)<div class="mt-1"><span class="text-slate-500">{{ $labelMulut }}:</span> {{ $teksMulut }}</div>@endforeach
+                @foreach($kunjungan->odontogram->ringkasMulut() + $kunjungan->odontogram->ringkasKlinis() as $labelMulut => $teksMulut)<div class="mt-1"><span class="text-slate-500">{{ $labelMulut }}:</span> {{ $teksMulut }}</div>@endforeach
             </div>
         @endif
         <div class="mt-5 text-sm"><div class="font-bold text-slate-800">Diagnosa</div>

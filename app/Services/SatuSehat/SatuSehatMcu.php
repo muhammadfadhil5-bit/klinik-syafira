@@ -167,6 +167,20 @@ class SatuSehatMcu
                 + ($padanan ? [] : ['note' => [['text' => McuPemeriksaan::KEPERLUAN[$m->keperluan] ?? $m->keperluan]]]), 'survey'];
         }
 
+        // Status kelaikan (Playbook MCU v1.0 bab 14 Resume MCU, butir 10): kesimpulan dokter saat lembar divalidasi.
+        if ($pilih = config('satusehat_mcu.kelaikan.'.$m->kategori)) {
+            $daftar['kelaikan'] = [$kode(self::SNOMED, '901681000000103', 'Assessment of fitness for work'), ['valueCodeableConcept' => $kode(...$pilih)]];
+        }
+
+        // Hubungan dengan pekerjaan (bab 14 butir 8, boolean + catatan) dan status kesehatan (butir 9): kesimpulan dokter saat validasi.
+        if (in_array($m->hubungan_kerja, ['ada', 'tidak'], true)) {
+            $daftar['hubungan_kerja'] = [$kode(...config('satusehat_mcu.hubungan_kerja.kode')), ['valueBoolean' => $m->hubungan_kerja === 'ada']
+                + ($m->hubungan_kerja === 'ada' && filled($m->hubungan_kerja_catatan) ? ['note' => [['text' => $m->hubungan_kerja_catatan]]] : [])];
+        }
+        if ($pilih = config('satusehat_mcu.status_kesehatan.nilai.'.$m->status_kesehatan)) {
+            $daftar['status_kesehatan'] = [$kode(...config('satusehat_mcu.status_kesehatan.kode')), ['valueCodeableConcept' => $kode(...$pilih)]];
+        }
+
         // Gigi: satu Observation per pilihan; pendengaran: satu per telinga.
         foreach ((array) ($m->fisik['gigi_kondisi'] ?? []) as $pil) {
             if ($c = config('satusehat_mcu.gigi.'.$pil)) {

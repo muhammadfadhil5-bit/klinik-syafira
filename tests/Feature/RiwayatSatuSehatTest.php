@@ -200,6 +200,36 @@ class RiwayatSatuSehatTest extends TestCase
         $this->assertCount(2, collect($this->payload('Procedure'))->where('category.coding.0.code', '409073007'));
     }
 
+    /** Spec Tahap 1 B1 (Playbook Gigi bab 9, Tabel 6): empat topik edukasi gigi, hanya dikirim bila sudah diberikan. */
+    public function test_empat_topik_edukasi_gigi_dikirim_dengan_kode_playbook_bila_sudah_diberikan(): void
+    {
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => ['edukasi' => [
+                'hambatan' => ['Tidak ada'], 'kebutuhan' => ['Risiko tindakan', 'Komplikasi', 'Prognosis', 'Alternatif tindakan dan risikonya'], 'diberikan' => 'ya',
+            ]],
+        ])->assertSessionHasNoErrors();
+
+        $edu = collect($this->payload('Procedure'))->where('category.coding.0.code', '409073007')->values();
+        $this->assertSame(['304532001', '706986008', 'ED000001', 'ED000002'], $edu->map(fn ($p) => $p['code']['coding'][1]['code'])->all());
+        $this->assertSame(['Treatment failure risk education', 'Education about complication of treatment', 'Edukasi Prognosis', 'Edukasi terkait Alternatif Tindakan dan Resikonya'],
+            $edu->map(fn ($p) => $p['code']['coding'][1]['display'])->all());
+        $this->assertSame(['http://snomed.info/sct', 'http://snomed.info/sct', 'http://terminology.kemkes.go.id/CodeSystem/clinical-term', 'http://terminology.kemkes.go.id/CodeSystem/clinical-term'],
+            $edu->map(fn ($p) => $p['code']['coding'][1]['system'])->all(), 'ED000001 dan ED000002 bukan kode SNOMED CT (ditolak sandbox)');
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+    }
+
+    public function test_topik_edukasi_gigi_yang_belum_diberikan_tidak_dikirim(): void
+    {
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => ['edukasi' => ['hambatan' => ['Tidak ada'], 'kebutuhan' => ['Prognosis', 'Komplikasi'], 'diberikan' => 'tidak']],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame([], collect($this->payload('Procedure'))->where('category.coding.0.code', '409073007')->all());
+        $this->assertSame(['Prognosis', 'Komplikasi'], $this->kunjungan->asesmenAwal->fresh()->data['edukasi']['kebutuhan'], 'pilihan tetap tersimpan');
+    }
+
     public function test_edukasi_belum_diberikan_tidak_dikirim(): void
     {
         $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [

@@ -234,6 +234,10 @@ class IgdController extends Controller
         $data = $request->validate([
             'disposisi' => 'required|in:'.implode(',', array_keys(IgdTriase::DISPOSISI)),
             'catatan_disposisi' => 'nullable|required_if:disposisi,rujuk,meninggal,aps|string|max:255',
+            'riwayat_perjalanan' => 'nullable|string|max:2000',
+            'rasional_klinis' => 'nullable|string|max:2000',
+            'kriteria_pulang' => 'nullable|in:'.implode(',', array_keys(config('satusehat_igd.kriteria_pulang'))),
+            'rencana_pulang' => 'nullable|string|max:1000',
         ], ['catatan_disposisi.required_if' => 'Isi keterangan (tujuan rujukan / waktu & sebab kematian / alasan APS).']);
 
         $kunjungan->triase()->firstOrFail()->update($data + ['disposisi_at' => now()]);

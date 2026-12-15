@@ -481,6 +481,7 @@ class SatuSehatService
             // 11. Riwayat penyakit pribadi, keluarga, dan pengobatan (berkode) dari asesmen awal
             $this->kirimRiwayat($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
             $this->kirimPsikologis($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
+            $this->kirimAnamnesisGigi($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
             $this->kirimFisik($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
             $this->kirimKesadaran($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
             $this->kirimEdukasi($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
@@ -506,6 +507,11 @@ class SatuSehatService
             if ($k->poli?->igd) {
                 (new SatuSehatIgd($this->client))->kirim($k, $ids, ['subject' => $ref['subject'], 'encounter' => $enc, 'dokter' => $dokter, 'org' => $this->org()],
                     fn (array $baru) => $this->simpan($k, $baru));
+            }
+
+            // 16. Resume medis rawat jalan / IGD (Playbook RJ bab 29, IGD bab 29): paling akhir karena merujuk data di atas
+            if (! $tanpaRekamMedis && ! empty($ids['finished']) && ! $k->mcu()->exists()) {
+                $this->kirimResume($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
             }
         } catch (SatuSehatException $e) {
             $k->update(['ss_status' => 'gagal', 'ss_resources' => $ids ?: null, 'ss_error' => mb_substr($e->getMessage(), 0, 500), 'ss_synced_at' => now()]);
@@ -812,6 +818,175 @@ class SatuSehatService
     }
 
     /**
+     * Resume medis rawat jalan (Playbook Resume Medis RJ bab 29, Tabel 35, tipe LOINC 88645-7) dan IGD (Playbook IGD bab 29,
+     * Tabel 34, tipe 97663-9): satu Composition yang merujuk data kunjungan ini pada bagian yang sesuai (config/satusehat_resume.php).
+     * Bagian tanpa data tidak dikirim.
+     * Obat dari resep dimasukkan ke "Obat Pulang" karena Playbook mendaftarkannya sebagai peresepan dan pengeluaran obat.
+     * Kunjungan yang resepnya diserahkan setelah ini diperbarui (PUT) bila isi bagiannya berubah.
+     *
+     * @param  array<string, mixed>  $ids
+     * @param  array<string, mixed>  $subject
+     * @param  array<string, mixed>  $enc
+     * @param  array<string, mixed>  $dokter
+     */
+    private function kirimResume(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, Carbon $waktu): void
+    {
+        $cfg = config('satusehat_resume.'.($k->poli?->igd ? 'igd' : 'rawat_jalan'));
+        $tr = $ids['triase'] ?? [];
+        $rujuk = fn (string $tipe, iterable $daftar) => collect($daftar)->filter()->values()->map(fn ($id) => ['reference' => $tipe.'/'.$id])->all();
+
+        $status = collect($k->asesmenAwal()->first()?->data['kode']['rpd'] ?? [])->mapWithKeys(fn ($r) => ['rpd-'.$r['kode'] => $r['status']]);
+        $dahulu = $sekarang = $keluarga = $obatRutin = [];
+        foreach ($ids['riwayat'] ?? [] as $kunci => $id) {
+            if (str_starts_with($kunci, 'rpd-')) {
+                ($status[$kunci] ?? null) === 'inactive' ? $dahulu[] = $id : (($status[$kunci] ?? null) === 'active' ? $sekarang[] = $id : null);
+            } elseif (str_starts_with($kunci, 'rpk-')) {
+                $keluarga[] = $id;
+            } elseif (str_starts_with($kunci, 'obat-')) {
+                $obatRutin[] = $id;
+            }
+        }
+        $lab = [];
+        foreach ($k->orderPenunjangs as $order) {
+            foreach ((array) $order->ss_resources as $kunci => $id) {
+                if (str_ends_with((string) $kunci, '.diagnostic_report')) {
+                    $lab[] = $id;
+                }
+            }
+        }
+
+        $isi = [
+            'keluhan_utama' => $rujuk('Condition', [$ids['keluhan'] ?? null]),
+            'riwayat_alergi' => $rujuk('AllergyIntolerance', $ids['alergi'] ?? []),
+            'riwayat_dahulu' => $rujuk('Condition', $dahulu),
+            'riwayat_sekarang' => $rujuk('Condition', $sekarang),
+            'riwayat_keluarga' => $rujuk('FamilyMemberHistory', $keluarga),
+            'riwayat_pengobatan' => $rujuk('MedicationStatement', $obatRutin),
+            'asesmen_igd' => $rujuk('Observation', array_map(fn ($x) => $tr[$x] ?? null, ['transportasi', 'surat_rujukan', 'ctas', 'warna_triase', 'abcde', 'risiko_jatuh', 'skala_nyeri', 'nyeri'])),
+            'skrining' => [...$rujuk('Observation', array_map(fn ($x) => $ids['skrining'][$x] ?? null, ['risiko_jatuh', 'skala_nyeri', 'nyeri'])),
+                ...$rujuk('QuestionnaireResponse', [$ids['skrining']['batuk'] ?? null])],
+            'tanda_vital' => $rujuk('Observation', [...array_values($ids['observation'] ?? []), $ids['kesadaran'] ?? null,
+                ...array_values(array_filter($tr, fn ($v, $x) => str_starts_with((string) $x, 'vital_'), ARRAY_FILTER_USE_BOTH))]),
+            'head_to_toe' => $rujuk('Observation', $ids['fisik'] ?? []),
+            'fungsional' => $rujuk('Observation', $ids['psikologis'] ?? []),
+            'perencanaan' => $rujuk('CarePlan', [$ids['careplan'] ?? null]),
+            'laboratorium' => $rujuk('DiagnosticReport', $lab),
+            'diagnosis_akhir' => $rujuk('Condition', $ids['condition'] ?? []),
+            'tindakan' => $rujuk('Procedure', [...array_values($ids['procedure'] ?? []), $tr['prosedur'] ?? null]),
+            'obat_saat_kunjungan' => [],
+            'obat_pulang' => [...$rujuk('MedicationRequest', $ids['medication_request'] ?? []), ...$rujuk('MedicationDispense', $ids['medication_dispense'] ?? [])],
+            'edukasi' => $rujuk('Procedure', $ids['edukasi'] ?? []),
+            'kondisi_pulang' => $rujuk('Condition', [$ids['kondisi_pulang'] ?? null]),
+            'tindak_lanjut' => $rujuk('ServiceRequest', [$ids['tindak_lanjut'] ?? null]),
+        ];
+
+        $kode = fn (array $c) => ['coding' => [['system' => $c[0], 'code' => $c[1], 'display' => $c[2]]]];
+        $teks = collect([
+            filled($k->keluhan) ? 'Keluhan utama: '.$k->keluhan.'.' : null,
+            $k->diagnosas->isNotEmpty() ? 'Diagnosis: '.$k->diagnosas->map(fn ($d) => $d->icd10->kode.' '.$d->icd10->namaResmi())->implode('; ').'.' : null,
+            $k->pemeriksaan?->kondisi_pulang && config('satusehat_kondisi_pulang.'.$k->pemeriksaan->kondisi_pulang)
+                ? 'Kondisi saat pulang: '.config('satusehat_kondisi_pulang.'.$k->pemeriksaan->kondisi_pulang)[0].'.' : null,
+        ])->filter()->implode(' ');
+
+        $bagian = [];
+        foreach ($cfg['bagian'] as $kunci => $b) {
+            $anak = [];
+            foreach ($b[2] ?? [] as $kk => $a) {
+                if ($isi[$kk]) {
+                    $anak[] = ['title' => $a[0], 'code' => $kode($a[1]), 'entry' => $isi[$kk]];
+                }
+            }
+            if ($b[2] ?? null) {
+                if ($anak) {
+                    $bagian[] = ['title' => $b[0], 'code' => $kode($b[1]), 'section' => $anak];
+                }
+            } elseif ($kunci === 'perjalanan') {
+                if ($teks !== '') {
+                    $bagian[] = ['title' => $b[0], 'code' => $kode($b[1]), 'text' => ['status' => 'generated', 'div' => '<div xmlns="http://www.w3.org/1999/xhtml">'.e($teks).'</div>']];
+                }
+            } elseif (! empty($isi[$kunci])) {
+                $bagian[] = ['title' => $b[0], 'code' => $kode($b[1]), 'entry' => $isi[$kunci]];
+            }
+        }
+        if (! $bagian) {
+            return;
+        }
+
+        $hash = sha1(json_encode($bagian));
+        if (($ids['resume']['hash'] ?? null) === $hash) {
+            return;
+        }
+        $dokumen = [
+            'resourceType' => 'Composition',
+            'identifier' => ['system' => 'http://sys-ids.kemkes.go.id/composition/'.$this->org(), 'value' => $k->no_registrasi.'-RESUME'],
+            'status' => 'final',
+            'type' => $kode($cfg['type']),
+            'category' => [$kode($cfg['category'])],
+            'subject' => $subject,
+            'encounter' => $enc,
+            'date' => $waktu->toIso8601String(),
+            'author' => [$dokter],
+            'title' => $cfg['judul'],
+            'custodian' => ['reference' => 'Organization/'.$this->org()],
+            'section' => $bagian,
+        ];
+        $id = $ids['resume']['id'] ?? null;
+        $res = $id
+            ? $this->client->put('Composition/'.$id, ['id' => $id] + $dokumen, $k->id)
+            : $this->client->post('Composition', $dokumen, $k->id);
+        if (! $res->ok() || ! ($id ?? $res->id())) {
+            throw new SatuSehatException('Resume medis: '.$res->error());
+        }
+        $ids['resume'] = ['id' => $id ?? $res->id(), 'hash' => $hash];
+        $this->simpan($k, $ids);
+    }
+
+    /**
+     * Anamnesis kunjungan poli gigi (Playbook Gigi bab 3 Pengiriman Data Anamnesis, Tabel 3 butir 1 dan 2): golongan darah (LOINC 883-9)
+     * dan rhesus (LOINC 10331-7) dari data pasien (config/satusehat_gigi.php). Yang kosong atau tidak dikenal: tidak dikirim.
+     *
+     * @param  array<string, mixed>  $ids
+     * @param  array<string, mixed>  $subject
+     * @param  array<string, mixed>  $enc
+     * @param  array<string, mixed>  $dokter
+     */
+    private function kirimAnamnesisGigi(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, Carbon $waktu): void
+    {
+        if (! $k->poli?->odontogram) {
+            return;
+        }
+        $pada = $waktu->toIso8601String();
+        $golongan = config('satusehat_gigi.golongan_darah');
+        $rhesus = config('satusehat_gigi.rhesus');
+        $daftar = [
+            'golongan_darah' => [$golongan['kode'], $golongan['nilai'][strtoupper(trim((string) $k->pasien->golongan_darah))] ?? null, 'Golongan darah'],
+            'rhesus' => [$rhesus['kode'], $rhesus['nilai'][(string) $k->pasien->rhesus] ?? null, 'Rhesus'],
+        ];
+        foreach ($daftar as $kunci => [$kode, $nilai, $nama]) {
+            if (! $nilai || ! empty($ids['gigi'][$kunci])) {
+                continue;
+            }
+            $res = $this->client->post('Observation', [
+                'resourceType' => 'Observation',
+                'status' => 'final',
+                'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/observation-category', 'code' => 'survey', 'display' => 'Survey']]]],
+                'code' => ['coding' => [['system' => $kode[0], 'code' => $kode[1], 'display' => $kode[2]]]],
+                'subject' => $subject,
+                'encounter' => $enc,
+                'performer' => [$dokter],
+                'effectiveDateTime' => $pada,
+                'issued' => $pada,
+                'valueCodeableConcept' => ['coding' => [['system' => 'http://loinc.org', 'code' => $nilai[0], 'display' => $nilai[1]]]],
+            ], $k->id);
+            if (! $res->ok() || ! $res->id()) {
+                throw new SatuSehatException("$nama: ".$res->error());
+            }
+            $ids['gigi'][$kunci] = $res->id();
+            $this->simpan($k, $ids);
+        }
+    }
+
+    /**
      * Pemeriksaan fisik Head to Toe dari asesmen awal (Playbook rawat jalan, bab Pemeriksaan Fisik): satu Observation naratif per
      * bagian tubuh yang punya kode resmi (config/satusehat_fisik.php). Kulit dan data lama "ekstremitas" hanya disimpan di aplikasi.
      */
@@ -898,7 +1073,7 @@ class SatuSehatService
                 'category' => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => '409073007', 'display' => 'Education']]],
                 'code' => ['coding' => [
                     ['system' => 'http://terminology.kemkes.go.id/CodeSystem/kptl', 'code' => '10913', 'display' => 'Edukasi Kesehatan Individu'],
-                    ['system' => 'http://snomed.info/sct', 'code' => $kode[0], 'display' => $kode[1]],
+                    ['system' => $kode[2] ?? 'http://snomed.info/sct', 'code' => $kode[0], 'display' => $kode[1]],
                 ]],
                 'subject' => $subject,
                 'encounter' => $enc,
@@ -940,6 +1115,9 @@ class SatuSehatService
             'pulang' => [$hl7, 'home', 'Home'],
             'aps' => [$hl7, 'aadvice', 'Left against advice'],
             'rujuk' => [$hl7, 'other-hcf', 'Other healthcare facility'],
+            // Playbook IGD v6.1 bab 26 (Tabel 32): Luka-luka (SNOMED 416462003) dan False emergency (TK000323)
+            'luka' => ['http://snomed.info/sct', '416462003', 'Wound'],
+            'false_emerg' => ['http://terminology.kemkes.go.id', 'TK000323', 'False emergency'], // Playbook menulis alamat dengan garis miring di ujung; sandbox menolaknya (Invalid coding system), bentuk tanpa garis miring diterima
             'meninggal' => $t->tiba_at->diffInHours($t->disposisi_at ?? now()) < 48
                 ? [$kemkes, 'exp-lt48h', 'Meninggal < 48 jam'] : [$kemkes, 'exp-gt48h', 'Meninggal > 48 jam'],
             default => null,

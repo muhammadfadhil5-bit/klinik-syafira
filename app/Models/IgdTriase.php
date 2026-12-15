@@ -58,11 +58,12 @@ class IgdTriase extends Model
     /** Kategori triase menurut SATUSEHAT (Observation SNOMED 273887006 "Triage index"): [label, kode SNOMED, display]. */
     public const WARNA = ['merah' => ['Merah', '371240000', 'Red'], 'kuning' => ['Kuning', '371244009', 'Yellow'], 'hijau' => ['Hijau', '371246006', 'Green'], 'hitam' => ['Hitam', '371252007', 'Black']];
 
-    public const DISPOSISI = ['pulang' => 'Pulang', 'rawat_inap' => 'Rawat inap', 'rujuk' => 'Dirujuk', 'aps' => 'Pulang atas permintaan sendiri', 'meninggal' => 'Meninggal'];
+    public const DISPOSISI = ['pulang' => 'Pulang', 'rawat_inap' => 'Rawat inap', 'rujuk' => 'Dirujuk', 'aps' => 'Pulang atas permintaan sendiri', 'luka' => 'Luka-luka', 'false_emerg' => 'False emergency', 'meninggal' => 'Meninggal'];
 
     protected $fillable = ['outlet_id', 'kunjungan_id', 'tiba_at', 'cara_datang', 'sarana', 'sarana_ket', 'surat_rujukan', 'skala_jatuh', 'skor_jatuh', 'item_jatuh', 'pengantar', 'rujukan_dari', 'jenis_kasus', 'mekanisme',
         'airway', 'breathing', 'circulation', 'exposure', 'warna_triase', 'gcs_e', 'gcs_v', 'gcs_m', 'td_sistolik', 'td_diastolik', 'nadi', 'respirasi', 'suhu', 'spo2', 'nyeri',
-        'level', 'level_saran', 'alasan_level', 'triase_at', 'petugas_id', 'disposisi', 'disposisi_at', 'catatan_disposisi'];
+        'level', 'level_saran', 'alasan_level', 'triase_at', 'petugas_id', 'disposisi', 'disposisi_at', 'catatan_disposisi',
+        'riwayat_perjalanan', 'rasional_klinis', 'kriteria_pulang', 'rencana_pulang'];
 
     protected function casts(): array
     {

@@ -226,6 +226,7 @@
                     <div class="card-body space-y-3">
                         <x-field name="disposisi" label="Ibu selanjutnya" type="select" :options="$kala4 ? \App\Models\Persalinan::DISPOSISI : ['rujuk' => 'Dirujuk', 'meninggal' => 'Meninggal']" x-model="d" />
                         <x-field name="keadaan_ibu" label="Keadaan ibu" type="select" :options="\App\Models\Persalinan::KEADAAN_IBU" />
+                        <x-field name="jenis_penolong" label="Jenis penolong" type="select" :options="['' => '—'] + \App\Models\Persalinan::JENIS_PENOLONG" :value="$p->jenis_penolong ?: ($p->penolong?->hasRole('bidan') ? 'bidan' : ($p->penolong?->hasRole('dokter') ? 'dokter' : ''))" />
                         <x-field name="catatan" label="Keterangan" type="textarea" rows="2" x-bind:placeholder="{ rujuk: 'Tujuan & alasan rujukan (mis. partus lama, KPD > 24 jam, preeklamsia)', meninggal: 'Waktu & sebab kematian' }[d] || 'Opsional'" />
                         <button class="btn w-full" :class="d === 'rujuk' || d === 'meninggal' ? 'btn-danger' : 'btn-primary'" x-text="d === 'rawat_inap' ? 'Selesai & admisi rawat inap' : 'Simpan & tutup persalinan'"></button>
                     </div>
@@ -235,7 +236,7 @@
                     <div><span class="text-slate-500">Keadaan ibu:</span> {{ \App\Models\Persalinan::KEADAAN_IBU[$p->keadaan_ibu] ?? '—' }}</div>
                     <div><span class="text-slate-500">Cara persalinan:</span> {{ \App\Models\Persalinan::JENIS[$p->jenis_persalinan] ?? '—' }}</div>
                     <div><span class="text-slate-500">Laserasi / perdarahan:</span> {{ $p->laserasi !== null ? 'derajat '.$p->laserasi : '—' }} / {{ $p->perdarahan_ml !== null ? $p->perdarahan_ml.' ml' : '—' }}</div>
-                    <div><span class="text-slate-500">Penolong:</span> {{ $p->penolong?->name ?? '—' }}</div>
+                    <div><span class="text-slate-500">Penolong:</span> {{ $p->penolong?->name ?? '—' }}@if($p->jenis_penolong) ({{ \App\Models\Persalinan::JENIS_PENOLONG[$p->jenis_penolong] ?? $p->jenis_penolong }})@endif</div>
                     @if($p->catatan)<div class="mt-1">{{ $p->catatan }}</div>@endif
                 </div></div>
             @endif

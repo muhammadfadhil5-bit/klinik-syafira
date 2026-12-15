@@ -53,13 +53,14 @@ class SatuSehatPersalinan
             'para' => [self::LOINC, '11977-6', '[#] Parity', $angka($p->para)],
             'abortus' => [self::LOINC, '69043-8', 'Other pregnancy outcomes #', $angka($p->abortus)],
             // Lampiran 1 & 2 INC
-            'keadaan_ibu' => [self::SNOMED, '249197004', 'Postpartum condition of mother', $p->keadaan_ibu === 'baik'
-                ? $pilihan('102514002', 'Well female adult') : null],
-            'penolong' => [self::CLINICAL_TERM, 'OC000013', 'Penolong Persalinan', match (true) {
-                (bool) $p->penolong?->hasRole('bidan') => $pilihan('309453006', 'Registered midwife'),
-                (bool) $p->penolong?->hasRole('dokter') => $pilihan('309343006', 'Physician Occupation'),
-                default => null,
-            }],
+            'keadaan_ibu' => [self::SNOMED, '249197004', 'Postpartum condition of mother', ($kodeIbu = config('satusehat_inc.keadaan_ibu.'.$p->keadaan_ibu))
+                ? $pilihan(...$kodeIbu) : null],
+            // Jenis penolong yang dipilih petugas; bila kosong (data lama), dari peran petugas penolong seperti sebelumnya.
+            'penolong' => [self::CLINICAL_TERM, 'OC000013', 'Penolong Persalinan', ($kodePenolong = config('satusehat_inc.penolong.'.($p->jenis_penolong ?: match (true) {
+                (bool) $p->penolong?->hasRole('bidan') => 'bidan',
+                (bool) $p->penolong?->hasRole('dokter') => 'dokter',
+                default => '',
+            }))) ? $pilihan(...$kodePenolong) : null],
             'cara' => [self::LOINC, '57071-3', 'Obstetric delivery method', $cara
                 ? ['valueCodeableConcept' => ['coding' => [['system' => self::SNOMED, 'code' => $cara[0], 'display' => $cara[1]]]]] : null],
             'kala1' => [self::SNOMED, '249120008', 'Onset of labor first stage', $waktu($p->kala1_at)],
@@ -92,7 +93,7 @@ class SatuSehatPersalinan
 
         return array_values(array_filter([
             $p->jenis_persalinan === 'sungsang' ? 'cara persalinan sungsang (tidak ada kodenya)' : null,
-            in_array($p->keadaan_ibu, ['komplikasi', 'meninggal'], true) ? 'keadaan ibu (tidak ada padanan yang pasti)' : null,
+            in_array($p->keadaan_ibu, ['komplikasi', 'meninggal'], true) ? 'keadaan ibu (tidak ada di Lampiran 1 INC)' : null,
         ]));
     }
 }

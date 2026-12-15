@@ -267,6 +267,91 @@ class PersalinanTest extends TestCase
         $this->assertNotContains('249197004', $this->kodeObservasiTerkirim());
     }
 
+    /** @return array<string, mixed>|null Observation terkirim dengan kode tertentu */
+    private function observasiPersalinan(string $kode): ?array
+    {
+        return \App\Models\SatuSehatLog::where('method', 'POST')->where('endpoint', 'like', 'Observation%')->get()->map(fn ($l) => json_decode($l->request, true))
+            ->first(fn ($o) => $o['code']['coding'][0]['code'] === $kode);
+    }
+
+    /** Spec Tahap 1 B3 (Playbook INC Lampiran 1): pilihan keadaan ibu aplikasi = tujuh pilihan resmi, plus "komplikasi" dan "meninggal" yang tidak dikirim. */
+    public function test_keadaan_ibu_rinci_sama_dengan_lampiran_1_dan_pilihan_lama_tetap_ada(): void
+    {
+        $this->assertSame(['baik' => ['102514002', 'Well female adult'], 'sakit' => ['39104002', 'Illness'], 'perdarahan' => ['47821001', 'Postpartum hemorrhage'],
+            'demam' => ['386661006', 'Fever'], 'kejang' => ['91175000', 'Seizure'], 'lokhia' => ['249215002', 'Odor of lochia'], 'lain' => ['74964007', 'Other']], config('satusehat_inc.keadaan_ibu'));
+        $this->assertSame([], array_diff(['baik', 'komplikasi', 'meninggal'], array_keys(Persalinan::KEADAAN_IBU)), 'pilihan lama tetap ada');
+        $this->assertSame([], array_diff(array_keys(config('satusehat_inc.keadaan_ibu')), array_keys(Persalinan::KEADAAN_IBU)), 'setiap pilihan resmi ada di aplikasi');
+    }
+
+    public function test_keadaan_ibu_perdarahan_dikirim_dengan_kode_lampiran_1(): void
+    {
+        $k = $this->persalinanTerkirim(['keadaan_ibu' => 'perdarahan']);
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $o = $this->observasiPersalinan('249197004');
+        $this->assertSame(['system' => 'http://snomed.info/sct', 'code' => '47821001', 'display' => 'Postpartum hemorrhage'], $o['valueCodeableConcept']['coding'][0]);
+        $this->assertSame('survey', $o['category'][0]['coding'][0]['code']);
+
+        $sebelum = count($this->kodeObservasiTerkirim());
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k->fresh());
+        $this->assertCount($sebelum, $this->kodeObservasiTerkirim(), 'kirim ulang tidak menambah resource');
+    }
+
+    public function test_form_selesai_menyimpan_keadaan_ibu_rinci_dan_jenis_penolong_serta_menolak_nilai_di_luar_daftar(): void
+    {
+        $p = $this->datang();
+        $p->update(['status' => 'kala4', 'lengkap_at' => now(), 'lahir_at' => now(), 'plasenta_at' => now()]);
+
+        $this->actingAs($this->bidan)->post("/persalinan/{$p->id}/selesai", ['disposisi' => 'nifas', 'keadaan_ibu' => 'dukun', 'jenis_penolong' => 'bidan'])->assertSessionHasErrors('keadaan_ibu');
+        foreach (['dukun', 'keluarga', 'lainnya'] as $bukanNakes) {
+            $this->actingAs($this->bidan)->post("/persalinan/{$p->id}/selesai", ['disposisi' => 'nifas', 'keadaan_ibu' => 'baik', 'jenis_penolong' => $bukanNakes])->assertSessionHasErrors('jenis_penolong');
+        }
+        $this->actingAs($this->bidan)->post("/persalinan/{$p->id}/selesai", ['disposisi' => 'nifas', 'keadaan_ibu' => 'kejang', 'jenis_penolong' => 'dokter_spesialis'])->assertSessionHasNoErrors();
+
+        $p->refresh();
+        $this->assertSame(['kejang', 'dokter_spesialis'], [$p->keadaan_ibu, $p->jenis_penolong]);
+    }
+
+    public function test_layar_selesai_menampilkan_pilihan_keadaan_ibu_rinci_dan_jenis_penolong_hanya_tenaga_kesehatan(): void
+    {
+        $p = $this->datang();
+        $p->update(['status' => 'kala4', 'lengkap_at' => now(), 'lahir_at' => now(), 'plasenta_at' => now(), 'penolong_id' => $this->bidan->id]);
+
+        $html = $this->actingAs($this->bidan)->get("/persalinan/{$p->id}")->assertOk()->getContent();
+        foreach (['Baik', 'Dengan komplikasi', 'Meninggal', 'Sakit', 'Perdarahan', 'Demam', 'Kejang', 'Lokhia berbau', 'Lain-lain'] as $keadaan) {
+            $this->assertStringContainsString('>'.$keadaan.'</option>', $html);
+        }
+        $this->assertStringContainsString('Jenis penolong', $html);
+        foreach (['Bidan', 'Dokter', 'Dokter spesialis kandungan'] as $jenis) {
+            $this->assertStringContainsString('>'.$jenis.'</option>', $html);
+        }
+        foreach (['Dukun', 'Keluarga', 'Lainnya'] as $bukan) {
+            $this->assertStringNotContainsString('>'.$bukan.'</option>', $html, 'bukan tenaga kesehatan klinik (keputusan D7)');
+        }
+        $this->assertMatchesRegularExpression('/<option value="bidan"[^>]*selected/', $html, 'dipilih dari peran petugas penolong');
+    }
+
+    /** Spec Tahap 1 B3 (Playbook INC Lampiran 2): jenis penolong tenaga kesehatan klinik; data lama tanpa jenis tetap dipetakan dari peran petugas. */
+    public function test_jenis_penolong_dokter_spesialis_dikirim_dengan_kode_lampiran_2(): void
+    {
+        $this->assertSame(['bidan' => ['309453006', 'Registered midwife'], 'dokter' => ['309343006', 'Physician Occupation'], 'dokter_spesialis' => ['11935004', 'Obstetrician Occupation']],
+            config('satusehat_inc.penolong'));
+
+        $k = $this->persalinanTerkirim(['jenis_penolong' => 'dokter_spesialis']);
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $o = $this->observasiPersalinan('OC000013');
+        $this->assertSame(['system' => 'http://snomed.info/sct', 'code' => '11935004', 'display' => 'Obstetrician Occupation'], $o['valueCodeableConcept']['coding'][0]);
+    }
+
+    public function test_jenis_penolong_kosong_memakai_peran_petugas_seperti_sebelumnya(): void
+    {
+        $k = $this->persalinanTerkirim(['jenis_penolong' => null]);
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $this->assertSame('309453006', $this->observasiPersalinan('OC000013')['valueCodeableConcept']['coding'][0]['code']);
+    }
+
     /** Spec penyelesaian T1, skenario 3 (keputusan D1): sungsang tidak dikirim. */
     public function test_persalinan_sungsang_tidak_mengirim_data_cara_persalinan(): void
     {

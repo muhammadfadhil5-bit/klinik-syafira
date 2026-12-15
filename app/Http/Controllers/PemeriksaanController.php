@@ -146,6 +146,8 @@ class PemeriksaanController extends Controller
             'imunisasi.*.catatan' => 'nullable|string|max:500',
             'asesmen_awal' => 'nullable|array',
             'golongan_darah' => 'nullable|in:A,B,AB,O',
+            'rhesus' => 'nullable|in:+,-',
+            'klinis' => 'nullable|array',
             'alergi' => 'nullable|string|max:255',
             'riwayat_penyakit' => 'nullable|string|max:1000',
             'riwayat_keluarga' => 'nullable|string|max:1000',
@@ -241,7 +243,7 @@ class PemeriksaanController extends Controller
 
             // Info medis pasien (golongan darah, alergi, riwayat) berlaku lintas kunjungan → disimpan di data pasien
             if ($request->has('info_medis_form')) {
-                $kunjungan->pasien->update(collect($data)->only(['golongan_darah', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'])
+                $kunjungan->pasien->update(collect($data)->only(['golongan_darah', 'rhesus', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'])
                     ->map(fn ($v) => filled($v) ? trim((string) $v) : null)->all());
             }
 
@@ -255,6 +257,7 @@ class PemeriksaanController extends Controller
                     'data' => Odontogram::bersihkan($data['odontogram'] ?? null),
                     'catatan' => $data['catatan_odontogram'] ?? null,
                     'mulut' => Odontogram::bersihkanMulut($data['mulut'] ?? null) ?: null,
+                    'klinis' => Odontogram::bersihkanKlinis($data['klinis'] ?? null, $kunjungan->pasien->jenis_kelamin === 'P') ?: null,
                     'user_id' => auth()->id(),
                 ]);
             }

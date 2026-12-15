@@ -29,10 +29,13 @@ class SatuSehatRawatInap
         'batal' => ['Dibatalkan', 'slate'],
     ];
 
-    /** Cara pulang → HL7 discharge-disposition. */
+    /**
+     * Cara pulang → HL7 discharge-disposition (Playbook Rawat Inap bab 27 Tabel 35 dan bab 28 Tabel 36).
+     * "meninggal" tidak ada di sini: kodenya bergantung pada lama rawat (lihat kodeMeninggal).
+     */
     public const DISPOSISI = [
         'sembuh' => ['home', 'Home'], 'membaik' => ['home', 'Home'], 'rujuk' => ['other-hcf', 'Other healthcare facility'],
-        'aps' => ['aadvice', 'Left against advice'], 'meninggal' => ['exp', 'Expired'],
+        'aps' => ['aadvice', 'Left against advice'],
     ];
 
     /** Asal pasien → HL7 admit-source. */
@@ -56,6 +59,30 @@ class SatuSehatRawatInap
     private function client(): SatuSehatClient
     {
         return $this->ss->client();
+    }
+
+    /**
+     * Kode kondisi saat meninggalkan RS untuk pasien meninggal (Playbook Rawat Inap bab 27 Kondisi saat Meninggalkan Rumah Sakit, Tabel 35):
+     * exp-lt48h "Meninggal <48 jam" atau exp-gt48h "Meninggal >48 jam" (CodeSystem discharge-disposition Kemenkes), menurut lama rawat
+     * (waktu masuk rawat inap sampai waktu meninggal/keluar). Playbook menulis "<48 jam" dan ">48 jam" tanpa menyebut tepat 48 jam;
+     * di sini tepat 48 jam = exp-gt48h [asumsi, PT-5].
+     * Waktu masuk atau keluar kosong: kode meninggal tidak dikirim, alasannya dicatat di satusehat_logs, dan dikirim pilihan resmi
+     * "Lain-lain" (oth, bab 28 Tabel 36) dengan teks "Meninggal".
+     *
+     * @return array{0: string, 1: string, 2: string} [sistem, kode, display]
+     */
+    private function kodeMeninggal(RawatInap $ri): array
+    {
+        if (! $ri->masuk_at || ! $ri->keluar_at) {
+            $this->client()->catatLewati('Encounter', 'Kode meninggal (exp-lt48h / exp-gt48h) tidak dikirim: waktu masuk atau waktu keluar rawat inap kosong, lama rawat tidak bisa dihitung.', $ri->kunjungan_id);
+
+            return ['http://terminology.hl7.org/CodeSystem/discharge-disposition', 'oth', 'Other'];
+        }
+        $kemkes = 'http://terminology.kemkes.go.id/CodeSystem/discharge-disposition';
+
+        return $ri->keluar_at->getTimestamp() - $ri->masuk_at->getTimestamp() < 48 * 3600
+            ? [$kemkes, 'exp-lt48h', 'Meninggal <48 jam']
+            : [$kemkes, 'exp-gt48h', 'Meninggal >48 jam'];
     }
 
     private function org(): string
@@ -341,7 +368,7 @@ class SatuSehatRawatInap
 
                 // 6. Composition resume medis pulang
                 if (empty($ids['composition'])) {
-                    $res = $this->client()->post('Composition', $this->resume($ri, $subject, $dpjp, $enc, $ids['condition']));
+                    $res = $this->client()->post('Composition', $this->resume($ri, $subject, $dpjp, $enc, $ids));
                     if (! $res->ok() || ! $res->id()) {
                         throw new SatuSehatException('Composition resume pulang: '.$res->error());
                     }
@@ -459,8 +486,10 @@ class SatuSehatRawatInap
             $hosp['dietPreference'] = [['text' => $ri->diet]];
         }
         if ($status === 'finished' && $selesai) {
-            [$dk, $dd] = self::DISPOSISI[$ri->cara_pulang] ?? self::DISPOSISI['membaik'];
-            $hosp['dischargeDisposition'] = ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/discharge-disposition', 'code' => $dk, 'display' => $dd]],
+            [$sistem, $dk, $dd] = $ri->cara_pulang === 'meninggal'
+                ? $this->kodeMeninggal($ri)
+                : ['http://terminology.hl7.org/CodeSystem/discharge-disposition', ...(self::DISPOSISI[$ri->cara_pulang] ?? self::DISPOSISI['membaik'])];
+            $hosp['dischargeDisposition'] = ['coding' => [['system' => $sistem, 'code' => $dk, 'display' => $dd]],
                 'text' => RawatInap::CARA_PULANG[$ri->cara_pulang] ?? $ri->cara_pulang];
         }
 
@@ -492,38 +521,69 @@ class SatuSehatRawatInap
         return $body;
     }
 
-    private function resume(RawatInap $ri, array $subject, array $dpjp, array $enc, string $conditionId): array
+    /**
+     * Resume medis pulang (Playbook Rawat Inap bab 30 "Pengiriman Data Resume Medis", Tabel 37, tipe LOINC 34105-7):
+     * bagian dan kodenya dari config/satusehat_resume.php. Bagian tanpa data tidak dikirim.
+     * Peresepan dan pengeluaran obat selama dirawat masuk "Obat Saat Kunjungan"; obat pulang, instruksi pulang, dan ringkasan
+     * perawatan yang berupa tulisan memakai teks bagian (text) karena belum berupa resource.
+     *
+     * @param  array<string, mixed>  $ids
+     */
+    private function resume(RawatInap $ri, array $subject, array $dpjp, array $enc, array $ids): array
     {
+        $cfg = config('satusehat_resume.rawat_inap');
         $div = fn (string $t) => '<div xmlns="http://www.w3.org/1999/xhtml">'.nl2br(e($t)).'</div>';
-        $section = [[
-            'title' => 'Ringkasan perawatan',
-            'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => '8648-8', 'display' => 'Hospital course Narrative']]],
-            'text' => ['status' => 'generated', 'div' => $div($ri->resume ?? '-')],
-            'entry' => [['reference' => 'Condition/'.$conditionId]],
-        ]];
-        if ($ri->obat_pulang) {
-            $section[] = ['title' => 'Obat pulang', 'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => '10183-2', 'display' => 'Hospital discharge medications Narrative']]],
-                'text' => ['status' => 'generated', 'div' => $div($ri->obat_pulang)]];
-        }
-        $instruksi = trim(($ri->instruksi_pulang ?? '').($ri->tanggal_kontrol ? "\nKontrol: ".$ri->tanggal_kontrol->translatedFormat('d F Y') : ''));
-        if ($instruksi !== '') {
-            $section[] = ['title' => 'Instruksi pulang', 'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => '8653-8', 'display' => 'Hospital Discharge instructions']]],
-                'text' => ['status' => 'generated', 'div' => $div($instruksi)]];
+        $rujuk = fn (string $tipe, iterable $daftar) => collect($daftar)->filter()->values()->map(fn ($id) => ['reference' => $tipe.'/'.$id])->all();
+        $kode = fn (array $c) => ['coding' => [['system' => $c[0], 'code' => $c[1], 'display' => $c[2]]]];
+
+        $isi = [
+            'tanda_vital' => $rujuk('Observation', $ids['observation'] ?? []),
+            'diagnosis_akhir' => $rujuk('Condition', [$ids['condition'] ?? null]),
+            'tindakan' => $rujuk('Procedure', $ids['procedure'] ?? []),
+            'obat_saat_kunjungan' => [...$rujuk('MedicationRequest', $ids['medication_request'] ?? []), ...$rujuk('MedicationDispense', $ids['medication_dispense'] ?? [])],
+        ];
+        $teks = [
+            'obat_pulang' => $ri->obat_pulang,
+            'tindak_lanjut' => trim(($ri->instruksi_pulang ?? '').($ri->tanggal_kontrol ? "\nKontrol: ".$ri->tanggal_kontrol->translatedFormat('d F Y') : '')),
+            'perjalanan' => $ri->resume,
+        ];
+        $satu = function (string $kunci, array $d) use ($isi, $teks, $kode, $div): ?array {
+            $entry = $isi[$kunci] ?? [];
+            $text = filled($teks[$kunci] ?? null) ? $teks[$kunci] : null;
+            if (! $entry && $text === null) {
+                return null;
+            }
+
+            return ['title' => $d[0], 'code' => $kode($d[1])]
+                + ($text !== null ? ['text' => ['status' => 'generated', 'div' => $div($text)]] : [])
+                + ($entry ? ['entry' => $entry] : []);
+        };
+
+        $bagian = [];
+        foreach ($cfg['bagian'] as $kunci => $b) {
+            if (! empty($b[2])) {
+                $anak = array_values(array_filter(array_map(fn ($kk) => $satu($kk, $b[2][$kk]), array_keys($b[2]))));
+                if ($anak) {
+                    $bagian[] = ['title' => $b[0], 'code' => $kode($b[1]), 'section' => $anak];
+                }
+            } elseif ($s = $satu($kunci, $b)) {
+                $bagian[] = $s;
+            }
         }
 
         return [
             'resourceType' => 'Composition',
             'identifier' => ['system' => 'http://sys-ids.kemkes.go.id/composition/'.$this->org(), 'value' => $ri->no_ranap],
             'status' => 'final',
-            'type' => ['coding' => [['system' => 'http://loinc.org', 'code' => '18842-5', 'display' => 'Discharge summary']]],
-            'category' => [['coding' => [['system' => 'http://loinc.org', 'code' => 'LP173421-1', 'display' => 'Report']]]],
+            'type' => $kode($cfg['type']),
+            'category' => [$kode($cfg['category'])],
             'subject' => $subject,
             'encounter' => $enc,
             'date' => $ri->keluar_at->toIso8601String(),
             'author' => [$dpjp],
-            'title' => 'Resume Medis Pulang Rawat Inap',
+            'title' => $cfg['judul'],
             'custodian' => ['reference' => 'Organization/'.$this->org()],
-            'section' => $section,
+            'section' => $bagian,
         ];
     }
 

@@ -11,4 +11,10 @@ return [
     'Rehabilitasi' => ['410082002', 'Rehabilitation therapy education'],
     'Manajemen nyeri' => ['712651001', 'Education about pain'],
     'Diet / nutrisi' => ['61310001', 'Nutrition education'],
+    // Playbook Gigi bab 9 "Pengiriman Data Edukasi" (Tabel 6). Elemen ketiga = sistem kode bila bukan SNOMED CT.
+    // Tabel Playbook menulis SNOMED CT untuk ED000001 dan ED000002, tetapi sandbox menolaknya ("Code not found ... http://snomed.info/sct").
+    'Risiko tindakan' => ['304532001', 'Treatment failure risk education'],
+    'Komplikasi' => ['706986008', 'Education about complication of treatment'],
+    'Prognosis' => ['ED000001', 'Edukasi Prognosis', 'http://terminology.kemkes.go.id/CodeSystem/clinical-term'],
+    'Alternatif tindakan dan risikonya' => ['ED000002', 'Edukasi terkait Alternatif Tindakan dan Resikonya', 'http://terminology.kemkes.go.id/CodeSystem/clinical-term'],
 ];

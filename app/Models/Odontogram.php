@@ -14,8 +14,8 @@ class Odontogram extends Model
 {
     use HasGlobalId;
 
-    protected $fillable = ['kunjungan_id', 'pasien_id', 'data', 'catatan', 'mulut', 'user_id'];
-    protected $casts = ['data' => 'array', 'mulut' => 'array'];
+    protected $fillable = ['kunjungan_id', 'pasien_id', 'data', 'catatan', 'mulut', 'klinis', 'user_id'];
+    protected $casts = ['data' => 'array', 'mulut' => 'array', 'klinis' => 'array'];
 
     public const PERMUKAAN = ['M', 'D', 'O', 'V', 'L'];
 
@@ -112,6 +112,54 @@ class Odontogram extends Model
         }
 
         return $out;
+    }
+
+    /**
+     * Status kehamilan, indeks OHIS, dan prognosis dari form (Playbook Gigi bab 3, 4, 11). Pilihan di luar daftar dibuang.
+     * Bentuk: ['kehamilan' => kunci, 'prognosis' => kunci, 'ohis' => ['debris' => [fdi => 0-3], 'kalkulus' => [fdi => 0-3]]].
+     *
+     * @return array<string, mixed>
+     */
+    public static function bersihkanKlinis(mixed $input, bool $perempuan = true): array
+    {
+        $raw = is_array($input) ? $input : [];
+        $out = [];
+        foreach (['kehamilan', 'prognosis'] as $kunci) {
+            $nilai = $kunci === 'kehamilan' && ! $perempuan ? null : ($raw[$kunci] ?? null);
+            if (is_string($nilai) && isset(config("satusehat_gigi.$kunci.nilai")[$nilai])) {
+                $out[$kunci] = $nilai;
+            }
+        }
+        foreach (['debris', 'kalkulus'] as $jenis) {
+            foreach (array_keys(config('satusehat_gigi.ohis.gigi')) as $gigi) {
+                $skor = $raw['ohis'][$jenis][$gigi] ?? null;
+                if (is_numeric($skor) && in_array((int) $skor, [0, 1, 2, 3], true) && (string) $skor !== '') {
+                    $out['ohis'][$jenis][$gigi] = (int) $skor;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** Ringkasan status kehamilan, OHIS, dan prognosis untuk resume: [label => teks]. */
+    public function ringkasKlinis(): array
+    {
+        $baris = [];
+        if ($v = $this->klinis['kehamilan'] ?? null) {
+            $baris['Status kehamilan'] = config("satusehat_gigi.kehamilan.nilai.$v")[0] ?? $v;
+        }
+        foreach (['debris' => 'Indeks debris', 'kalkulus' => 'Indeks kalkulus'] as $jenis => $label) {
+            $skor = (array) ($this->klinis['ohis'][$jenis] ?? []);
+            if ($skor) {
+                $baris[$label] = collect($skor)->map(fn ($n, $g) => "$g: $n")->implode(', ');
+            }
+        }
+        if ($v = $this->klinis['prognosis'] ?? null) {
+            $baris['Prognosis'] = config("satusehat_gigi.prognosis.nilai.$v")[0] ?? $v;
+        }
+
+        return $baris;
     }
 
     /** Ringkasan pemeriksaan mulut untuk resume dan cetak: [label => teks]. */

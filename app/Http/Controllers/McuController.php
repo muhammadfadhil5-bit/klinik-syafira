@@ -249,7 +249,13 @@ class McuController extends Controller
             'kategori' => 'required|in:'.implode(',', array_keys(McuPemeriksaan::KATEGORI)),
             'temuan' => 'nullable|required_unless:kategori,fit|string|max:3000',
             'saran' => 'nullable|string|max:3000',
+            'hubungan_kerja' => 'nullable|in:ada,tidak',
+            'hubungan_kerja_catatan' => 'nullable|string|max:500',
+            'status_kesehatan' => 'nullable|in:'.implode(',', array_keys(config('satusehat_mcu.status_kesehatan.nilai'))),
         ], ['temuan.required_unless' => 'Tuliskan temuan yang mendasari kesimpulan selain "Fit".']);
+        if (($data['hubungan_kerja'] ?? null) !== 'ada') {
+            $data['hubungan_kerja_catatan'] = null;
+        }
 
         DB::transaction(function () use ($mcu, $data): void {
             $m = McuPemeriksaan::whereKey($mcu->id)->lockForUpdate()->firstOrFail();

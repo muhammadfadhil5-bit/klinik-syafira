@@ -158,6 +158,46 @@ class SatuSehatIgd
             'performer' => [['actor' => $ref['dokter']]],
         ], 'prosedur');
 
+        // Catatan dokter IGD, dikirim bila diisi. Sumber: Playbook IGD bab 8 (riwayat perjalanan penyakit), bab 14 (rasional klinis)
+        // dan bab 23 (perencanaan pemulangan: Observation OC000055 + CarePlan SNOMED 736372004).
+        $catat = $t->disposisi_at ?? $waktu;
+        $impresi = fn (array $code, string $teks) => [
+            'resourceType' => 'ClinicalImpression',
+            'status' => 'completed',
+            'code' => $code,
+            'subject' => $ref['subject'],
+            'encounter' => $ref['encounter'],
+            'effectiveDateTime' => $catat->toIso8601String(),
+            'date' => $catat->toIso8601String(),
+            'assessor' => $ref['dokter'],
+            'summary' => $teks,
+        ];
+        if (filled($t->riwayat_perjalanan)) {
+            $post('riwayat', 'ClinicalImpression', $impresi($kode(self::SNOMED, '312850006', 'History of disorder'), $t->riwayat_perjalanan), 'riwayat perjalanan penyakit');
+        }
+        if (filled($t->rasional_klinis)) {
+            $post('rasional', 'ClinicalImpression', $impresi($kode(self::KEMKES, 'TK000056', 'Rasional Klinis'), $t->rasional_klinis), 'rasional klinis');
+        }
+        if ($t->kriteria_pulang && isset(config('satusehat_igd.kriteria_pulang')[$t->kriteria_pulang])) {
+            [$sistem, $kodeKriteria, $namaKriteria] = config('satusehat_igd.kriteria_pulang')[$t->kriteria_pulang];
+            $post('kriteria_pulang', 'Observation', $obs('survey', $kode(self::CLINICAL_TERM, 'OC000055', 'Kriteria Pasien yang dilakukan Rencana Pemulangan'), $catat)
+                + ['valueCodeableConcept' => $kode($sistem, $kodeKriteria, $namaKriteria)], 'kriteria perencanaan pemulangan');
+        }
+        if (filled($t->rencana_pulang)) {
+            $post('rencana_pulang', 'CarePlan', [
+                'resourceType' => 'CarePlan',
+                'title' => 'Perencanaan Pemulangan Pasien',
+                'status' => 'active',
+                'intent' => 'plan',
+                'category' => [$kode(self::SNOMED, '736372004', 'Discharge care plan')],
+                'description' => $t->rencana_pulang,
+                'subject' => $ref['subject'],
+                'encounter' => $ref['encounter'],
+                'created' => $catat->toIso8601String(),
+                'author' => $ref['dokter'],
+            ], 'perencanaan pemulangan');
+        }
+
         $bagian = fn (string $judul, array $code, array $entry) => ['title' => $judul, 'code' => $code, 'entry' => $entry];
         $section = [$bagian('Kedatangan', $kode(self::LOINC, '11459-5', 'Mode of arrival'), $datang)];
         if (! empty($ids['keluhan'])) {

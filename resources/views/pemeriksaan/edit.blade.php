@@ -38,7 +38,7 @@
             <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
                 <span>RM <b class="font-mono text-slate-700">{{ $p->no_rm }}</b></span>
                 <span>{{ $p->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan' }}, {{ $p->umur }}</span>
-                <span>Gol. darah {{ $p->golongan_darah ?: '-' }}</span>
+                <span>Gol. darah {{ $p->golongan_darah ?: '-' }}{{ $p->golongan_darah ? $p->rhesus : '' }}</span>
                 <span>{{ $kunjungan->penjamin->nama }}</span>
                 <span>{{ $kunjungan->poli->nama }} · {{ $kunjungan->dokter->nama }}</span>
             </div>
@@ -191,6 +191,50 @@
                                         <input type="text" x-show="{{ $m }} === 'ada'" x-cloak name="mulut[{{ $m }}_ket]" value="{{ $mulutAwal[$m.'_ket'] ?? '' }}" maxlength="100" class="input" placeholder="Keterangan (opsional)">
                                     </div>
                                 @endforeach
+                            </div>
+                        </div>
+                        @php
+                            $klinisAwal = old('klinis', $kunjungan->odontogram?->klinis ?? []);
+                            $cfgGigi = config('satusehat_gigi');
+                        @endphp
+                        <div class="mt-5 border-t border-slate-100 pt-4">
+                            <div class="mb-3 text-sm font-bold text-slate-800">Kondisi klinis gigi</div>
+                            <div class="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr] sm:items-center">
+                                @if($p->jenis_kelamin === 'P')
+                                    <div class="text-sm text-slate-600">Status kehamilan</div>
+                                    <select name="klinis[kehamilan]" class="input">
+                                        <option value="">—</option>
+                                        @foreach($cfgGigi['kehamilan']['nilai'] as $o => $info)<option value="{{ $o }}" @selected(($klinisAwal['kehamilan'] ?? null) === $o)>{{ $info[0] }}</option>@endforeach
+                                    </select>
+                                @endif
+                                <div class="text-sm text-slate-600">Prognosis</div>
+                                <select name="klinis[prognosis]" class="input">
+                                    <option value="">—</option>
+                                    @foreach($cfgGigi['prognosis']['nilai'] as $o => $info)<option value="{{ $o }}" @selected(($klinisAwal['prognosis'] ?? null) === $o)>{{ $info[0] }}</option>@endforeach
+                                </select>
+                            </div>
+                            <div class="mt-4" x-data="{ ohis: false }">
+                                <button type="button" @click="ohis = !ohis" class="flex w-full items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-left text-sm font-semibold text-slate-700 ring-1 ring-slate-200">
+                                    <span>Indeks OHIS (6 gigi indeks)</span><span class="text-xs text-slate-400" x-text="ohis ? 'Tutup' : 'Buka'"></span>
+                                </button>
+                                <div x-show="ohis" x-cloak class="mt-3 overflow-x-auto">
+                                    <table class="w-full text-sm">
+                                        <thead><tr class="text-left text-xs text-slate-500"><th class="py-1 pr-3 font-medium">Gigi indeks</th><th class="py-1 pr-3 font-medium">Debris (0-3)</th><th class="py-1 font-medium">Kalkulus (0-3)</th></tr></thead>
+                                        <tbody>
+                                            @foreach($cfgGigi['ohis']['gigi'] as $fdi => $sisi)
+                                                <tr class="border-t border-slate-100">
+                                                    <td class="py-1.5 pr-3 text-slate-600">{{ $fdi }} <span class="text-xs text-slate-400">({{ $sisi }})</span></td>
+                                                    @foreach(['debris', 'kalkulus'] as $jenis)
+                                                        <td class="py-1.5 pr-3"><select name="klinis[ohis][{{ $jenis }}][{{ $fdi }}]" class="input">
+                                                            <option value="">—</option>
+                                                            @foreach([0, 1, 2, 3] as $n)<option value="{{ $n }}" @selected(isset($klinisAwal['ohis'][$jenis][$fdi]) && (string) $klinisAwal['ohis'][$jenis][$fdi] === (string) $n)>{{ $n }}</option>@endforeach
+                                                        </select></td>
+                                                    @endforeach
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -393,6 +437,7 @@
                     <div class="card-body space-y-3">
                         <input type="hidden" name="info_medis_form" value="1">
                         <x-field name="golongan_darah" label="Golongan darah" type="select" :value="$p->golongan_darah" :options="['' => 'Tidak diketahui', 'A' => 'A', 'B' => 'B', 'AB' => 'AB', 'O' => 'O']" />
+                        <x-field name="rhesus" label="Rhesus" type="select" :value="$p->rhesus" :options="['' => 'Tidak diketahui', '+' => 'Positif (+)', '-' => 'Negatif (-)']" />
                         <x-field name="alergi" label="Riwayat alergi" :value="$p->alergi" placeholder="mis. Amoxicillin, seafood — kosongkan bila tidak ada" />
                         <x-field name="riwayat_penyakit" label="Riwayat penyakit dahulu" type="textarea" rows="2" :value="$p->riwayat_penyakit" placeholder="mis. DM tipe 2 sejak 2019" />
                         <x-field name="riwayat_keluarga" label="Riwayat penyakit keluarga" type="textarea" rows="2" :value="$p->riwayat_keluarga" placeholder="mis. Ayah hipertensi" />

@@ -209,8 +209,14 @@ class SatuSehatRawatInapTest extends TestCase
         $this->assertSame('home', $encAkhir['hospitalization']['dischargeDisposition']['coding'][0]['code']);
 
         [$comp] = $this->payload('Composition', 'POST');
-        $this->assertSame('18842-5', $comp['type']['coding'][0]['code']);
-        $this->assertCount(3, $comp['section']);
+        // Playbook Rawat Inap bab 30 (Tabel 37): tipe 34105-7 dan bagian resmi
+        $this->assertSame(['http://loinc.org', '34105-7', 'Hospital Discharge summary'], array_values($comp['type']['coding'][0]));
+        $kodeBagian = array_map(fn ($s) => $s['code']['coding'][0]['code'], $comp['section']);
+        $this->assertContains('TK000004', $kodeBagian, 'diagnosis');
+        $this->assertContains('8648-8', $kodeBagian, 'perjalanan kunjungan');
+        $this->assertNotContains('10183-2', $kodeBagian, 'kode di luar Playbook tidak dipakai lagi');
+        $farmasi = collect($comp['section'])->first(fn ($s) => $s['code']['coding'][0]['code'] === 'TK000013');
+        $this->assertContains('75311-1', array_map(fn ($s) => $s['code']['coding'][0]['code'], $farmasi['section']), 'obat pulang');
 
         [$mr] = $this->payload('MedicationRequest', 'POST');
         $this->assertSame('inpatient', $mr['category'][0]['coding'][0]['code']);
@@ -368,6 +374,70 @@ class SatuSehatRawatInapTest extends TestCase
         $this->expectException(SatuSehatException::class);
         $this->expectExceptionMessage('belum difinalisasi');
         app(SatuSehatService::class)->kirimKunjungan($k);
+    }
+
+    /**
+     * Pasien rawat inap yang meninggal setelah $jam jam; mengembalikan dischargeDisposition pada Encounter yang diselesaikan.
+     *
+     * @return array<string, mixed>
+     */
+    private function meninggalSetelahJam(int $jam): array
+    {
+        $ri = $this->admisi($this->k3->beds->first());
+        $ri->update(['masuk_at' => now()->subHours($jam)]);
+        $ri->kamars()->update(['mulai' => $ri->masuk_at]);
+
+        $this->actingAs($this->drUser)->post("/rawat-inap/{$ri->id}/pulang", [
+            'cara_pulang' => 'meninggal', 'icd10_id' => $this->icd->id, 'resume' => 'Meninggal dunia',
+        ])->assertSessionHasNoErrors();
+
+        $selesai = collect($this->payload('Encounter', 'PUT'))->first(fn ($e) => $e['status'] === 'finished');
+        $this->assertNotNull($selesai, 'Encounter rawat inap diselesaikan');
+
+        return $selesai['hospitalization']['dischargeDisposition'];
+    }
+
+    /** Spec Tahap 1 A1 (Playbook Rawat Inap bab 27, Tabel 35): meninggal kurang dari 48 jam. */
+    public function test_pasien_rawat_inap_meninggal_kurang_dari_48_jam_memakai_exp_lt48h(): void
+    {
+        $disposisi = $this->meninggalSetelahJam(20);
+
+        $this->assertSame(['system' => 'http://terminology.kemkes.go.id/CodeSystem/discharge-disposition', 'code' => 'exp-lt48h', 'display' => 'Meninggal <48 jam'], $disposisi['coding'][0]);
+        $this->assertSame('Meninggal', $disposisi['text']);
+    }
+
+    public function test_pasien_rawat_inap_meninggal_48_jam_atau_lebih_memakai_exp_gt48h(): void
+    {
+        $this->assertSame(['exp-gt48h', 'Meninggal >48 jam'], array_values(array_intersect_key($this->meninggalSetelahJam(72)['coding'][0], ['code' => 1, 'display' => 1])));
+    }
+
+    public function test_tepat_48_jam_dihitung_sebagai_exp_gt48h(): void
+    {
+        $this->assertSame('exp-gt48h', $this->meninggalSetelahJam(48)['coding'][0]['code']);
+    }
+
+    public function test_kode_exp_lama_tidak_pernah_dikirim(): void
+    {
+        $this->meninggalSetelahJam(5);
+
+        foreach ($this->payload('Encounter', 'PUT') as $e) {
+            $this->assertNotSame('exp', $e['hospitalization']['dischargeDisposition']['coding'][0]['code'] ?? null);
+        }
+    }
+
+    public function test_waktu_masuk_atau_keluar_kosong_tidak_mengirim_kode_meninggal_dan_alasan_tercatat(): void
+    {
+        $ri = $this->admisi($this->k3->beds->first());
+        $ri->update(['status' => 'pulang', 'cara_pulang' => 'meninggal', 'icd10_id' => $this->icd->id, 'keluar_at' => null]);
+
+        $tidakAda = new \ReflectionMethod(SatuSehatRawatInap::class, 'kodeMeninggal');
+        $kode = $tidakAda->invoke(app(SatuSehatRawatInap::class), $ri->fresh());
+
+        $this->assertSame('oth', $kode[1], 'pilihan resmi Lain-lain, bukan kode exp tebakan');
+        $log = SatuSehatLog::where('method', 'SKIP')->latest('id')->first();
+        $this->assertStringContainsString('waktu masuk atau waktu keluar rawat inap kosong', $log->message);
+        $this->assertNull($log->http_status);
+        $this->assertSame($ri->kunjungan_id, $log->kunjungan_id);
     }
 
     public function test_tanpa_kode_kfa_atau_icd9_status_sebagian_lalu_dilengkapi_manual(): void

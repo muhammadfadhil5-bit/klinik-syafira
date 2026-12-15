@@ -116,8 +116,56 @@ class SatuSehatOdontogram
             }
             $kirimSatu("mulut_{$kunci}_{$nilai}", $dasar($kode(...$kodeObs)) + ['valueCodeableConcept' => $nilaiKode]);
         }
+        $this->kirimKlinis($o, $k, $c, $kode, $dasar, $kirimSatu, $ids, $ref, $simpan, $waktu);
         if (trim((string) $o->catatan) !== '') {
             $kirimSatu('catatan', $dasar($kode($c['kemkes'], ...$c['kode']['catatan'])) + ['valueString' => trim((string) $o->catatan)]);
+        }
+    }
+    /**
+     * Status kehamilan (Playbook Gigi bab 3 butir 3), indeks OHIS per gigi indeks (bab 4 butir 1) dan prognosis (bab 11,
+     * ClinicalImpression). Nilai kosong atau skor tanpa kode (0) tidak dikirim; skor total dan interpretasi OHIS tidak dikirim
+     * karena rumusnya merujuk Permenkes 30/2022 (config/satusehat_gigi.php).
+     */
+    private function kirimKlinis(Odontogram $o, Kunjungan $k, array $c, callable $kode, callable $dasar, callable $kirimSatu, array &$ids, array $ref, callable $simpan, string $waktu): void
+    {
+        $g = config('satusehat_gigi');
+        $klinis = (array) $o->klinis;
+
+        $hamil = $g['kehamilan']['nilai'][$klinis['kehamilan'] ?? ''] ?? null;
+        if ($hamil) {
+            $kirimSatu('klinis_kehamilan_'.$klinis['kehamilan'], $dasar($kode(...$g['kehamilan']['kode']), 'survey') + ['valueCodeableConcept' => $kode('http://snomed.info/sct', $hamil[1], $hamil[2])]);
+        }
+
+        foreach (['debris', 'kalkulus'] as $jenis) {
+            [$kodeObs, $namaObs, $nilaiSkor] = $g['ohis'][$jenis];
+            foreach ((array) ($klinis['ohis'][$jenis] ?? []) as $fdi => $skor) {
+                if (! isset($nilaiSkor[(int) $skor], $c['fdi'][(int) $fdi], $g['ohis']['gigi'][(int) $fdi])) {
+                    continue;
+                }
+                $kirimSatu("klinis_{$jenis}_{$fdi}_{$skor}", $dasar($kode($g['ohis']['sistem'], $kodeObs, $namaObs))
+                    + ['bodySite' => $kode('http://snomed.info/sct', ...$c['fdi'][(int) $fdi]), 'valueCodeableConcept' => $kode($g['ohis']['sistem'], ...$nilaiSkor[(int) $skor])]);
+            }
+        }
+
+        $prognosis = $g['prognosis']['nilai'][$klinis['prognosis'] ?? ''] ?? null;
+        $kunci = 'klinis_prognosis_'.($klinis['prognosis'] ?? '');
+        if ($prognosis && empty($ids['odonto'][$kunci])) {
+            $res = $this->client->post('ClinicalImpression', [
+                'resourceType' => 'ClinicalImpression',
+                'status' => 'completed',
+                'code' => $kode(...$g['prognosis']['kode']),
+                'subject' => $ref['subject'],
+                'encounter' => $ref['encounter'],
+                'effectiveDateTime' => $waktu,
+                'date' => $waktu,
+                'assessor' => $ref['dokter'],
+                'prognosisCodeableConcept' => [$kode('http://snomed.info/sct', $prognosis[1], $prognosis[2])],
+            ], $k->id);
+            if (! $res->ok() || ! $res->id()) {
+                throw new SatuSehatException('Prognosis gigi: '.$res->error());
+            }
+            $ids['odonto'][$kunci] = $res->id();
+            $simpan($ids);
         }
     }
 }

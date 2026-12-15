@@ -310,6 +310,7 @@ class PersalinanController extends Controller
         $data = $request->validate([
             'disposisi' => 'required|in:'.implode(',', array_keys(Persalinan::DISPOSISI)),
             'keadaan_ibu' => 'required|in:'.implode(',', array_keys(Persalinan::KEADAAN_IBU)),
+            'jenis_penolong' => 'nullable|in:'.implode(',', array_keys(Persalinan::JENIS_PENOLONG)),
             'catatan' => 'nullable|required_if:disposisi,rujuk,meninggal|string|max:500',
         ], ['catatan.required_if' => 'Isi keterangan (tujuan & alasan rujukan / waktu & sebab kematian).']);
 
