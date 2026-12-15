@@ -118,6 +118,12 @@ return [
         'ya' => ['Ya', '77176002', 'Smoker'],
         'berhenti' => ['Sudah berhenti', '160617001', 'Stopped smoking'],
     ],
+    // Indeks Brinkman (batang per hari x tahun): ringan 0-199, sedang 200-599, berat >=600. Nilai interpretasi SNOMED, Playbook MCU bab 3.3.
+    'brinkman' => [
+        'ringan' => ['Perokok ringan', '230060001', 'Light cigarette smoker'],
+        'sedang' => ['Perokok sedang', '230062009', 'Moderate cigarette smoker'],
+        'berat' => ['Perokok berat', '230063004', 'Heavy cigarette smoker'],
+    ],
     'vape' => [ // Observation LOINC 105045-9, nilai SNOMED
         'tidak' => ['Tidak', '1137690000', 'Never used electronic cigarette'],
         'ya' => ['Ya', '722499006', 'Electronic cigarette user'],

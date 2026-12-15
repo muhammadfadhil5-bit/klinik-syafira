@@ -307,21 +307,78 @@ class SatuSehatTest extends TestCase
         $this->assertGreaterThan($id('MedicationRequest'), $id('CarePlan'), 'Kegagalan CarePlan tidak boleh menahan resep');
     }
 
-    public function test_keluhan_utama_snomed_terkirim_setelah_resep_dan_tidak_dobel(): void
+    /** Playbook Resume Medis RJ bab 3: keluhan utama = Condition kategori chief-complaint, dan Encounter finished memuatnya dengan peran CC. */
+    public function test_keluhan_utama_snomed_dikirim_sebagai_chief_complaint_dan_masuk_encounter_diagnosis_tanpa_dobel(): void
     {
         $k = $this->selesai($this->resepTindakan() + ['keluhan_snomed' => '386661006']);
 
         $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
-        $c = collect($this->payload('Condition'))->first(fn ($c) => $c['category'][0]['coding'][0]['code'] === 'problem-list-item');
+        $c = collect($this->payload('Condition'))->first(fn ($c) => $c['category'][0]['coding'][0]['code'] === 'chief-complaint');
+        $this->assertSame(['system' => 'http://terminology.kemkes.go.id', 'code' => 'chief-complaint', 'display' => 'Chief Complaint'], $c['category'][0]['coding'][0]);
         $this->assertSame(['system' => 'http://snomed.info/sct', 'code' => '386661006', 'display' => 'Fever'], $c['code']['coding'][0]);
         $this->assertSame('active', $c['clinicalStatus']['coding'][0]['code']);
         $this->assertSame('Encounter/'.$k->ss_encounter_id, $c['encounter']['reference']);
+        $this->assertNotEmpty($c['onsetDateTime']);
         $this->assertNotEmpty($k->ss_resources['keluhan']);
         $this->assertCount(1, $k->ss_resources['condition'], 'Keluhan bukan diagnosa kunjungan');
-        $this->assertGreaterThan(SatuSehatLog::where('endpoint', 'MedicationRequest')->value('id'), SatuSehatLog::where('endpoint', 'Condition')->max('id'));
 
+        $selesai = collect(SatuSehatLog::where('method', 'PUT')->where('endpoint', 'like', 'Encounter%')->get())->map(fn ($l) => json_decode($l->request, true))->last();
+        $cc = collect($selesai['diagnosis'])->first(fn ($d) => $d['use']['coding'][0]['code'] === 'CC');
+        $this->assertSame('Condition/'.$k->ss_resources['keluhan'], $cc['condition']['reference']);
+        $this->assertSame(['http://terminology.hl7.org/CodeSystem/diagnosis-role', 'Chief Complaint'], [$cc['use']['coding'][0]['system'], $cc['use']['coding'][0]['display']]);
+        $this->assertSame(['DD'], collect($selesai['diagnosis'])->map(fn ($d) => $d['use']['coding'][0]['code'])->reject(fn ($kode) => $kode === 'CC')->unique()->values()->all(), 'diagnosa dokter tetap DD');
+        $this->assertLessThan(SatuSehatLog::where('method', 'PUT')->where('endpoint', 'like', 'Encounter%')->max('id'), SatuSehatLog::where('endpoint', 'Condition')->max('id'), 'keluhan dikirim sebelum Encounter diselesaikan');
+
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
         app(SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'kirim ulang tidak membuat data ganda');
         $this->assertCount(2, $this->payload('Condition'));
+    }
+
+    /** Kunjungan yang sudah selesai sebelum aturan CC: pada pengiriman berikutnya Encounter diperbarui satu kali dengan CC. */
+    public function test_encounter_lama_diperbarui_sekali_dengan_keluhan_utama(): void
+    {
+        $k = $this->selesai($this->resepTindakan() + ['keluhan_snomed' => '386661006']);
+        $ids = $k->ss_resources;
+        unset($ids['finished_cc']);
+        $k->update(['ss_resources' => $ids]);
+        $sebelum = SatuSehatLog::where('method', 'PUT')->where('endpoint', 'like', 'Encounter%')->count();
+
+        app(SatuSehatService::class)->kirimKunjungan($k->fresh());
+        $this->assertSame($sebelum + 1, SatuSehatLog::where('method', 'PUT')->where('endpoint', 'like', 'Encounter%')->count());
+        app(SatuSehatService::class)->kirimKunjungan($k->fresh());
+        $this->assertSame($sebelum + 1, SatuSehatLog::where('method', 'PUT')->where('endpoint', 'like', 'Encounter%')->count(), 'hanya satu kali');
+    }
+
+    /** Playbook Resume Medis RJ bab 26 (Tabel 32): Stabil, Tidak stabil, Perbaikan = Condition SNOMED CT kategori problem-list-item. */
+    public function test_kondisi_saat_pulang_dikirim_sebagai_condition_snomed(): void
+    {
+        $k = $this->selesai($this->resepTindakan() + ['kondisi_pulang' => 'tidak_stabil']);
+
+        $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        $c = collect($this->payload('Condition'))->first(fn ($c) => ($c['code']['coding'][0]['code'] ?? '') === '162668006');
+        $this->assertSame(['system' => 'http://snomed.info/sct', 'code' => '162668006', 'display' => "Patient's condition unstable"], $c['code']['coding'][0]);
+        $this->assertSame('problem-list-item', $c['category'][0]['coding'][0]['code']);
+        $this->assertSame('Encounter/'.$k->ss_encounter_id, $c['encounter']['reference']);
+        $this->assertNotEmpty($k->ss_resources['kondisi_pulang']);
+
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
+        app(SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'kirim ulang tidak membuat data ganda');
+    }
+
+    public function test_kondisi_saat_pulang_opsional_dan_nilainya_divalidasi(): void
+    {
+        $k = $this->selesai($this->resepTindakan());
+        $this->assertArrayNotHasKey('kondisi_pulang', $k->ss_resources);
+
+        $u = User::create(['name' => 'k', 'username' => 'kdraf', 'email' => 'kdraf@t.test', 'password' => 'password', 'role' => 'pendaftaran']);
+        $this->actingAs($u)->post('/pendaftaran', ['pasien_id' => Pasien::create(['no_rm' => '000003', 'nama' => 'Draf Kondisi', 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1990-01-01', 'penjamin_id' => $this->umum->id])->id,
+            'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id])->assertSessionHasNoErrors();
+        $draf = Kunjungan::latest('id')->first();
+        $this->actingAs($this->dr)->get("/pemeriksaan/{$draf->id}")->assertOk()->assertSee('Kondisi saat meninggalkan RS');
+        $this->actingAs($this->dr)->put("/pemeriksaan/{$draf->id}", ['tindak_lanjut' => 'pulang', 'aksi' => 'simpan', 'kondisi_pulang' => 'sembuh total'])
+            ->assertSessionHasErrors('kondisi_pulang');
     }
 
     public function test_keluhan_utama_opsional_dan_kode_divalidasi(): void

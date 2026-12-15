@@ -223,6 +223,7 @@ class McuController extends Controller
         }
         foreach (['kanan', 'kiri'] as $sisi) {
             $rules["fisik.rinci.mata_tio_$sisi"] = 'nullable|numeric|between:0,80';
+            $rules["fisik.rinci.mata_tioint_$sisi"] = 'nullable|in:'.implode(',', array_keys(config('satusehat_fisik_rinci.opsi.tio')));
             $rules["fisik.rinci.mata_refjauh_{$sisi}_sph"] = 'nullable|numeric|between:-30,30';
             $rules["fisik.rinci.mata_refjauh_{$sisi}_cyl"] = 'nullable|numeric|between:-15,15';
             $rules["fisik.rinci.mata_refjauh_{$sisi}_axis"] = 'nullable|integer|between:0,180';

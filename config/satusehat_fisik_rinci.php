@@ -5,10 +5,11 @@
  * Sumber: Playbook MCU SATUSEHAT v1.0, bab 4 "Pengiriman Data Pemeriksaan Fisik" (hlm. 81-119) dan Lampiran 10-11.
  * Isian lama (visus jauh, buta warna, gigi, pendengaran, tulisan bebas) tidak diubah; ini hanya tambahan.
  *
- * Belum dikirim, karena Playbook sendiri bertentangan atau datanya tidak ada di aplikasi:
- *  - Lidah dan Gusi: pilihan resminya bernama "Nasal deviation / Deviasi" (kode 249316004), yang tidak masuk akal untuk lidah dan gusi.
- *  - Interpretasi tekanan intraokular: urutan kode dan namanya di PDF Playbook tercampur, jadi pasangannya tidak bisa dipastikan.
- *  - Visus dengan koreksi (jauh dan dekat): aplikasi tidak mencatat kacamata, sesuai keputusan.
+ * Catatan kejanggalan di Playbook (tetap diikuti apa adanya, sesuai keputusan mengikuti SATUSEHAT):
+ *  - Lidah dan Gusi memakai pilihan "Normal / Deviasi" (kode 249316004, nama aslinya "Nasal deviation"), sama dengan septum hidung.
+ *  - Interpretasi tekanan intraokular: kode 60280003 dan 112222000 dibaca berurutan sebagai Normal dan Meningkat, karena tabel PDF-nya tercampur.
+ *  - Nyeri ketok sinus memakai lokasi tubuh septum hidung (68426009), sesuai tabel.
+ * Belum dikirim: visus dengan koreksi (jauh dan dekat), karena aplikasi tidak mencatat kacamata, sesuai keputusan.
  */
 $sct = 'http://snomed.info/sct';
 $loinc = 'http://loinc.org';
@@ -47,6 +48,11 @@ return [
         'ginekologi' => [
             'tidak_curiga' => ['Tidak curiga kanker', $sct, '395100000', 'No evidence of cancer found'],
             'curiga' => ['Curiga kanker', $sct, '315266007', 'Suspected cervical cancer'],
+        ],
+        // Interpretasi tekanan intraokular
+        'tio' => [
+            'normal' => ['Normal', $sct, '60280003', 'Normal intraocular pressure'],
+            'meningkat' => ['Meningkat', $sct, '112222000', 'Raised intraocular pressure'],
         ],
         // Lampiran 10: Visus dekat
         'visus_dekat' => [
@@ -118,9 +124,11 @@ return [
         ]],
         'mulut' => ['judul' => 'Rongga mulut', 'item' => [
             ['kunci' => 'langit', 'label' => 'Langit-langit', 'opsi' => 'na', 'code' => [$loinc, '32460-8', 'Physical findings of Palat'], 'site' => [$sct, '72914001', 'Palatal structure']],
+            ['kunci' => 'lidah', 'label' => 'Lidah', 'opsi' => 'septum', 'code' => [$loinc, '32483-0', 'Physical findings of Tongue'], 'site' => [$sct, '21974007', 'Tongue structure']],
             ['kunci' => 'faring', 'label' => 'Faring', 'opsi' => 'na', 'code' => [$loinc, '32463-2', 'Physical findings of Pharynx'], 'site' => [$sct, '54066008', 'Pharyngeal structure']],
             ['kunci' => 'tonsil', 'label' => 'Tonsil', 'opsi' => 'na', 'code' => [$loinc, '32482-2', 'Physical findings of Tonsil'],
                 'sisi' => ['kanan' => [$sct, '1721005', 'Right faucial tonsil structure'], 'kiri' => [$sct, '15058008', 'Left faucial tonsil structure']]],
+            ['kunci' => 'gusi', 'label' => 'Gusi', 'opsi' => 'septum', 'code' => [$sct, '249410009', 'Gingivae finding'], 'site' => [$sct, '113279002', 'Gingival structure']],
         ]],
         'wajah' => ['judul' => 'Wajah', 'item' => [
             ['kunci' => 'wajah', 'label' => 'Wajah', 'opsi' => 'wajah', 'code' => [$loinc, '32432-7', 'Physical findings of Face'], 'site' => [$sct, '89545001', 'Face structure']],

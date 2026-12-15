@@ -10,7 +10,7 @@ class Pemeriksaan extends Model
     use HasGlobalId;
 
     protected $fillable = ['kunjungan_id', 'tekanan_darah', 'nadi', 'suhu', 'respirasi', 'spo2', 'berat_badan', 'tinggi_badan',
-        'subjektif', 'keluhan_snomed', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'tanggal_kontrol', 'user_id', 'final_at', 'final_by', 'hash'];
+        'subjektif', 'keluhan_snomed', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'kondisi_pulang', 'tanggal_kontrol', 'user_id', 'final_at', 'final_by', 'hash'];
     protected $casts = ['tanggal_kontrol' => 'date', 'final_at' => 'datetime'];
 
     public function kunjungan() { return $this->belongsTo(Kunjungan::class); }
@@ -47,7 +47,8 @@ class Pemeriksaan extends Model
             $k->diagnosas->map(fn ($d) => [$d->icd10->kode, $d->jenis])->values(),
             $k->tindakans->map(fn ($t) => [$t->tindakan_id, $t->qty])->values(),
             $k->resep?->items->map(fn ($i) => [$i->obat_id, $i->qty, $i->aturan_pakai])->values(),
-        ] + ($k->imunisasis->isNotEmpty() ? [5 => $k->imunisasis->map(fn ($i) => [$i->vaksin_id, $i->dosis_ke, $i->no_batch, $i->kedaluwarsa?->toDateString(), $i->rute, $i->lokasi])->values()] : [])));
+        ] + ($k->imunisasis->isNotEmpty() ? [5 => $k->imunisasis->map(fn ($i) => [$i->vaksin_id, $i->dosis_ke, $i->no_batch, $i->kedaluwarsa?->toDateString(), $i->rute, $i->lokasi])->values()] : [])
+            + ($this->kondisi_pulang ? [6 => $this->kondisi_pulang] : [])));
     }
 
     public function finalisasi(int $userId): void

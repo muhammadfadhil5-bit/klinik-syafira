@@ -62,6 +62,23 @@ class McuPemeriksaan extends Model
     }
 
     /**
+     * Indeks Brinkman (batang per hari x lama merokok dalam tahun) dan kategorinya menurut Playbook MCU; null bila belum bisa dihitung.
+     *
+     * @return array{nilai: float, kategori: string, label: string}|null
+     */
+    public function brinkman(): ?array
+    {
+        $a = $this->anamnesis ?? [];
+        if (! in_array($a['merokok_status'] ?? null, ['ya', 'berhenti'], true) || ! is_numeric($a['merokok_tahun'] ?? null) || ! is_numeric($a['merokok_batang'] ?? null)) {
+            return null;
+        }
+        $nilai = (float) $a['merokok_tahun'] * (float) $a['merokok_batang'];
+        $kategori = $nilai < 200 ? 'ringan' : ($nilai < 600 ? 'sedang' : 'berat');
+
+        return ['nilai' => $nilai, 'kategori' => $kategori, 'label' => config("satusehat_mcu.brinkman.$kategori.0")];
+    }
+
+    /**
      * Teks refraksi jauh satu mata, mis. "Sph -1.5 Cyl -0.5 Axis 90"; kosong bila belum diisi.
      *
      * @param  array<string, mixed>  $rinci
@@ -91,7 +108,7 @@ class McuPemeriksaan extends Model
         }
         foreach (['kanan', 'kiri'] as $sisi) {
             if (filled($r["mata_tio_$sisi"] ?? null)) {
-                $baris["Mata — Tekanan intraokular $sisi"] = $r["mata_tio_$sisi"].' mmHg';
+                $baris["Mata — Tekanan intraokular $sisi"] = $r["mata_tio_$sisi"].' mmHg'.(($ti = config('satusehat_fisik_rinci.opsi.tio.'.($r["mata_tioint_$sisi"] ?? '').'.0')) ? ' ('.$ti.')' : '');
             }
             if (($jauh = self::refraksiJauhTeks($r, $sisi)) !== '') {
                 $baris["Mata — Refraksi jauh $sisi"] = $jauh;
@@ -120,6 +137,9 @@ class McuPemeriksaan extends Model
         $pilihan = fn (string $cfg, string $kunci) => config("satusehat_mcu.$cfg.".($a[$kunci] ?? '').'.0');
         if ($s = $pilihan('merokok', 'merokok_status')) {
             $baris['Status merokok'] = collect([$s, filled($a['merokok_tahun'] ?? null) ? $a['merokok_tahun'].' tahun' : null, filled($a['merokok_batang'] ?? null) ? $a['merokok_batang'].' batang/hari' : null])->filter()->join(', ');
+        }
+        if ($ib = $this->brinkman()) {
+            $baris['Indeks Brinkman'] = $ib['nilai'].' ('.$ib['label'].')';
         }
         if ($s = $pilihan('vape', 'vape_status')) {
             $baris['Vape'] = $s;

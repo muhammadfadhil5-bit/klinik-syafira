@@ -14,8 +14,8 @@ class Odontogram extends Model
 {
     use HasGlobalId;
 
-    protected $fillable = ['kunjungan_id', 'pasien_id', 'data', 'catatan', 'user_id'];
-    protected $casts = ['data' => 'array'];
+    protected $fillable = ['kunjungan_id', 'pasien_id', 'data', 'catatan', 'mulut', 'user_id'];
+    protected $casts = ['data' => 'array', 'mulut' => 'array'];
 
     public const PERMUKAAN = ['M', 'D', 'O', 'V', 'L'];
 
@@ -80,6 +80,54 @@ class Odontogram extends Model
         }
         ksort($out);
         return $out;
+    }
+
+    /**
+     * Pemeriksaan mulut dari form (Playbook Gigi bab 5). Pilihan di luar daftar dibuang; keterangan hanya untuk diastema dan gigi anomali yang "ada".
+     *
+     * @return array<string, mixed>
+     */
+    public static function bersihkanMulut(mixed $input): array
+    {
+        $raw = is_array($input) ? $input : [];
+        $out = [];
+        foreach (config('satusehat_odontogram.mulut') as $kunci => [, , $jenis, $opsi]) {
+            $nilai = $raw[$kunci] ?? null;
+            if ($jenis === 'multi') {
+                $pilih = array_values(array_unique(array_filter((array) $nilai, fn ($o) => is_string($o) && isset($opsi[$o]))));
+                if ($pilih) {
+                    $out[$kunci] = $pilih;
+                }
+
+                continue;
+            }
+            if (! is_string($nilai) || ! isset($opsi[$nilai])) {
+                continue;
+            }
+            $out[$kunci] = $nilai;
+            $ket = trim((string) ($raw[$kunci.'_ket'] ?? ''));
+            if ($jenis === 'ket' && $nilai === 'ada' && $ket !== '') {
+                $out[$kunci.'_ket'] = mb_substr($ket, 0, 100);
+            }
+        }
+
+        return $out;
+    }
+
+    /** Ringkasan pemeriksaan mulut untuk resume dan cetak: [label => teks]. */
+    public function ringkasMulut(): array
+    {
+        $baris = [];
+        foreach (config('satusehat_odontogram.mulut') as $kunci => [$label, , $jenis, $opsi]) {
+            $nilai = $this->mulut[$kunci] ?? null;
+            if ($jenis === 'multi' && $nilai) {
+                $baris[$label] = collect($nilai)->map(fn ($o) => $opsi[$o][0] ?? $o)->implode(', ');
+            } elseif ($jenis !== 'multi' && is_string($nilai) && isset($opsi[$nilai])) {
+                $baris[$label] = $opsi[$nilai][0].(filled($this->mulut[$kunci.'_ket'] ?? null) ? ' ('.$this->mulut[$kunci.'_ket'].')' : '');
+            }
+        }
+
+        return $baris;
     }
 
     public static function namaPermukaan(int $gigi, string $p): string

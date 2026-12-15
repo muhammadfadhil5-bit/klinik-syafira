@@ -48,6 +48,7 @@
                 <div class="mb-2 font-bold text-slate-800">Odontogram</div>
                 <x-odontogram :data="$kunjungan->odontogram->data" />
                 @if($kunjungan->odontogram->catatan)<div class="mt-2"><span class="text-slate-500">Catatan:</span> {{ $kunjungan->odontogram->catatan }}</div>@endif
+                @foreach($kunjungan->odontogram->ringkasMulut() as $labelMulut => $teksMulut)<div class="mt-1"><span class="text-slate-500">{{ $labelMulut }}:</span> {{ $teksMulut }}</div>@endforeach
             </div>
         @endif
         <div class="mt-5 text-sm"><div class="font-bold text-slate-800">Diagnosa</div>
@@ -81,6 +82,7 @@
             <div class="mt-3 text-sm"><div class="font-bold text-slate-800">Resep</div><ul class="list-disc pl-5">@foreach($kunjungan->resep->items as $r)<li>{{ $r->obat->nama }} — {{ $r->qty }} {{ $r->obat->satuan }} — <i>{{ $r->aturan_pakai }}</i></li>@endforeach</ul></div>
         @endif
         @if($pm)
+            @if($pm->kondisi_pulang)<div class="mt-3 text-sm"><b>Kondisi saat pulang:</b> {{ config('satusehat_kondisi_pulang.'.$pm->kondisi_pulang.'.0') }}</div>@endif
             <div class="mt-3 text-sm"><b>Tindak lanjut:</b> {{ ucfirst($pm->tindak_lanjut) }} @if($pm->tanggal_kontrol) — kontrol {{ $pm->tanggal_kontrol->translatedFormat('d F Y') }} @endif
                 @if($kunjungan->rujukan) — dirujuk ke <b>{{ $kunjungan->rujukan->tujuanLabel() }}</b>, {{ $kunjungan->rujukan->nm_ppk }} @if($kunjungan->rujukan->no_rujukan)(No. {{ $kunjungan->rujukan->no_rujukan }})@endif
                     <a href="{{ route('rujukan.cetak', $kunjungan->rujukan) }}" class="no-print text-brand-700 underline">cetak surat</a>@endif

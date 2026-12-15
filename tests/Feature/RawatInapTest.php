@@ -244,7 +244,7 @@ class RawatInapTest extends TestCase
         $k = Kunjungan::latest('id')->first();
         $this->actingAs($this->drUser)->get("/pemeriksaan/{$k->id}")->assertSee('Rawat inapkan pasien');
         $this->actingAs($this->drUser)->get("/rawat-inap/admisi?kunjungan_id={$k->id}")->assertOk()->assertSee($k->no_registrasi);
-        $ri2 = $this->admisi($bed, ['kunjungan_id' => $k->id, 'asal' => 'poli']);
+        $ri2 = $this->admisi($bed, ['kunjungan_id' => $k->id, 'asal' => 'poli', 'icd10_masuk_id' => $this->icd->id]);
         $this->assertSame($k->id, $ri2->kunjungan_id);
         $this->assertSame('selesai', $k->fresh()->status, 'Kunjungan rawat jalan ditutup');
     }

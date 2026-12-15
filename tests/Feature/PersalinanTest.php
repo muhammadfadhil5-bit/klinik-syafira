@@ -214,6 +214,73 @@ class PersalinanTest extends TestCase
         $this->assertCount(12, $kode());
     }
 
+    /**
+     * Persalinan selesai lalu terkirim (simulator); atribut persalinan bisa ditimpa.
+     *
+     * @param  array<string, mixed>  $atribut
+     */
+    private function persalinanTerkirim(array $atribut): \App\Models\Kunjungan
+    {
+        config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
+        $this->dokter->update(['nik' => '3201000000000011']);
+        $p = $this->datang(['nik' => '3201000000000123']);
+        $p->update($atribut + ['kala1_at' => now()->subHours(6), 'lengkap_at' => now(), 'lahir_at' => now(), 'plasenta_at' => now(), 'jenis_persalinan' => 'spontan',
+            'keadaan_ibu' => 'baik', 'penolong_id' => $this->bidan->id]);
+
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$p->kunjungan_id}", [
+            'aksi' => 'selesai', 'tindak_lanjut' => 'pulang',
+            'diagnosa' => [['icd10_id' => Icd10::create(['kode' => 'O80.9', 'nama' => 'Single spontaneous delivery'])->id, 'jenis' => 'primer']],
+        ])->assertSessionHasNoErrors();
+
+        return $p->kunjungan->fresh();
+    }
+
+    /** @return list<string> kode Observation yang terkirim */
+    private function kodeObservasiTerkirim(): array
+    {
+        return \App\Models\SatuSehatLog::where('method', 'POST')->where('endpoint', 'like', 'Observation%')->get()
+            ->map(fn ($l) => json_decode($l->request, true)['code']['coding'][0]['code'])->all();
+    }
+
+    /** Spec penyelesaian T1, skenario 2: kode resmi tidak ada, maka resource tidak dikirim dan alasannya tercatat. */
+    public function test_keadaan_ibu_komplikasi_tidak_dikirim_karena_tidak_ada_kode_resmi(): void
+    {
+        $k = $this->persalinanTerkirim(['keadaan_ibu' => 'komplikasi']);
+
+        $this->assertSame('sebagian', $k->ss_status);
+        $this->assertStringContainsString('keadaan ibu', (string) $k->ss_error);
+        $kode = $this->kodeObservasiTerkirim();
+        $this->assertNotContains('249197004', $kode);
+        $this->assertContains('249120008', $kode, 'data persalinan lain tetap terkirim');
+
+        $sebelum = count($kode);
+        app(\App\Services\SatuSehat\SatuSehatService::class)->kirimKunjungan($k->fresh());
+        $this->assertCount($sebelum, $this->kodeObservasiTerkirim(), 'kirim ulang tidak menambah resource');
+    }
+
+    public function test_keadaan_ibu_meninggal_tidak_dikirim_karena_tidak_ada_kode_resmi(): void
+    {
+        $k = $this->persalinanTerkirim(['keadaan_ibu' => 'meninggal']);
+
+        $this->assertSame('sebagian', $k->ss_status);
+        $this->assertStringContainsString('keadaan ibu', (string) $k->ss_error);
+        $this->assertNotContains('249197004', $this->kodeObservasiTerkirim());
+    }
+
+    /** Spec penyelesaian T1, skenario 3 (keputusan D1): sungsang tidak dikirim. */
+    public function test_persalinan_sungsang_tidak_mengirim_data_cara_persalinan(): void
+    {
+        $k = $this->persalinanTerkirim(['jenis_persalinan' => 'sungsang']);
+
+        $kode = $this->kodeObservasiTerkirim();
+        $this->assertNotContains('57071-3', $kode, 'Observation cara persalinan tidak dikirim untuk sungsang');
+        $this->assertStringContainsString('sungsang', (string) $k->ss_error);
+        $this->assertContains('249197004', $kode, 'keadaan ibu baik tetap terkirim');
+        foreach (\App\Models\SatuSehatLog::where('method', 'POST')->get() as $log) {
+            $this->assertStringNotContainsStringIgnoringCase('sungsang', (string) $log->request);
+        }
+    }
+
     public function test_waktu_mulai_kala_satu_tersimpan_dan_tidak_boleh_setelah_pembukaan_lengkap(): void
     {
         $p = $this->datang();

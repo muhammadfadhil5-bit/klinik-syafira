@@ -28,6 +28,27 @@ class IgdTriase extends Model
 
     public const CARA_DATANG = ['sendiri' => 'Datang sendiri', 'keluarga' => 'Diantar keluarga', 'ambulans' => 'Ambulans', 'rujukan' => 'Rujukan faskes lain', 'polisi' => 'Polisi / pihak lain'];
 
+    /**
+     * Sarana transportasi kedatangan menurut Playbook IGD bab 3 (Observation LOINC 74286-6): [label, sistem kode, kode, display].
+     *
+     * @var array<string, array{0: string, 1: string, 2: string, 3: string}>
+     */
+    public const SARANA = [
+        'ambulans' => ['Ambulans', 'http://loinc.org', 'LA9315-8', 'Ground ambulance'],
+        'mobil' => ['Mobil', 'http://snomed.info/sct', '71783008', 'Car'],
+        'motor' => ['Motor', 'http://snomed.info/sct', '90748009', 'Motorcycle'],
+        'lain' => ['Lain-lain', 'http://loinc.org', 'LA46-8', 'Other'],
+    ];
+
+    /** Skala risiko jatuh yang diterima SATUSEHAT di IGD: Morse (dewasa), Humpty Dumpty (anak), Edmonson (psikiatri). */
+    public const SKALA_JATUH = ['morse' => 'Morse Fall Scale', 'humpty_dumpty' => 'Humpty Dumpty Scale', 'edmonson' => 'Edmonson Psychiatric Fall Risk Assessment'];
+
+    /** Interpretasi Edmonson menurut Playbook: [batas bawah, kode, display, label, warna]. Morse dan Humpty Dumpty memakai tabel Skrining. */
+    public const INTERPRETASI_EDMONSON = [
+        [90, 'OI000024', '≥ 90 (Risiko tinggi)', 'Tinggi', 'rose'],
+        [0, 'OI000023', '0 - 89 (Risiko rendah)', 'Rendah', 'emerald'],
+    ];
+
     public const AIRWAY = ['bebas' => 'Bebas', 'parsial' => 'Sumbatan parsial', 'total' => 'Sumbatan total'];
 
     public const BREATHING = ['normal' => 'Normal', 'distres_ringan' => 'Distres ringan', 'distres_berat' => 'Distres berat', 'henti' => 'Henti napas'];
@@ -39,13 +60,33 @@ class IgdTriase extends Model
 
     public const DISPOSISI = ['pulang' => 'Pulang', 'rawat_inap' => 'Rawat inap', 'rujuk' => 'Dirujuk', 'aps' => 'Pulang atas permintaan sendiri', 'meninggal' => 'Meninggal'];
 
-    protected $fillable = ['outlet_id', 'kunjungan_id', 'tiba_at', 'cara_datang', 'pengantar', 'rujukan_dari', 'jenis_kasus', 'mekanisme',
+    protected $fillable = ['outlet_id', 'kunjungan_id', 'tiba_at', 'cara_datang', 'sarana', 'sarana_ket', 'surat_rujukan', 'skala_jatuh', 'skor_jatuh', 'item_jatuh', 'pengantar', 'rujukan_dari', 'jenis_kasus', 'mekanisme',
         'airway', 'breathing', 'circulation', 'exposure', 'warna_triase', 'gcs_e', 'gcs_v', 'gcs_m', 'td_sistolik', 'td_diastolik', 'nadi', 'respirasi', 'suhu', 'spo2', 'nyeri',
         'level', 'level_saran', 'alasan_level', 'triase_at', 'petugas_id', 'disposisi', 'disposisi_at', 'catatan_disposisi'];
 
     protected function casts(): array
     {
-        return ['tiba_at' => 'datetime', 'triase_at' => 'datetime', 'disposisi_at' => 'datetime', 'suhu' => 'float'];
+        return ['tiba_at' => 'datetime', 'triase_at' => 'datetime', 'disposisi_at' => 'datetime', 'suhu' => 'float', 'surat_rujukan' => 'boolean', 'item_jatuh' => 'array'];
+    }
+
+    /**
+     * Interpretasi skor risiko jatuh yang tersimpan; null bila belum dikaji.
+     *
+     * @return array{0: string, 1: string, 2: string, 3: string}|null [kode, display SATUSEHAT, label, warna]
+     */
+    public function interpretasiJatuh(): ?array
+    {
+        if ($this->skala_jatuh === null || $this->skor_jatuh === null) {
+            return null;
+        }
+        $tabel = $this->skala_jatuh === 'edmonson' ? self::INTERPRETASI_EDMONSON : Skrining::INTERPRETASI_JATUH[$this->skala_jatuh];
+        foreach ($tabel as [$batas, $kode, $display, $label, $warna]) {
+            if ($this->skor_jatuh >= $batas) {
+                return [$kode, $display, $label, $warna];
+            }
+        }
+
+        return null;
     }
 
     public function kunjungan()

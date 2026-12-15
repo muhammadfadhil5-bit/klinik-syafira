@@ -16,7 +16,9 @@ use App\Models\Ruang;
 use App\Models\SatuSehatLog;
 use App\Models\Tindakan;
 use App\Models\User;
+use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatRawatInap;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -251,6 +253,121 @@ class SatuSehatRawatInapTest extends TestCase
 
         [$enc] = $this->payload('Encounter', 'POST');
         $this->assertSame('Encounter/enc-rj-12345', $enc['partOf']['reference']);
+    }
+
+    private function kunjunganPoliBelumFinal(string $reg, int $no, string $status = 'dipanggil'): Kunjungan
+    {
+        return Kunjungan::create([
+            'no_registrasi' => $reg, 'pasien_id' => $this->pasien->id, 'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id,
+            'penjamin_id' => $this->umum->id, 'tanggal' => today(), 'no_antrian' => $no, 'status' => $status,
+        ]);
+    }
+
+    /**
+     * Spec penyelesaian T2, skenario 4 (keputusan PT-5 opsi b): rawat inap diklik sebelum pemeriksaan poli selesai.
+     * Admisi wajib memuat diagnosa ICD-10; kunjungan poli tetap dikirim dengan diagnosa itu (Encounter.diagnosis wajib menurut Playbook),
+     * tanpa data klinis yang tidak pernah diisi dokter.
+     */
+    public function test_admisi_sebelum_pemeriksaan_poli_selesai_mengirim_kunjungan_poli_dengan_diagnosa_masuk(): void
+    {
+        $this->icd->update(['nama_resmi' => 'Diarrhoea and gastroenteritis of presumed infectious origin']);
+        $k = $this->kunjunganPoliBelumFinal('REG-A-002', 2);
+        $this->assertNull($k->fresh()->pemeriksaan, 'dokter belum mengisi atau menyelesaikan pemeriksaan');
+
+        $ri = $this->admisi($this->k3->beds->first(), ['kunjungan_id' => $k->id, 'asal' => 'poli', 'icd10_masuk_id' => $this->icd->id]);
+
+        $k = $k->fresh();
+        $this->assertSame($this->icd->id, $ri->icd10_masuk_id);
+        $this->assertSame('selesai', $k->status, 'kunjungan poli ikut ditutup oleh admisi');
+        $this->assertNull($k->pemeriksaan, 'tanpa rekam medis final');
+        $this->assertSame(0, $k->diagnosas()->count(), 'diagnosa admisi tidak disimpan sebagai diagnosa dokter');
+        $this->assertSame('sebagian', $k->ss_status, (string) $k->ss_error);
+        $this->assertNotNull($k->ss_encounter_id, 'Encounter kunjungan poli terkirim');
+        $this->assertStringContainsString('diagnosa dari admisi', (string) $k->ss_error);
+
+        $encounters = $this->payload('Encounter', 'POST');
+        $this->assertCount(2, $encounters, 'Encounter poli lebih dulu, lalu Encounter rawat inap');
+        $this->assertSame(['REG-A-002', 'AMB'], [$encounters[0]['identifier'][0]['value'], $encounters[0]['class']['code']]);
+        $this->assertSame('Encounter/'.$k->ss_encounter_id, $encounters[1]['partOf']['reference'], 'rawat inap menautkan kunjungan poli sebagai induk');
+        $this->assertSame('berjalan', $ri->fresh()->ss_status);
+
+        $condition = $this->payload('Condition');
+        $this->assertCount(1, $condition);
+        $this->assertSame(['A09', 'Diarrhoea and gastroenteritis of presumed infectious origin'], [$condition[0]['code']['coding'][0]['code'], $condition[0]['code']['coding'][0]['display']]);
+
+        $selesai = $this->payload('Encounter', 'PUT');
+        $this->assertCount(1, $selesai);
+        $this->assertSame('finished', $selesai[0]['status']);
+        $this->assertSame('Diarrhoea and gastroenteritis of presumed infectious origin', $selesai[0]['diagnosis'][0]['condition']['display']);
+        $this->assertSame(['AD', 'Admission diagnosis'], [$selesai[0]['diagnosis'][0]['use']['coding'][0]['code'], $selesai[0]['diagnosis'][0]['use']['coding'][0]['display']], 'diagnosa dari admisi berperan Admission diagnosis');
+
+        $permintaan = $this->payload('ServiceRequest');
+        $this->assertEqualsCanonicalizing(['737481003', 'spri'], array_map(fn ($s) => $s['code']['coding'][0]['code'], $permintaan));
+        foreach ($permintaan as $sr) {
+            $this->assertSame('A09', $sr['reasonCode'][0]['coding'][0]['code']);
+        }
+        $this->assertSame([], $this->payload('Observation'), 'tanpa pemeriksaan tidak ada tanda vital');
+
+        $sebelum = SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count();
+        app(SatuSehatService::class)->kirimKunjungan($k);
+        $this->assertSame($sebelum, SatuSehatLog::whereIn('method', ['POST', 'PUT'])->count(), 'kirim ulang tidak membuat data ganda');
+    }
+
+    public function test_admisi_dari_poli_yang_belum_final_mewajibkan_diagnosa_masuk_icd10(): void
+    {
+        $k = $this->kunjunganPoliBelumFinal('REG-A-004', 4);
+        $this->actingAs($this->user('dokter'))->get('/rawat-inap/admisi?kunjungan_id='.$k->id)->assertOk()->assertSee('Diagnosa masuk (ICD-10)');
+
+        $this->actingAs($this->user('pendaftaran'))->post('/rawat-inap', [
+            'pasien_id' => $this->pasien->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id, 'bed_id' => $this->k3->beds->first()->id,
+            'asal' => 'poli', 'diagnosa_masuk' => 'GEA', 'kunjungan_id' => $k->id,
+        ])->assertSessionHasErrors('icd10_masuk_id');
+        $this->assertNull(RawatInap::first(), 'admisi ditolak, tidak ada yang tersimpan');
+        $this->assertSame('dipanggil', $k->fresh()->status);
+    }
+
+    public function test_diagnosa_masuk_icd10_tidak_diwajibkan_untuk_admisi_langsung_atau_kunjungan_yang_tidak_ditutup(): void
+    {
+        $this->admisi($this->k3->beds->first(), ['asal' => 'langsung']);
+
+        $kasir = $this->kunjunganPoliBelumFinal('REG-A-005', 5, 'kasir');
+        $this->actingAs($this->user('dokter'))->get('/rawat-inap/admisi?kunjungan_id='.$kasir->id)->assertOk()->assertDontSee('Diagnosa masuk (ICD-10)');
+        $this->actingAs($this->user('pendaftaran'))->post('/rawat-inap', [
+            'pasien_id' => $this->pasien->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id, 'bed_id' => $this->k3->beds->get(1)->id,
+            'asal' => 'poli', 'diagnosa_masuk' => 'GEA', 'kunjungan_id' => $kasir->id,
+        ])->assertSessionDoesntHaveErrors('icd10_masuk_id');
+    }
+
+    /** Kunjungan yang sudah ditutup admisi sebelum ada diagnosa masuk (data lama): tetap dikirim, Encounter dibiarkan berjalan. */
+    public function test_kunjungan_lama_ditutup_admisi_tanpa_diagnosa_tetap_dikirim_tanpa_menyelesaikan_encounter(): void
+    {
+        $k = $this->kunjunganPoliBelumFinal('REG-A-003', 3, 'selesai');
+        RawatInap::create(['pasien_id' => $k->pasien_id, 'dokter_id' => $k->dokter_id, 'penjamin_id' => $k->penjamin_id, 'kunjungan_id' => $k->id, 'asal' => 'poli',
+            'diagnosa_masuk' => 'Data lama', 'no_ranap' => 'RI-LAMA-1', 'masuk_at' => now(), 'status' => 'batal', 'ss_status' => 'batal', 'user_id' => $this->drUser->id]);
+
+        app(SatuSehatService::class)->kirimKunjungan($k->fresh());
+
+        $k = $k->fresh();
+        $this->assertSame('sebagian', $k->ss_status);
+        $this->assertStringContainsString('belum ada diagnosa', (string) $k->ss_error);
+        $this->assertSame('in-progress', $this->payload('Encounter', 'POST')[0]['status']);
+        $this->assertSame([], $this->payload('Encounter', 'PUT'), 'server menolak Encounter finished tanpa diagnosis');
+        foreach ($this->payload('ServiceRequest') as $sr) {
+            $this->assertArrayNotHasKey('reasonCode', $sr);
+        }
+        $this->assertSame([], $this->payload('Condition'));
+    }
+
+    public function test_kunjungan_poli_belum_final_tanpa_admisi_tetap_ditolak(): void
+    {
+        $k = Kunjungan::create([
+            'no_registrasi' => 'REG-A-003', 'pasien_id' => $this->pasien->id, 'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id,
+            'penjamin_id' => $this->umum->id, 'tanggal' => today(), 'no_antrian' => 3, 'status' => 'dipanggil',
+        ]);
+
+        $this->expectException(SatuSehatException::class);
+        $this->expectExceptionMessage('belum difinalisasi');
+        app(SatuSehatService::class)->kirimKunjungan($k);
     }
 
     public function test_tanpa_kode_kfa_atau_icd9_status_sebagian_lalu_dilengkapi_manual(): void

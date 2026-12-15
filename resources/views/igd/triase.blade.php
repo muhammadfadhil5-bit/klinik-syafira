@@ -4,6 +4,12 @@
     $init = collect(['jenis_kasus', 'airway', 'breathing', 'circulation', 'gcs_e', 'gcs_v', 'gcs_m', 'td_sistolik', 'td_diastolik', 'nadi', 'respirasi', 'suhu', 'spo2', 'nyeri', 'level'])
         ->mapWithKeys(fn ($k) => [$k => $nilai($k)])->all();
     $init['airway'] ??= 'bebas'; $init['breathing'] ??= 'normal'; $init['circulation'] ??= 'normal'; $init['jenis_kasus'] ??= 'non_trauma';
+    $skalaJatuh = \App\Models\Skrining::skalaJatuhUntuk($p);
+    $tabelJatuh = $skalaJatuh === 'morse' ? \App\Models\Skrining::MORSE : \App\Models\Skrining::HUMPTY_DUMPTY;
+    $jatuhAuto = $skalaJatuh === 'humpty_dumpty' ? \App\Models\Skrining::hitungJatuh($p, [])['item']['umur'] + \App\Models\Skrining::hitungJatuh($p, [])['item']['jenis_kelamin'] : 0;
+    $init['kajian_jatuh'] = old('kajian_jatuh', $t?->skala_jatuh === null ? '' : ($t->skala_jatuh === 'edmonson' ? 'edmonson' : 'umur'));
+    $init['skor_edmonson'] = old('skor_edmonson', $t?->skala_jatuh === 'edmonson' ? $t->skor_jatuh : null);
+    $init['jatuh'] = collect($tabelJatuh)->mapWithKeys(fn ($v, $kode) => [$kode => (int) old("jatuh.$kode", $t?->item_jatuh[$kode] ?? min(array_keys($v[1])))])->all();
     $level = collect(\App\Models\IgdTriase::LEVEL)->map(fn ($v) => ['label' => $v[0], 'warna' => $v[1], 'target' => $v[2]]);
 @endphp
 <x-layouts.app :title="'Triase — '.$p->nama">
@@ -22,7 +28,7 @@
     </div>
 
     <form method="POST" action="{{ route('igd.triase.simpan', $kunjungan) }}" class="grid gap-6 xl:grid-cols-3"
-          x-data="{ ...@js($init), lv: @js($level), pilihManual: @js(old('level', $t?->level) !== null),
+          x-data="{ ...@js($init), lv: @js($level), jatuhAuto: @js($jatuhAuto), skalaJatuh: @js($skalaJatuh), pilihManual: @js(old('level', $t?->level) !== null),
                 n(v) { return v === '' || v === null || v === undefined ? null : Number(v) },
                 get gcs() { return this.n(this.gcs_e) && this.n(this.gcs_v) && this.n(this.gcs_m) ? this.n(this.gcs_e) + this.n(this.gcs_v) + this.n(this.gcs_m) : null },
                 get saran() {
@@ -35,6 +41,16 @@
                         || (t !== null && (t >= 39 || t < 35)) || (ny !== null && ny >= 5) || this.jenis_kasus === 'trauma') return 3;
                     if ((ny !== null && ny >= 1) || (t !== null && t >= 37.5)) return 4;
                     return 5;
+                },
+                get skorJatuh() {
+                    if (this.kajian_jatuh === 'edmonson') return this.n(this.skor_edmonson);
+                    return Object.values(this.jatuh).reduce((a, b) => a + Number(b), 0) + this.jatuhAuto;
+                },
+                get risikoJatuh() {
+                    const s = this.skorJatuh, a = this.kajian_jatuh === 'edmonson' ? 'edmonson' : this.skalaJatuh;
+                    if (s === null || this.kajian_jatuh === '') return null;
+                    const batas = { morse: [45, 25], humpty_dumpty: [12, null], edmonson: [90, null] }[a];
+                    return s >= batas[0] ? 'Tinggi' : (batas[1] !== null && s >= batas[1] ? 'Sedang' : 'Rendah');
                 },
                 get levelAkhir() { return this.pilihManual && this.level !== null && this.level !== '' ? Number(this.level) : this.saran },
                 get lebihRingan() { return this.levelAkhir !== 0 && this.levelAkhir > this.saran } }">
@@ -86,6 +102,39 @@
                 @if($errors->hasAny(['gcs_e', 'gcs_v', 'gcs_m', 'td_sistolik', 'td_diastolik', 'nadi', 'respirasi', 'suhu', 'spo2', 'nyeri']))
                     <div class="px-5 pb-4 text-sm text-rose-600">@foreach(['gcs_e', 'gcs_v', 'gcs_m', 'td_sistolik', 'td_diastolik', 'nadi', 'respirasi', 'suhu', 'spo2', 'nyeri'] as $f)@error($f)<div>{{ $message }}</div>@enderror @endforeach</div>
                 @endif
+            </div>
+            <div class="card">
+                <div class="card-head"><div class="card-title">Kajian risiko jatuh</div>
+                    <span x-show="risikoJatuh" x-cloak class="text-sm">Skor <b x-text="skorJatuh"></b> · <b x-text="risikoJatuh"></b></span>
+                </div>
+                <div class="grid gap-3 p-5">
+                    <div>
+                        <label class="label">Skala</label>
+                        <select name="kajian_jatuh" x-model="kajian_jatuh" class="input">
+                            <option value="">Tidak dikaji</option>
+                            <option value="umur">{{ $skalaJatuh === 'morse' ? 'Morse Fall Scale (dewasa)' : 'Humpty Dumpty Scale (anak)' }}</option>
+                            <option value="edmonson">Edmonson Psychiatric Fall Risk Assessment (pasien psikiatri)</option>
+                        </select>
+                    </div>
+                    <div x-show="kajian_jatuh === 'umur'" x-cloak class="grid gap-3 sm:grid-cols-2">
+                        @foreach($tabelJatuh as $kode => [$labelJatuh, $pilihanJatuh])
+                            <div>
+                                <label class="label">{{ $labelJatuh }}</label>
+                                <select name="jatuh[{{ $kode }}]" x-model="jatuh.{{ $kode }}" class="input">
+                                    @foreach($pilihanJatuh as $nilaiJatuh => $ketJatuh)<option value="{{ $nilaiJatuh }}">{{ $ketJatuh }} ({{ $nilaiJatuh }})</option>@endforeach
+                                </select>
+                            </div>
+                        @endforeach
+                        @if($skalaJatuh === 'humpty_dumpty')
+                            <p class="hint sm:col-span-2">Umur dan jenis kelamin dihitung otomatis dari data pasien (+<span x-text="jatuhAuto"></span>).</p>
+                        @endif
+                    </div>
+                    <div x-show="kajian_jatuh === 'edmonson'" x-cloak>
+                        <label class="label">Skor Edmonson</label>
+                        <input type="number" min="0" name="skor_edmonson" x-model="skor_edmonson" class="input" placeholder="Total skor">
+                        @error('skor_edmonson')<p class="error">{{ $message }}</p>@enderror
+                    </div>
+                </div>
             </div>
         </div>
 

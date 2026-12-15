@@ -3,7 +3,7 @@
     <x-page-header title="Pendaftaran cepat IGD" subtitle="Data minimal dulu, pasien segera ditriase. Identitas lengkap dapat dilengkapi kemudian di Data Pasien." />
 
     <form method="POST" action="{{ route('igd.store') }}" class="grid gap-6 xl:grid-cols-3"
-          x-data="{ mode: @js(old('mode', 'lama')), pasien: null, cara: @js(old('cara_datang', 'sendiri')), kasus: @js(old('jenis_kasus', 'non_trauma')) }">
+          x-data="{ mode: @js(old('mode', 'lama')), pasien: null, cara: @js(old('cara_datang', 'sendiri')), sarana: @js(old('sarana', '')), kasus: @js(old('jenis_kasus', 'non_trauma')) }">
         @csrf
         <input type="hidden" name="mode" :value="mode">
         <div class="space-y-6 xl:col-span-2">
@@ -69,9 +69,12 @@
                         </div>
                     </div>
                     <x-field name="cara_datang" label="Cara datang" type="select" :options="\App\Models\IgdTriase::CARA_DATANG" x-model="cara" />
+                    <x-field name="sarana" label="Sarana transportasi" type="select" :options="['' => '— pilih —'] + collect(\App\Models\IgdTriase::SARANA)->map(fn ($v) => $v[0])->all()" x-model="sarana" />
+                    <div x-show="sarana==='lain'" x-cloak><x-field name="sarana_ket" label="Sarana lain" placeholder="mis. becak, angkot" /></div>
                     <div x-show="kasus==='trauma'" x-cloak class="sm:col-span-2"><x-field name="mekanisme" label="Mekanisme cedera" placeholder="mis. KLL motor vs mobil, jatuh dari ketinggian 2 m" /></div>
                     <x-field name="pengantar" label="Pengantar / penanggung jawab" placeholder="Nama & hubungan" />
                     <div x-show="cara==='rujukan'" x-cloak><x-field name="rujukan_dari" label="Dirujuk dari" placeholder="Nama faskes perujuk" /></div>
+                    <div x-show="cara==='rujukan'" x-cloak><x-field name="surat_rujukan" label="Membawa surat pengantar rujukan" type="select" :options="['' => '— pilih —', '1' => 'Ya', '0' => 'Tidak']" /></div>
                 </div>
             </div>
         </div>

@@ -88,7 +88,7 @@ class SatuSehatSimulator
                 default => null,
             },
             'Condition' => ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') ? 'encounter wajib'
-                : (in_array($d['category'][0]['coding'][0]['code'] ?? '', ['problem-list-item', 'previous-condition'], true)
+                : (in_array($d['category'][0]['coding'][0]['code'] ?? '', ['problem-list-item', 'previous-condition', 'chief-complaint'], true)
                     ? (($d['code']['coding'][0]['system'] ?? '') !== 'http://snomed.info/sct' ? 'code harus SNOMED-CT' : null)
                     : (($d['code']['coding'][0]['system'] ?? '') !== 'http://hl7.org/fhir/sid/icd-10' ? 'code harus ICD-10' : null)),
             'Observation' => match (true) {

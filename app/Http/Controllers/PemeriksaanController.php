@@ -113,6 +113,7 @@ class PemeriksaanController extends Controller
             'asesmen' => 'nullable|string|max:3000',
             'plan' => 'nullable|string|max:3000',
             'tindak_lanjut' => 'required|in:pulang,kontrol,rujuk',
+            'kondisi_pulang' => 'nullable|in:'.implode(',', array_keys(config('satusehat_kondisi_pulang'))),
             'tanggal_kontrol' => 'nullable|required_if:tindak_lanjut,kontrol|date|after:today',
             'diagnosa' => 'array',
             'diagnosa.*.icd10_id' => 'required|exists:icd10s,id',
@@ -132,6 +133,7 @@ class PemeriksaanController extends Controller
             'catatan_resep' => 'nullable|string|max:500',
             'odontogram' => 'nullable|string|max:20000',
             'catatan_odontogram' => 'nullable|string|max:1000',
+            'mulut' => 'nullable|array',
             'rujukan' => 'nullable|array',
             'imunisasi' => 'array|max:10',
             'imunisasi.*.vaksin_id' => 'required|exists:vaksins,id',
@@ -207,7 +209,7 @@ class PemeriksaanController extends Controller
 
             $kunjungan->pemeriksaan()->updateOrCreate([], collect($data)->only([
                 'tekanan_darah', 'nadi', 'suhu', 'respirasi', 'spo2', 'berat_badan', 'tinggi_badan',
-                'subjektif', 'keluhan_snomed', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'tanggal_kontrol',
+                'subjektif', 'keluhan_snomed', 'objektif', 'asesmen', 'plan', 'tindak_lanjut', 'kondisi_pulang', 'tanggal_kontrol',
             ])->all() + ['user_id' => auth()->id()]);
 
             $kunjungan->diagnosas()->delete();
@@ -252,6 +254,7 @@ class PemeriksaanController extends Controller
                     'pasien_id' => $kunjungan->pasien_id,
                     'data' => Odontogram::bersihkan($data['odontogram'] ?? null),
                     'catatan' => $data['catatan_odontogram'] ?? null,
+                    'mulut' => Odontogram::bersihkanMulut($data['mulut'] ?? null) ?: null,
                     'user_id' => auth()->id(),
                 ]);
             }

@@ -128,11 +128,26 @@ class RawatInapController extends Controller
 
         return view('rawat-inap.admisi', [
             'kunjungan' => $kunjungan,
+            'perluDiagnosaMasuk' => $this->ditutupTanpaRekamMedis($kunjungan),
             'pasien' => $kunjungan?->pasien ?? ($request->pasien_id ? Pasien::find($request->pasien_id) : null),
             'beds' => Bed::with('ruang')->where('status', 'kosong')->whereHas('ruang', fn ($q) => $q->where('is_active', true))->get()->sortBy(fn ($b) => $b->ruang->kode.$b->kode),
             'dokters' => Dokter::active()->orderBy('nama')->get(),
             'penjamins' => Penjamin::active()->get(),
         ]);
+    }
+
+    /** Kunjungan poli asal yang akan ditutup oleh admisi: belum diperiksa tuntas dan belum ada yang perlu ditagih. */
+    private function akanDitutupAdmisi(?Kunjungan $k): bool
+    {
+        $belumAdaTagihan = ! $k?->pembayaran && ! $k?->tindakans()->exists() && ! $k?->resep()->exists();
+
+        return $k && in_array($k->status, ['menunggu', 'dipanggil', 'diperiksa'], true) && $belumAdaTagihan;
+    }
+
+    /** Admisi yang menutup kunjungan poli tanpa rekam medis final dan tanpa diagnosa: diagnosa masuk ICD-10 diwajibkan (Encounter.diagnosis wajib). */
+    private function ditutupTanpaRekamMedis(?Kunjungan $k): bool
+    {
+        return $this->akanDitutupAdmisi($k) && ! $k->pemeriksaan?->isFinal() && ! $k->diagnosas()->exists();
     }
 
     public function store(Request $request)
@@ -147,11 +162,12 @@ class RawatInapController extends Controller
             'bed_id' => ['required', Rule::exists('beds', 'id')->where('outlet_id', $o)],
             'asal' => 'required|in:'.implode(',', array_keys(RawatInap::ASAL)),
             'diagnosa_masuk' => 'required|string|max:255',
+            'icd10_masuk_id' => [Rule::requiredIf(fn () => $this->ditutupTanpaRekamMedis($request->filled('kunjungan_id') ? Kunjungan::find($request->kunjungan_id) : null)), 'nullable', 'exists:icd10s,id'],
             'diet' => 'nullable|string|max:100',
             'catatan_admisi' => 'nullable|string|max:1000',
             'deposit' => 'nullable|numeric|min:0',
             'metode_deposit' => 'nullable|required_with:deposit|in:tunai,debit,qris,transfer',
-        ], [], ['dokter_id' => 'DPJP', 'bed_id' => 'tempat tidur', 'diagnosa_masuk' => 'diagnosa masuk']);
+        ], [], ['dokter_id' => 'DPJP', 'bed_id' => 'tempat tidur', 'diagnosa_masuk' => 'diagnosa masuk', 'icd10_masuk_id' => 'diagnosa masuk (ICD-10)']);
 
         if (RawatInap::where('pasien_id', $data['pasien_id'])->where('status', 'dirawat')->exists()) {
             throw ValidationException::withMessages(['pasien_id' => 'Pasien masih tercatat dirawat.']);
@@ -173,8 +189,7 @@ class RawatInapController extends Controller
                 $k = Kunjungan::find($ri->kunjungan_id);
                 // Kunjungan asal ditutup sebagai "dirawat inap" hanya bila belum ada yang perlu ditagih;
                 // kunjungan berstatus kasir atau yang sudah berisi tindakan/resep tetap diselesaikan lewat kasir.
-                $belumAdaTagihan = ! $k?->pembayaran && ! $k?->tindakans()->exists() && ! $k?->resep()->exists();
-                if ($k && in_array($k->status, ['menunggu', 'dipanggil', 'diperiksa'], true) && $belumAdaTagihan) {
+                if ($this->akanDitutupAdmisi($k)) {
                     $k->update(['status' => 'selesai']);
                 }
             }
@@ -185,18 +200,21 @@ class RawatInapController extends Controller
             return $ri;
         });
 
-        $this->sinkronSatuSehat($ri);
-
-        // Kunjungan asal yang sudah terkirim: susulkan permintaan rawat inapnya. Gagal kirim tidak menghentikan admisi.
+        // Kunjungan asal dikirim lebih dulu (supaya Encounter rawat inap bisa menautkan partOf): yang sudah terkirim disusul permintaan rawat inapnya,
+        // dan yang ditutup karena admisi sebelum pemeriksaannya final tetap dikirim tanpa data klinis (PT-5 opsi b). Gagal kirim tidak menghentikan admisi.
         $satusehat = app(SatuSehatService::class);
         $asal = $ri->kunjungan_id ? Kunjungan::find($ri->kunjungan_id) : null;
-        if ($satusehat->autoSync() && $asal?->ss_encounter_id) {
+        $perluDisusul = $asal?->ss_encounter_id && $asal->pemeriksaan?->isFinal();
+        $tertutupTanpaRekamMedis = $asal && ! $asal->ss_encounter_id && $asal->status === 'selesai' && ! $asal->pemeriksaan?->isFinal();
+        if ($satusehat->autoSync() && ($perluDisusul || $tertutupTanpaRekamMedis)) {
             try {
                 $satusehat->kirimKunjungan($asal);
             } catch (SatuSehatException $e) {
                 session()->flash('warning', 'Admisi tersimpan, tetapi pengiriman kunjungan asal ke SATUSEHAT gagal: '.$e->getMessage());
             }
         }
+
+        $this->sinkronSatuSehat($ri);
 
         return redirect()->route('rawat-inap.show', $ri)->with('success', "Pasien diterima rawat inap — {$ri->no_ranap}, bed {$ri->bed->kode}.");
     }

@@ -322,7 +322,7 @@ class SatuSehatRawatInap
                         'clinicalStatus' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/condition-clinical',
                             'code' => in_array($ri->cara_pulang, ['sembuh'], true) ? 'resolved' : 'active', 'display' => in_array($ri->cara_pulang, ['sembuh'], true) ? 'Resolved' : 'Active']]],
                         'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/condition-category', 'code' => 'encounter-diagnosis', 'display' => 'Encounter Diagnosis']]]],
-                        'code' => ['coding' => [['system' => 'http://hl7.org/fhir/sid/icd-10', 'code' => $dx->kode, 'display' => $dx->nama]]],
+                        'code' => ['coding' => [['system' => 'http://hl7.org/fhir/sid/icd-10', 'code' => $dx->kode, 'display' => $dx->namaResmi()]]],
                         'subject' => $subject,
                         'encounter' => $enc,
                         'onsetDateTime' => $ri->masuk_at->toIso8601String(),

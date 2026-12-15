@@ -145,6 +145,54 @@
                     <div class="card-body">
                         <x-odontogram :data="$odontoData" editable />
                         <x-field name="catatan_odontogram" label="Catatan odontogram" type="textarea" rows="2" :value="$kunjungan->odontogram?->catatan" class="mt-4" placeholder="mis. Oklusi normal, kalkulus +, OH sedang" />
+                        @php
+                            $mulutAwal = old('mulut', $kunjungan->odontogram?->mulut ?? []);
+                            $mulutOpsi = config('satusehat_odontogram.mulut');
+                        @endphp
+                        <div class="mt-5 border-t border-slate-100 pt-4"
+                             x-data="{ oklusi: @js(array_values((array) ($mulutAwal['oklusi'] ?? []))), buka: false, nama: @js(array_map(fn ($o) => $o[0], $mulutOpsi['oklusi'][3])),
+                                       diastema: @js($mulutAwal['diastema'] ?? ''), anomali: @js($mulutAwal['anomali'] ?? ''),
+                                       toggle(o) { this.oklusi = this.oklusi.includes(o) ? this.oklusi.filter(x => x !== o) : [...this.oklusi, o]; } }">
+                            <div class="mb-3 text-sm font-bold text-slate-800">Pemeriksaan mulut</div>
+                            <div class="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr] sm:items-center">
+                                <div class="text-sm text-slate-600">Oklusi</div>
+                                <div class="relative" @click.outside="buka = false" @keydown.escape="buka = false">
+                                    <template x-for="o in oklusi"><input type="hidden" name="mulut[oklusi][]" :value="o"></template>
+                                    <button type="button" @click="buka = !buka" class="input flex w-full items-center justify-between gap-2 py-1.5 text-left">
+                                        <span class="truncate" :class="oklusi.length ? '' : 'text-slate-400'" x-text="oklusi.length ? oklusi.map(o => nama[o]).join(', ') : 'Pilih oklusi…'"></span>
+                                        <span class="flex shrink-0 items-center gap-2">
+                                            <span x-show="oklusi.length" x-cloak class="rounded-md bg-brand-50 px-1.5 text-xs font-bold text-brand-700" x-text="oklusi.length"></span>
+                                            <x-icon name="chevron-down" class="size-4 text-slate-400" />
+                                        </span>
+                                    </button>
+                                    <div x-show="buka" x-cloak class="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+                                        @foreach($mulutOpsi['oklusi'][3] as $o => $info)
+                                            <button type="button" @click="toggle(@js($o))" class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-slate-50">
+                                                <span class="grid size-4 shrink-0 place-items-center rounded border" :class="oklusi.includes(@js($o)) ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-transparent'"><x-icon name="check" class="size-3" /></span>
+                                                <span>{{ $info[0] }}</span>
+                                            </button>
+                                        @endforeach
+                                    </div>
+                                </div>
+                                @foreach(['torus_palatinus', 'torus_mandibularis', 'palatum'] as $m)
+                                    <div class="text-sm text-slate-600">{{ $mulutOpsi[$m][0] }}</div>
+                                    <select name="mulut[{{ $m }}]" class="input">
+                                        <option value="">—</option>
+                                        @foreach($mulutOpsi[$m][3] as $o => $info)<option value="{{ $o }}" @selected(($mulutAwal[$m] ?? null) === $o)>{{ $info[0] }}</option>@endforeach
+                                    </select>
+                                @endforeach
+                                @foreach(['diastema', 'anomali'] as $m)
+                                    <div class="text-sm text-slate-600">{{ $mulutOpsi[$m][0] }}</div>
+                                    <div class="grid gap-2 sm:grid-cols-2">
+                                        <select name="mulut[{{ $m }}]" x-model="{{ $m }}" class="input">
+                                            <option value="">—</option>
+                                            @foreach($mulutOpsi[$m][3] as $o => $info)<option value="{{ $o }}">{{ $info[0] }}</option>@endforeach
+                                        </select>
+                                        <input type="text" x-show="{{ $m }} === 'ada'" x-cloak name="mulut[{{ $m }}_ket]" value="{{ $mulutAwal[$m.'_ket'] ?? '' }}" maxlength="100" class="input" placeholder="Keterangan (opsional)">
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
                     </div>
                 </div>
                 @endif
@@ -325,6 +373,8 @@
                                 <x-icon name="layers" class="size-4" /> Rawat inapkan pasien</a>
                         @endif
                         <div x-show="tl==='kontrol'" x-cloak><x-field name="tanggal_kontrol" label="Tanggal kontrol" type="date" :value="$pm?->tanggal_kontrol?->format('Y-m-d')" :min="now()->addDay()->format('Y-m-d')" /></div>
+                        <x-field name="kondisi_pulang" label="Kondisi saat meninggalkan RS" type="select" :value="$pm?->kondisi_pulang"
+                                 :options="['' => '—'] + collect(config('satusehat_kondisi_pulang'))->map(fn ($k) => $k[0])->all()" hint="Opsional. Dikirim ke SATUSEHAT sebagai kondisi pasien saat pulang." />
                     </div>
                 </div>
                 <div class="card">

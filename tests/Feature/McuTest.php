@@ -350,7 +350,7 @@ class McuTest extends TestCase
         ]);
 
         $this->assertSame('terkirim', $m->kunjungan->ss_status, (string) $m->kunjungan->ss_error);
-        $this->assertEqualsCanonicalizing(['imt', 'keperluan', 'klasifikasi_td', 'merokok', 'merokok_tahun', 'merokok_batang', 'vape', 'alkohol', 'aktivitas_fisik'], array_keys($m->kunjungan->ss_resources['mcu']));
+        $this->assertEqualsCanonicalizing(['imt', 'keperluan', 'klasifikasi_td', 'merokok', 'merokok_tahun', 'merokok_batang', 'brinkman', 'vape', 'alkohol', 'aktivitas_fisik'], array_keys($m->kunjungan->ss_resources['mcu']));
 
         $this->assertSame('77176002', $this->obsMcu('72166-2')['valueCodeableConcept']['coding'][0]['code']);
         $this->assertSame('social-history', $this->obsMcu('72166-2')['category'][0]['coding'][0]['code']);
@@ -360,6 +360,13 @@ class McuTest extends TestCase
         $batang = $this->obsMcu('67744-3');
         $this->assertEquals([12, 1], [$batang['valueRatio']['numerator']['value'], $batang['valueRatio']['denominator']['value']]);
         $this->assertSame('{#}', $batang['valueRatio']['numerator']['code']);
+        $brinkman = SatuSehatLog::where('method', 'POST')->where('endpoint', 'like', 'Observation%')->get()->map(fn ($l) => json_decode($l->request, true))
+            ->first(fn ($d) => ($d['valueQuantity']['code'] ?? '') === '{index}');
+        $this->assertSame('http://loinc.org', $brinkman['code']['coding'][0]['system'], 'sandbox menolak 72166-2 di sistem SNOMED');
+        $this->assertSame('72166-2', $brinkman['code']['coding'][0]['code']);
+        $this->assertEquals(120, $brinkman['valueQuantity']['value']);
+        $this->assertSame('230060001', $brinkman['interpretation'][0]['coding'][0]['code']);
+        $this->assertCount(2, $brinkman['derivedFrom']);
         $this->assertSame('1137690000', $this->obsMcu('105045-9')['valueCodeableConcept']['coding'][0]['code']);
         $this->assertSame('82581004', $this->obsMcu('11331-6')['valueCodeableConcept']['coding'][0]['code']);
         $this->assertSame('43994002', $this->obsMcu('68130003')['valueCodeableConcept']['coding'][0]['code']);
@@ -436,7 +443,7 @@ class McuTest extends TestCase
             'buta_warna' => 'parsial', 'visus_od' => '6/6',
             'rinci' => [
                 'mata_palpebra_kanan' => 'normal', 'mata_konjungtiva_kiri' => 'abnormal', 'mata_visus_dekat_kanan' => 'j2',
-                'mata_kesimpulan_visus' => 'miopia', 'mata_tio_kanan' => '15.5',
+                'mata_kesimpulan_visus' => 'miopia', 'mata_tio_kanan' => '15.5', 'mata_tioint_kanan' => 'meningkat', 'mulut_lidah' => 'deviasi', 'mulut_gusi' => 'normal',
                 'mata_refjauh_kanan_sph' => '-1.5', 'mata_refjauh_kanan_cyl' => '-0.5', 'mata_refjauh_kanan_axis' => '90', 'mata_refdekat_kiri' => '1.25',
                 'telinga_serumen_kanan' => 'sebagian', 'hidung_septum' => 'deviasi', 'hidung_sinus' => 'nyeri', 'mulut_tonsil_kiri' => 'abnormal', 'wajah_wajah' => 'tidak',
             ],
@@ -453,6 +460,10 @@ class McuTest extends TestCase
         $this->assertSame('57190000', $this->obsMcu('TK000690')['valueCodeableConcept']['coding'][0]['code']);
         $this->assertCount(2, $this->obsMcu('TK000690')['derivedFrom'], 'kesimpulan visus menunjuk visus jauh kanan dan visus dekat kanan');
         $this->assertSame(15.5, $this->obsMcu('79892-6')['valueQuantity']['value']);
+        $this->assertSame('112222000', $this->obsMcu('79892-6')['interpretation'][0]['coding'][0]['code']);
+        $this->assertSame('21974007', $this->obsMcu('32483-0')['bodySite']['coding'][0]['code']);
+        $this->assertSame('249316004', $this->obsMcu('32483-0')['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('113279002', $this->obsMcu('249410009')['bodySite']['coding'][0]['code']);
         $this->assertSame('Sph -1.5 Cyl -0.5 Axis 90', $this->obsMcu('386714003')['valueString']);
         $this->assertCount(3, $this->obsMcu('386714003')['component']);
         $this->assertSame(1.25, $this->obsMcu('386711006')['component'][0]['valueQuantity']['value']);

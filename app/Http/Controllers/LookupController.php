@@ -27,7 +27,7 @@ class LookupController extends Controller
     {
         $q = $request->q;
 
-        return Icd10::when($q, fn ($w) => $w->where('kode', 'like', "$q%")->orWhere('nama', 'like', "%$q%"))
+        return Icd10::when($q, fn ($w) => $w->where('kode', 'like', "$q%")->orWhere('nama', 'like', "%$q%")->orWhere('nama_resmi', 'like', "%$q%"))
             ->orderBy('kode')->limit(15)->get(['id', 'kode', 'nama']);
     }
 

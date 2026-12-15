@@ -16,11 +16,12 @@ use App\Models\McuPemeriksaan;
  * (Playbook MCU bab 2.1 dan 3.1). Pajanan dikirim hanya bila dijawab "ya", tiap pilihan yang dicentang menjadi komponen bernilai true
  * (mengikuti pola asesmen awal: jawaban "tidak" tidak dikirim).
  * Riwayat kebiasaan (merokok, lama merokok, batang per hari, vape, alkohol, aktivitas fisik) dan skrining gejala TB
- * (QuestionnaireResponse Q0045, hanya pertanyaan yang dijawab). Indeks Brinkman TIDAK dikirim: Playbook menulis kodenya (72166-2)
- * dengan sistem SNOMED padahal itu kode LOINC, jadi belum jelas sistem mana yang benar.
+ * (QuestionnaireResponse Q0045, hanya pertanyaan yang dijawab). Indeks Brinkman: kode 72166-2, nilai {index}, interpretasi SNOMED menurut rentang
+ * Playbook. Playbook menulis sistem kodenya SNOMED, tetapi sandbox SATUSEHAT menolaknya ("Code not found: '72166-2' in system
+ * http://snomed.info/sct"), jadi dipakai sistem LOINC yang diterima server.
  * Keperluan MCU, gigi, dan kesimpulan pendengaran per telinga memakai pilihan resmi di config/satusehat_mcu.php (Playbook MCU v1.0).
  * Pemeriksaan fisik rinci (mata, telinga, hidung, rongga mulut, wajah, ginekologi) dan buta warna normal/parsial/total memakai
- * config/satusehat_fisik_rinci.php (Playbook MCU bab 4). Lidah, gusi, dan interpretasi tekanan intraokular tidak dikirim (lihat catatan di config).
+ * config/satusehat_fisik_rinci.php (Playbook MCU bab 4), termasuk lidah, gusi, dan interpretasi tekanan intraokular (lihat catatan di config).
  * Belum dikirim: visus yang bukan pecahan (mis. "6/6") dan pemeriksaan lain yang diisi teks bebas.
  */
 class SatuSehatMcu
@@ -114,6 +115,12 @@ class SatuSehatMcu
                     ['valueRatio' => ['numerator' => ['value' => (float) $a['merokok_batang'], 'unit' => 'number', 'system' => $unit, 'code' => '{#}'],
                         'denominator' => ['value' => 1, 'unit' => 'day', 'system' => $unit, 'code' => 'd']]], $sosial];
             }
+            if ($ib = $m->brinkman()) {
+                $daftar['brinkman'] = [$kode('http://loinc.org', '72166-2', 'Tobacco smoking status'),
+                    ['valueQuantity' => ['value' => $ib['nilai'], 'unit' => '{index}', 'system' => $unit, 'code' => '{index}'],
+                        'interpretation' => [$kode(self::SNOMED, config("satusehat_mcu.brinkman.{$ib['kategori']}.1"), config("satusehat_mcu.brinkman.{$ib['kategori']}.2"))]],
+                    $sosial, ['merokok_batang', 'merokok_tahun']];
+            }
         }
         if ($c = config('satusehat_mcu.vape.'.($a['vape_status'] ?? ''))) {
             $daftar['vape'] = [$kode('http://loinc.org', '105045-9', 'Electronic cigarette status'), ['valueCodeableConcept' => $kode(self::SNOMED, $c[1], $c[2])], $sosial];
@@ -192,7 +199,9 @@ class SatuSehatMcu
         $diopter = fn (float $nilai, string $satuan = '[diop]') => ['value' => $nilai, 'unit' => $satuan, 'system' => 'http://unitsofmeasure.org', 'code' => $satuan];
         foreach (config('satusehat_fisik_rinci.angka.tio') as $sisi => $kodeTio) {
             if (is_numeric($angka("mata_tio_$sisi"))) {
-                $daftar["r_mata_tio_$sisi"] = [$kode(...$kodeTio), ['valueQuantity' => $diopter((float) $angka("mata_tio_$sisi"), 'mm[Hg]')]];
+                $interpretasi = config('satusehat_fisik_rinci.opsi.tio.'.($rinci["mata_tioint_$sisi"] ?? ''));
+                $daftar["r_mata_tio_$sisi"] = [$kode(...$kodeTio), ['valueQuantity' => $diopter((float) $angka("mata_tio_$sisi"), 'mm[Hg]')]
+                    + ($interpretasi ? ['interpretation' => [$kode($interpretasi[1], $interpretasi[2], $interpretasi[3])]] : [])];
             }
         }
         foreach (config('satusehat_fisik_rinci.angka.refraksi_jauh') as $sisi => $kodeRef) {

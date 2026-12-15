@@ -368,6 +368,15 @@
                                                 <input type="number" step="0.1" min="0" max="80" name="fisik[rinci][mata_tio_{{ $sisi }}]" value="{{ $fr('mata_tio_'.$sisi) }}" class="input" placeholder="{{ ucfirst($sisi) }}">
                                             @endforeach
                                         </div>
+                                        <div class="grid gap-2 sm:grid-cols-[minmax(0,12rem)_1fr_1fr] sm:items-center">
+                                            <div class="text-sm text-slate-600">Interpretasi tekanan intraokular</div>
+                                            @foreach(['kanan', 'kiri'] as $sisi)
+                                                <select name="fisik[rinci][mata_tioint_{{ $sisi }}]" class="input">
+                                                    <option value="">{{ ucfirst($sisi) }} —</option>
+                                                    @foreach(config('satusehat_fisik_rinci.opsi.tio') as $o => $c)<option value="{{ $o }}" @selected((string) $fr('mata_tioint_'.$sisi) === (string) $o)>{{ $c[0] }}</option>@endforeach
+                                                </select>
+                                            @endforeach
+                                        </div>
                                         @foreach(['kanan', 'kiri'] as $sisi)
                                             <div class="grid gap-2 sm:grid-cols-[minmax(0,12rem)_repeat(3,minmax(0,1fr))] sm:items-center">
                                                 <div class="text-sm text-slate-600">Refraksi jauh {{ $sisi }} (dioptri)</div>

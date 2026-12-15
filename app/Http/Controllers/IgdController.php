@@ -9,6 +9,7 @@ use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Penjamin;
 use App\Models\Poli;
+use App\Models\Skrining;
 use App\Services\Notif;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatService;
@@ -83,10 +84,13 @@ class IgdController extends Controller
             'cara_datang' => 'required|in:'.implode(',', array_keys(IgdTriase::CARA_DATANG)),
             'pengantar' => 'nullable|string|max:100',
             'rujukan_dari' => 'nullable|required_if:cara_datang,rujukan|string|max:150',
+            'sarana' => 'nullable|in:'.implode(',', array_keys(IgdTriase::SARANA)),
+            'sarana_ket' => 'nullable|required_if:sarana,lain|string|max:100',
+            'surat_rujukan' => 'nullable|in:0,1',
             'jenis_kasus' => 'required|in:trauma,non_trauma',
             'mekanisme' => 'nullable|string|max:255',
         ], ['pasien_id.required' => 'Pilih pasien atau gunakan "Pasien baru".', 'umur.required' => 'Isi tanggal lahir atau perkiraan umur.',
-            'rujukan_dari.required_if' => 'Isi asal faskes perujuk.'], ['umur' => 'perkiraan umur']);
+            'rujukan_dari.required_if' => 'Isi asal faskes perujuk.', 'sarana_ket.required_if' => 'Sebutkan sarana transportasinya.'], ['umur' => 'perkiraan umur']);
 
         $kunjungan = DB::transaction(function () use ($data, $baru): Kunjungan {
             $poli = Poli::unitIgd(buat: true);
@@ -110,6 +114,8 @@ class IgdController extends Controller
             $kunjungan->triase()->create([
                 'tiba_at' => now(), 'cara_datang' => $data['cara_datang'], 'pengantar' => $data['pengantar'] ?? null,
                 'rujukan_dari' => $data['rujukan_dari'] ?? null, 'jenis_kasus' => $data['jenis_kasus'], 'mekanisme' => $data['mekanisme'] ?? null,
+                'sarana' => $data['sarana'] ?? null, 'sarana_ket' => ($data['sarana'] ?? null) === 'lain' ? $data['sarana_ket'] : null,
+                'surat_rujukan' => $data['cara_datang'] === 'rujukan' && filled($data['surat_rujukan'] ?? null) ? (bool) $data['surat_rujukan'] : null,
             ]);
             Notif::peran(['perawat', 'dokter'], 'igd', 'Pasien IGD datang: '.$pasien->nama, [
                 'pesan' => $data['keluhan'].' · '.IgdTriase::CARA_DATANG[$data['cara_datang']].' · belum ditriase', 'url' => route('igd.triase', $kunjungan), 'level' => 'penting',
@@ -152,7 +158,15 @@ class IgdController extends Controller
             'warna_triase' => 'nullable|in:'.implode(',', array_keys(IgdTriase::WARNA)),
             'exposure' => 'nullable|string|max:500',
             'alasan_level' => 'nullable|string|max:255',
-        ], [], ['gcs_e' => 'GCS mata', 'gcs_v' => 'GCS verbal', 'gcs_m' => 'GCS motorik', 'td_sistolik' => 'sistolik', 'td_diastolik' => 'diastolik', 'spo2' => 'SpO₂']);
+            'kajian_jatuh' => 'nullable|in:umur,edmonson',
+            'jatuh' => 'nullable|array',
+            'jatuh.*' => 'nullable|integer|min:0|max:30',
+            'skor_edmonson' => 'nullable|required_if:kajian_jatuh,edmonson|integer|min:0|max:999',
+        ], ['skor_edmonson.required_if' => 'Isi skor Edmonson.'], ['gcs_e' => 'GCS mata', 'gcs_v' => 'GCS verbal', 'gcs_m' => 'GCS motorik', 'td_sistolik' => 'sistolik', 'td_diastolik' => 'diastolik', 'spo2' => 'SpO₂']);
+
+        $jatuh = $this->kajianJatuh($kunjungan, $data);
+        unset($data['kajian_jatuh'], $data['jatuh'], $data['skor_edmonson']);
+        $data += $jatuh;
 
         $saran = IgdTriase::saran($data);
         $level = (int) $data['level'];
@@ -175,6 +189,26 @@ class IgdController extends Controller
         });
 
         return redirect()->route('igd.index')->with('success', "Triase {$kunjungan->pasien->nama}: level {$data['level']} — ".IgdTriase::LEVEL[(int) $data['level']][0].'.');
+    }
+
+    /**
+     * Skor risiko jatuh dari isian triase: Morse atau Humpty Dumpty menurut umur pasien, atau skor Edmonson yang diketik petugas.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{skala_jatuh: ?string, skor_jatuh: ?int, item_jatuh: ?array<string, int>}
+     */
+    private function kajianJatuh(Kunjungan $kunjungan, array $data): array
+    {
+        $kosong = ['skala_jatuh' => null, 'skor_jatuh' => null, 'item_jatuh' => null];
+        if (($data['kajian_jatuh'] ?? null) === 'edmonson') {
+            return ['skala_jatuh' => 'edmonson', 'skor_jatuh' => (int) $data['skor_edmonson'], 'item_jatuh' => null];
+        }
+        if (($data['kajian_jatuh'] ?? null) !== 'umur') {
+            return $kosong;
+        }
+        $hasil = Skrining::hitungJatuh($kunjungan->pasien, $data['jatuh'] ?? []);
+
+        return ['skala_jatuh' => $hasil['skala'], 'skor_jatuh' => $hasil['skor'], 'item_jatuh' => $hasil['item']];
     }
 
     /** Dokter mulai menangani pasien: waktu tanggap dicatat, lanjut ke halaman pemeriksaan. */

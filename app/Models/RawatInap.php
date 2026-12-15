@@ -15,7 +15,7 @@ class RawatInap extends Model
 {
     use HasGlobalId, MilikOutlet;
 
-    protected $fillable = ['outlet_id', 'no_ranap', 'pasien_id', 'kunjungan_id', 'penjamin_id', 'dokter_id', 'bed_id', 'asal', 'diagnosa_masuk', 'diet', 'catatan_admisi',
+    protected $fillable = ['outlet_id', 'no_ranap', 'pasien_id', 'kunjungan_id', 'penjamin_id', 'dokter_id', 'bed_id', 'asal', 'diagnosa_masuk', 'icd10_masuk_id', 'diet', 'catatan_admisi',
         'masuk_at', 'keluar_at', 'status', 'cara_pulang', 'icd10_id', 'resume', 'obat_pulang', 'instruksi_pulang', 'tanggal_kontrol',
         'no_invoice', 'total', 'diskon', 'ditanggung_penjamin', 'deposit_dipakai', 'dibayar', 'metode', 'lunas_at', 'kasir_id', 'user_id',
         'ss_status', 'ss_encounter_id', 'ss_resources', 'ss_error', 'ss_synced_at'];
@@ -55,6 +55,12 @@ class RawatInap extends Model
     public function bed()
     {
         return $this->belongsTo(Bed::class);
+    }
+
+    /** Diagnosa masuk berkode ICD-10 (admisi dari kunjungan poli yang belum final). */
+    public function icd10Masuk()
+    {
+        return $this->belongsTo(Icd10::class, 'icd10_masuk_id');
     }
 
     public function diagnosaAkhir()

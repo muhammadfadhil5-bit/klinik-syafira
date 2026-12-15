@@ -30,6 +30,23 @@
                 <select name="penjamin_id" x-model="penjamin" class="input">@foreach($penjamins as $pj)<option value="{{ $pj->id }}">{{ $pj->nama }}</option>@endforeach</select></div>
             <x-field name="asal" label="Asal pasien" type="select" :options="\App\Models\RawatInap::ASAL" :value="$kunjungan ? ($kunjungan->poli?->igd ? 'igd' : ($kunjungan->poli?->vk ? 'vk' : 'poli')) : 'langsung'" />
             <x-field name="diagnosa_masuk" label="Diagnosa masuk" required class="sm:col-span-2" :value="$kunjungan?->diagnosas->map(fn ($d) => $d->icd10->kode.' '.$d->icd10->nama)->join('; ')" />
+            @if($perluDiagnosaMasuk)
+                <div class="sm:col-span-2" x-data="{ dx: @js(($lama = \App\Models\Icd10::find(old('icd10_masuk_id'))) ? ['id' => $lama->id, 'kode' => $lama->kode, 'nama' => $lama->nama] : null) }">
+                    <label class="label">Diagnosa masuk (ICD-10) <span class="text-rose-500">*</span></label>
+                    <input type="hidden" name="icd10_masuk_id" :value="dx?.id">
+                    <template x-if="dx"><div class="flex items-center justify-between rounded-xl bg-brand-50 px-4 py-3 ring-1 ring-brand-100">
+                        <div class="flex gap-3 text-sm"><b class="font-mono text-brand-700" x-text="dx.kode"></b><span x-text="dx.nama"></span></div>
+                        <button type="button" @click="dx = null" class="btn btn-ghost btn-sm">Ganti</button></div></template>
+                    <div x-show="!dx" x-data="lookup('{{ route('lookup.icd10') }}')" class="relative">
+                        <input x-model="q" @input.debounce.250ms="search" @click.outside="open=false" class="input" placeholder="Cari kode / nama penyakit, mis. J18 atau pneumonia…">
+                        <div x-show="open" x-cloak class="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200">
+                            <template x-for="d in items" :key="d.id"><button type="button" @click="dx = d; q=''; open=false" class="flex w-full gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-brand-50"><b class="w-14 font-mono text-brand-700" x-text="d.kode"></b><span x-text="d.nama"></span></button></template>
+                            <div x-show="!items.length" class="px-3 py-2 text-sm text-slate-500">Tidak ditemukan.</div>
+                        </div>
+                    </div>
+                    <p class="hint">Pemeriksaan poli ini belum diselesaikan dokter. Diagnosa berkode ini dipakai sebagai diagnosa kunjungan poli di SATUSEHAT (wajib untuk menyelesaikan Encounter).</p>
+                </div>
+            @endif
             <x-field name="diet" label="Diet" placeholder="mis. Bubur rendah garam" />
             <x-field name="catatan_admisi" label="Catatan admisi" placeholder="Alergi, persetujuan umum, dll." />
             <div class="sm:col-span-2 grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
