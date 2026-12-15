@@ -95,7 +95,7 @@ class SatuSehatSimulator
                 ! str_starts_with($d['encounter']['reference'] ?? '', 'Encounter/') => 'encounter wajib',
                 ! in_array($d['code']['coding'][0]['system'] ?? '', ['http://loinc.org', 'http://snomed.info/sct', 'http://terminology.kemkes.go.id/CodeSystem/clinical-term', 'http://terminology.kemkes.go.id'], true) => 'code harus LOINC / SNOMED-CT / clinical-term Kemenkes',
                 empty($d['category'][0]['coding'][0]['code']) => 'category wajib',
-                ! isset($d['valueQuantity']['value']) && ! isset($d['valueInteger']) && ! isset($d['valueString']) && ! isset($d['valueBoolean']) && ! isset($d['valueCodeableConcept']) && empty($d['component']) && ! isset($d['valueDateTime']) => 'value[x] wajib',
+                ! isset($d['valueQuantity']['value']) && ! isset($d['valueRatio']['numerator']['value']) && ! isset($d['valueInteger']) && ! isset($d['valueString']) && ! isset($d['valueBoolean']) && ! isset($d['valueCodeableConcept']) && empty($d['component']) && ! isset($d['valueDateTime']) => 'value[x] wajib',
                 default => null,
             },
             'QuestionnaireResponse' => match (true) {

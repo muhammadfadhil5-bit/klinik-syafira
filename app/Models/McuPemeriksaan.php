@@ -41,6 +41,29 @@ class McuPemeriksaan extends Model
         'obat' => 'Obat yang rutin diminum', 'merokok' => 'Merokok', 'alkohol' => 'Alkohol', 'olahraga' => 'Olahraga', 'paparan_kerja' => 'Riwayat pekerjaan & paparan (debu, bising, bahan kimia)',
     ];
 
+    /** Ringkasan data pekerjaan dan pajanan untuk resume dan cetakan: label => nilai. */
+    public function ringkasPekerjaan(): array
+    {
+        $a = $this->anamnesis ?? [];
+        $baris = [];
+        if ($p = config('satusehat_mcu.pendidikan.'.($a['pendidikan'] ?? '').'.0')) {
+            $baris['Pendidikan terakhir'] = $p;
+        }
+        if (($a['status_bekerja'] ?? null) === 'bekerja') {
+            $baris['Status bekerja'] = collect(['Bekerja', $this->instansi, $a['satuan_kerja'] ?? null, config('satusehat_mcu.lama_bekerja.'.($a['lama_bekerja'] ?? '').'.0')])->filter()->join(', ');
+        } elseif (($a['status_bekerja'] ?? null) === 'tidak') {
+            $baris['Status bekerja'] = 'Tidak bekerja';
+        }
+        foreach (config('satusehat_mcu.pajanan') as $g => $c) {
+            if (($a["pajanan_$g"] ?? null) === 'ya' && ! empty($a["pajanan_{$g}_opsi"])) {
+                $baris['Pajanan '.strtolower($c['label'])] = collect($a["pajanan_{$g}_opsi"])->map(fn ($o) => $c['opsi'][$o][0] ?? null)->filter()->join(', ')
+                    .(filled($a["pajanan_{$g}_ket"] ?? null) ? ' ('.$a["pajanan_{$g}_ket"].')' : '');
+            }
+        }
+
+        return $baris;
+    }
+
     protected $fillable = ['outlet_id', 'kunjungan_id', 'paket_id', 'keperluan', 'instansi', 'jabatan', 'anamnesis', 'fisik', 'kategori', 'temuan', 'saran',
         'diperiksa_oleh', 'divalidasi_oleh', 'divalidasi_at'];
 

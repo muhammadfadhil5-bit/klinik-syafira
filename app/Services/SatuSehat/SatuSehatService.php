@@ -470,6 +470,7 @@ class SatuSehatService
             $this->kirimRiwayat($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
             $this->kirimPsikologis($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
             $this->kirimFisik($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
+            $this->kirimKesadaran($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
             $this->kirimEdukasi($k, $ids, $ref['subject'], $enc, $dokter, $selesai);
 
             // 12. Hasil laboratorium yang sudah divalidasi
@@ -631,7 +632,8 @@ class SatuSehatService
             'period' => ['start' => $tiba->toIso8601String()] + ($status === 'finished' ? ['end' => $selesai->toIso8601String()] : []),
             'statusHistory' => $history,
             'serviceProvider' => ['reference' => 'Organization/'.$this->org()],
-        ] + ($status === 'finished' ? ($k->poli?->igd ? $this->caraKeluarIgd($k) : ($this->dirawatInap($k) ? [] : $this->caraKeluar($k))) : []) + $ref;
+        ] + ($k->mcu ? ['serviceType' => ['coding' => [['system' => 'http://terminology.kemkes.go.id', 'code' => 'TK000322', 'display' => 'Medical Check Up Service']]]] : [])
+        + ($status === 'finished' ? ($k->poli?->igd ? $this->caraKeluarIgd($k) : ($this->dirawatInap($k) ? [] : $this->caraKeluar($k))) : []) + $ref;
     }
 
     /** Playbook bab 3 (anamnesis) & contoh Postman resmi "03. Anamnesis". */
@@ -729,6 +731,37 @@ class SatuSehatService
      * Pemeriksaan fisik Head to Toe dari asesmen awal (Playbook rawat jalan, bab Pemeriksaan Fisik): satu Observation naratif per
      * bagian tubuh yang punya kode resmi (config/satusehat_fisik.php). Kulit dan data lama "ekstremitas" hanya disimpan di aplikasi.
      */
+    /**
+     * Tingkat kesadaran (Playbook rawat jalan): Observation LOINC 67775-7 dengan nilai SNOMED dari config/satusehat_kesadaran.php.
+     * Nilai lama (Compos mentis, Apatis, Somnolen, Sopor, Koma) tidak punya padanan pasti di daftar resmi, jadi tidak dikirim.
+     */
+    private function kirimKesadaran(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, Carbon $waktu): void
+    {
+        $pilihan = $k->asesmenAwal()->first()?->data['fisik']['kesadaran'] ?? null;
+        $kode = $pilihan ? config('satusehat_kesadaran.'.$pilihan) : null;
+        if (! $kode || ! empty($ids['kesadaran'])) {
+            return;
+        }
+        $pada = $waktu->toIso8601String();
+        $res = $this->client->post('Observation', [
+            'resourceType' => 'Observation',
+            'status' => 'final',
+            'category' => [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/observation-category', 'code' => 'exam', 'display' => 'Exam']]]],
+            'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => '67775-7', 'display' => 'Level of responsiveness']]],
+            'subject' => $subject,
+            'encounter' => $enc,
+            'performer' => [$dokter],
+            'effectiveDateTime' => $pada,
+            'issued' => $pada,
+            'valueCodeableConcept' => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => $kode[0], 'display' => $kode[1]]]],
+        ], $k->id);
+        if (! $res->ok() || ! $res->id()) {
+            throw new SatuSehatException('Tingkat kesadaran: '.$res->error());
+        }
+        $ids['kesadaran'] = $res->id();
+        $this->simpan($k, $ids);
+    }
+
     private function kirimFisik(Kunjungan $k, array &$ids, array $subject, array $enc, array $dokter, Carbon $waktu): void
     {
         $data = $k->asesmenAwal()->first()?->data['fisik'] ?? [];

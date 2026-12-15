@@ -81,7 +81,7 @@ class Asesmen extends Model
             ]],
             'fisik' => ['judul' => 'Pemeriksaan fisik', 'item' => [
                 'keadaan_umum' => ['label' => 'Keadaan umum', 'tipe' => 'pilih', 'wajib' => true, 'opsi' => ['Baik', 'Sedang', 'Lemah', 'Buruk']],
-                'kesadaran' => ['label' => 'Kesadaran', 'tipe' => 'pilih', 'wajib' => true, 'opsi' => ['Compos mentis', 'Apatis', 'Somnolen', 'Sopor', 'Koma']],
+                'kesadaran' => ['label' => 'Kesadaran', 'tipe' => 'pilih', 'wajib' => true, 'opsi' => array_keys(config('satusehat_kesadaran')), 'opsi_lama' => ['Compos mentis', 'Apatis', 'Somnolen', 'Sopor', 'Koma']],
                 'kepala' => ['label' => 'Kepala', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Konjungtiva anemis', 'Sklera ikterik', 'Faring hiperemis', 'Tonsil membesar T2/T2']],
                 'leher' => ['label' => 'Leher', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Pembesaran KGB leher', 'Pembesaran tiroid', 'Kaku kuduk']],
                 'thoraks' => ['label' => 'Thoraks (jantung & paru)', 'tipe' => 'pilih', 'opsi' => $normal, 'ket' => true, 'saran' => ['Ronkhi basah kasar', 'Wheezing', 'Murmur sistolik', 'Vesikuler menurun']],

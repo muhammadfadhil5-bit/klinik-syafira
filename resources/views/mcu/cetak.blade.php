@@ -32,6 +32,9 @@
                     @foreach(\App\Models\McuPemeriksaan::ANAMNESIS as $kode => $label)
                         <tr><td class="w-40 py-0.5 text-slate-500">{{ $label }}</td><td>{{ $m->anamnesis[$kode] ?? '—' }}</td></tr>
                     @endforeach
+                    @foreach($m->ringkasPekerjaan() as $label => $nilai)
+                        <tr><td class="w-40 py-0.5 text-slate-500">{{ $label }}</td><td>{{ $nilai }}</td></tr>
+                    @endforeach
                 </tbody></table>
             </div>
             <div>

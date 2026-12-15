@@ -145,6 +145,23 @@ class McuController extends Controller
     }
 
     /** Simpan anamnesis & pemeriksaan fisik (perawat / dokter). */
+    /** Pilihan yang tidak berlaku dibuang: pajanan bila dijawab bukan "ya", satuan kerja dan lama bekerja bila tidak bekerja. */
+    private function bersihkanPekerjaan(array $a): array
+    {
+        foreach (array_keys(config('satusehat_mcu.pajanan')) as $g) {
+            if (($a["pajanan_$g"] ?? null) !== 'ya') {
+                unset($a["pajanan_{$g}_opsi"], $a["pajanan_{$g}_ket"]);
+            } elseif (! in_array('lain', $a["pajanan_{$g}_opsi"] ?? [], true)) {
+                unset($a["pajanan_{$g}_ket"]);
+            }
+        }
+        if (($a['status_bekerja'] ?? null) !== 'bekerja') {
+            unset($a['satuan_kerja'], $a['lama_bekerja']);
+        }
+
+        return $a;
+    }
+
     public function simpan(Request $request, McuPemeriksaan $mcu): RedirectResponse
     {
         $this->pastikanTerbuka($mcu);
@@ -154,6 +171,16 @@ class McuController extends Controller
         }
         foreach (array_keys(McuPemeriksaan::FISIK) as $f) {
             $rules["fisik.$f"] = 'nullable|string|max:255';
+        }
+        $rules['anamnesis.pendidikan'] = 'nullable|in:'.implode(',', array_keys(config('satusehat_mcu.pendidikan')));
+        $rules['anamnesis.status_bekerja'] = 'nullable|in:bekerja,tidak';
+        $rules['anamnesis.satuan_kerja'] = 'nullable|string|max:150';
+        $rules['anamnesis.lama_bekerja'] = 'nullable|in:'.implode(',', array_keys(config('satusehat_mcu.lama_bekerja')));
+        foreach (config('satusehat_mcu.pajanan') as $g => $c) {
+            $rules["anamnesis.pajanan_$g"] = 'nullable|in:ya,tidak';
+            $rules["anamnesis.pajanan_{$g}_opsi"] = 'nullable|array';
+            $rules["anamnesis.pajanan_{$g}_opsi.*"] = 'in:'.implode(',', array_keys($c['opsi']));
+            $rules["anamnesis.pajanan_{$g}_ket"] = 'nullable|string|max:255';
         }
         $rules['fisik.tinggi'] = 'nullable|numeric|between:50,250';
         $rules['fisik.berat'] = 'nullable|numeric|between:2,300';
@@ -168,7 +195,7 @@ class McuController extends Controller
 
         $mcu->update([
             'jabatan' => $data['jabatan'] ?? $mcu->jabatan,
-            'anamnesis' => array_filter($data['anamnesis'] ?? [], fn ($v) => filled($v)),
+            'anamnesis' => array_filter($this->bersihkanPekerjaan($data['anamnesis'] ?? []), fn ($v) => filled($v)),
             'fisik' => array_filter($data['fisik'] ?? [], fn ($v) => filled($v)),
             'diperiksa_oleh' => auth()->id(),
         ]);
@@ -204,7 +231,8 @@ class McuController extends Controller
             $pm = $k->pemeriksaan()->updateOrCreate([], [
                 'tekanan_darah' => $m->fisik['td'] ?? null, 'nadi' => $m->fisik['nadi'] ?? null, 'suhu' => $m->fisik['suhu'] ?? null,
                 'respirasi' => $m->fisik['respirasi'] ?? null, 'berat_badan' => $m->fisik['berat'] ?? null, 'tinggi_badan' => $m->fisik['tinggi'] ?? null,
-                'subjektif' => collect($m->anamnesis ?? [])->map(fn ($v, $f) => McuPemeriksaan::ANAMNESIS[$f].': '.$v)->join("\n") ?: 'Medical check-up',
+                'subjektif' => collect($m->anamnesis ?? [])->only(array_keys(McuPemeriksaan::ANAMNESIS))->map(fn ($v, $f) => McuPemeriksaan::ANAMNESIS[$f].': '.$v)
+                    ->concat(collect($m->ringkasPekerjaan())->map(fn ($v, $l) => $l.': '.$v))->join("\n") ?: 'Medical check-up',
                 'objektif' => collect($m->fisik ?? [])->except(['td', 'nadi', 'suhu', 'respirasi', 'berat', 'tinggi', 'gigi_kondisi', 'pendengaran_kanan', 'pendengaran_kiri'])
                     ->map(fn ($v, $f) => McuPemeriksaan::FISIK[$f][0].': '.$v)
                     ->when($m->fisik['gigi_kondisi'] ?? null, fn ($c, $g) => $c->prepend('Gigi: '.collect($g)->map(fn ($x) => config("satusehat_mcu.gigi.$x.0"))->join(', '), 'gigi_kondisi'))

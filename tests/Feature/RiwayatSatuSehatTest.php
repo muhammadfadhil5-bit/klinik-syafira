@@ -153,6 +153,34 @@ class RiwayatSatuSehatTest extends TestCase
         $this->assertCount(3, collect($this->payload('Observation'))->filter(fn ($o) => str_starts_with($o['code']['coding'][0]['display'] ?? '', 'Physical findings')));
     }
 
+    public function test_kesadaran_dikirim_dengan_kode_resmi_dan_nilai_lama_tidak(): void
+    {
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => ['fisik' => ['kesadaran' => 'Berespons dengan kata-kata (Voice)']],
+        ])->assertSessionHasNoErrors();
+
+        $obs = collect($this->payload('Observation'))->where('code.coding.0.code', '67775-7')->values();
+        $this->assertCount(1, $obs);
+        $this->assertSame('300202002', $obs[0]['valueCodeableConcept']['coding'][0]['code']);
+        $this->assertSame('exam', $obs[0]['category'][0]['coding'][0]['code']);
+        $this->assertSame('terkirim', $this->kunjungan->fresh()->ss_status, (string) $this->kunjungan->fresh()->ss_error);
+
+        $this->actingAs($this->user('admin'))->post("/satusehat/kunjungan/{$this->kunjungan->id}");
+        $this->assertCount(1, collect($this->payload('Observation'))->where('code.coding.0.code', '67775-7'));
+    }
+
+    public function test_kesadaran_nilai_lama_tersimpan_tapi_tidak_dikirim(): void
+    {
+        $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [
+            'tindak_lanjut' => 'pulang', 'aksi' => 'selesai', 'diagnosa' => [['icd10_id' => $this->icd->id, 'jenis' => 'primer']],
+            'asesmen_form' => '1', 'asesmen_awal' => ['fisik' => ['kesadaran' => 'Compos mentis']],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Compos mentis', $this->kunjungan->asesmenAwal->fresh()->data['fisik']['kesadaran']);
+        $this->assertCount(0, collect($this->payload('Observation'))->where('code.coding.0.code', '67775-7'));
+    }
+
     public function test_edukasi_dikirim_bila_sudah_diberikan_dan_hanya_topik_berkode(): void
     {
         $this->actingAs($this->user('dokter'))->put("/pemeriksaan/{$this->kunjungan->id}", [

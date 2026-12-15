@@ -2,7 +2,7 @@
 
 /*
  * Kode isian MCU yang dikirim ke SATUSEHAT. Sumber: Playbook MCU v1.0 (Kemenkes, 06 Okt 2026),
- * Lampiran 2 (Kategori MCU), Lampiran 12 (Pemeriksaan Gigi), Lampiran 15 (Kesimpulan Audiometri).
+ * Lampiran 1 (Pendidikan), 2 (Kategori MCU), 3-7 (Pajanan), 12 (Pemeriksaan Gigi), 15 (Kesimpulan Audiometri), dan bab 2.1 (Status Bekerja).
  */
 $snomed = 'http://snomed.info/sct';
 $kemkes = 'http://terminology.kemkes.go.id';
@@ -24,6 +24,92 @@ return [
         'kalkulus' => ['Kalkulus', $snomed, '17552000', 'Dental calculus'],
         'radix' => ['Radix', $snomed, '66569006', 'Retained dental root'],
         'impaksi' => ['Impaksi', $snomed, '129263008', 'Impacted tooth'],
+    ],
+
+    // Pendidikan terakhir: Observation LOINC 82589-3, nilai LOINC (Lampiran 1). [label, kode, display]
+    'pendidikan' => [
+        'tidak_sekolah' => ['Tidak sekolah', 'LA35-1', 'No schooling'],
+        'sd' => ['SD', 'LA36-9', '8th grade/less'],
+        'sltp' => ['SLTP sederajat', 'LA37-7', '9-11 grades'],
+        'slta' => ['SLTA sederajat', 'LA38-5', 'High school'],
+        'd1_d3' => ['D1-D3 sederajat', 'LA39-3', 'Technical or trade school'],
+        's1' => ['D4 / S1', 'LA12460-4', "Bachelor's degree (e.g., BA, AB, BS)"],
+        's2' => ['S2', 'LA12461-2', "Master's degree (e.g., MA, MS, MEng, MEd, MSW, MBA)"],
+        's3' => ['S3', 'LA30185-5', 'Doctoral degree (e.g., PhD, EdD)'],
+    ],
+
+    // Lama bekerja: komponen TK000654 pada Observation Status Bekerja. [label, kode, display]
+    'lama_bekerja' => [
+        'kurang_1' => ['< 1 tahun', 'TK000655', '<1 tahun'],
+        'tahun_1_5' => ['1-5 tahun', 'TK000656', '1-5 tahun'],
+        'tahun_6_10' => ['6-10 tahun', 'TK000657', '6-10 tahun'],
+        'lebih_10' => ['> 10 tahun', 'TK000658', '>10 tahun'],
+    ],
+
+    // Riwayat pajanan di tempat kerja (Lampiran 3-7): satu Observation per kelompok, tiap pilihan = komponen bernilai true.
+    // 'kode' = kode Observation kelompok; pilihan: [label, system, kode, display].
+    'pajanan' => [
+        'fisika' => ['label' => 'Fisika', 'kode' => [$snomed, '78621006', 'Physical force'], 'opsi' => [
+            'bising' => ['Kebisingan', $snomed, '78427001', 'Occupational noise exposure'],
+            'panas' => ['Suhu panas', $snomed, '285717004', 'High temperature'],
+            'dingin' => ['Suhu dingin', $snomed, '285686007', 'Low temperature'],
+            'radiasi_pengion' => ['Radiasi pengion (sinar X, sinar gamma)', $snomed, '125576007', 'Ionizing radiation'],
+            'radiasi_non_ion' => ['Radiasi non-ion (infrared, UV)', $snomed, '285323007', 'Non-ionizing radiation'],
+            'getaran_lokal' => ['Getaran lokal', $kemkes, 'TK000666', 'Getaran lokal'],
+            'getaran_tubuh' => ['Getaran seluruh tubuh', $kemkes, 'TK000667', 'Getaran seluruh tubuh'],
+            'hiperbarik' => ['Tekanan udara tinggi (hiperbarik)', $snomed, '285406004', 'High air pressure'],
+            'hipobarik' => ['Tekanan udara rendah (hipobarik)', $snomed, '285405000', 'Low air pressure'],
+            'lain' => ['Lain-lain', $snomed, '74964007', 'Other'],
+        ]],
+        'kimia' => ['label' => 'Kimia', 'kode' => [$snomed, '102436002', 'Occupational exposure to chemical pollution'], 'opsi' => [
+            'silika' => ['Debu anorganik silika', $snomed, '311429008', 'Silica dust'],
+            'asbes' => ['Debu anorganik asbes', $snomed, '838505006', 'Asbestos dust'],
+            'debu_organik' => ['Debu organik', $snomed, '91004000', 'Organic dust'],
+            'logam_berat' => ['Logam berat', $snomed, '22907001', 'Heavy metal'],
+            'hidrokarbon' => ['Hidrokarbon alifatik', $snomed, '117496002', 'Aliphatic hydrocarbon'],
+            'pelarut' => ['Pelarut organik', $snomed, '311835000', 'Organic chemical solvent'],
+            'asam' => ['Iritan asam', $snomed, '65669009', 'Strong acid'],
+            'basa' => ['Iritan basa', $kemkes, 'TK000668', 'Iritan basa'],
+            'pestisida' => ['Pestisida', $snomed, '59545008', 'Pesticide'],
+            'lain' => ['Lain-lain', $snomed, '74964007', 'Other'],
+        ]],
+        'biologi' => ['label' => 'Biologi', 'kode' => [$snomed, '418307001', 'Exposure to biological agent'], 'opsi' => [
+            'bakteri' => ['Bakteri', $snomed, '41146007', 'Bacterium'],
+            'virus' => ['Virus', $snomed, '49872002', 'Virus'],
+            'parasit' => ['Parasit', $kemkes, 'TK000669', 'Parasite'],
+            'jamur' => ['Jamur', $snomed, '84489001', 'Mold'],
+            'prion' => ['Prion', $snomed, '84676004', 'Prion'],
+            'bahan_genetik' => ['Bahan genetik', $snomed, '256926007', 'Genetic material'],
+            'cairan_tubuh' => ['Cairan tubuh', $snomed, '32457005', 'Body fluid'],
+            'alergen' => ['Alergen biologis', $kemkes, 'TK000670', 'Alergen biologis'],
+            'toksin' => ['Toksin biologis', $kemkes, 'TK000671', 'Toksin biologis'],
+            'vektor' => ['Vektor biologis', $kemkes, 'TK000672', 'Vektor biologis'],
+            'vertebrata' => ['Vertebrata yang lebih besar', $kemkes, 'TK000673', 'Vertebrata yang lebih besar'],
+            'lain' => ['Lain-lain', $snomed, '74964007', 'Other'],
+        ]],
+        'ergonomi' => ['label' => 'Ergonomi', 'kode' => [$snomed, '719862003', 'Ergonomic assessment'], 'opsi' => [
+            'gerakan_berulang' => ['Gerakan berulang dengan tangan', $kemkes, 'TK000674', 'Gerakan berulang dengan tangan'],
+            'angkat_beban' => ['Angkat angkut beban berat', $kemkes, 'TK000675', 'Angkat angkut beban berat'],
+            'duduk_lama' => ['Duduk lama > 4 jam terus menerus', $kemkes, 'TK000676', 'Duduk lama > 4 jam terus menerus'],
+            'berdiri_lama' => ['Berdiri lama > 4 jam terus menerus', $kemkes, 'TK000677', 'Berdiri lama > 4 jam terus menerus'],
+            'posisi_janggal' => ['Posisi tubuh janggal', $kemkes, 'TK000678', 'Posisi tubuh janggal'],
+            'cahaya' => ['Pencahayaan tidak sesuai', $kemkes, 'TK000679', 'Pencahayaan tidak sesuai'],
+            'monitor' => ['Bekerja dengan layar monitor > 4 jam/hari', $kemkes, 'TK000680', 'Bekerja dengan layar monitor >4 jam/hari'],
+            'ketinggian' => ['Bekerja di ketinggian', $kemkes, 'TK000681', 'Bekerja di ketinggian'],
+            'lain' => ['Lain-lain', $snomed, '74964007', 'Other'],
+        ]],
+        'psikososial' => ['label' => 'Psikososial', 'kode' => [$snomed, '371585000', 'Psychosocial assessment'], 'opsi' => [
+            'tugas_tidak_jelas' => ['Ketidakjelasan tugas', $kemkes, 'TK000682', 'Ketidakjelasan tugas'],
+            'konflik_rekan' => ['Konflik dengan rekan kerja', $kemkes, 'TK000683', 'Konflik dengan rekan kerja'],
+            'beban_tidak_sesuai' => ['Beban kerja tidak sesuai', $kemkes, 'TK000684', 'Beban kerja tidak sesuai'],
+            'tidak_sesuai_keterampilan' => ['Pekerjaan tidak sesuai keterampilan', $kemkes, 'TK000685', 'Pekerjaan tidak sesuai keterampilan'],
+            'karier' => ['Hambatan jenjang karier', $snomed, '37216006', 'Career frustration'],
+            'tanggung_jawab' => ['Tanggung jawab terhadap orang lain', $kemkes, 'TK000686', 'Tanggung jawab terhadap orang lain'],
+            'shift' => ['Bekerja gilir (shift)', $snomed, '266961004', 'Shift worker'],
+            'konflik_keluarga' => ['Konflik dalam keluarga', $snomed, '81935006', 'Family conflict'],
+            'teknologi' => ['Teknologi', $snomed, '365394004', 'Finding related to ability to perform IT activities'],
+            'lain' => ['Lain-lain', $snomed, '74964007', 'Other'],
+        ]],
     ],
 
     // Kesimpulan audiometri per telinga: Observation TK000698; lokasi kanan 25577004, kiri 89644007.
