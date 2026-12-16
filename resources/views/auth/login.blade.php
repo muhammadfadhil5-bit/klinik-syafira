@@ -38,7 +38,7 @@
     <div class="flex items-center justify-center p-6 sm:p-12">
         <div class="w-full max-w-sm">
             <div class="mb-8 lg:hidden"><x-logo /></div>
-            <h2 class="text-2xl font-extrabold tracking-tight text-slate-800">Selamat datang 👋</h2>
+            <h2 class="text-2xl font-extrabold tracking-tight text-slate-800">Selamat datang</h2>
             <p class="mt-1.5 text-sm text-slate-500">Masuk dengan akun yang telah terdaftar.</p>
 
             <form method="POST" action="{{ url('/login') }}" class="mt-8 space-y-4" x-data="{ show: false }">

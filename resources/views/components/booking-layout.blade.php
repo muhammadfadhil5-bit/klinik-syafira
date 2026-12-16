@@ -1,2 +1,2 @@
-@props(['outlet', 'title' => null])
-@include('booking.layout', ['outlet' => $outlet, 'title' => $title, 'slot' => $slot])
+@props(['outlet', 'title' => null, 'lebar' => false])
+@include('booking.layout', ['outlet' => $outlet, 'title' => $title, 'slot' => $slot, 'lebar' => $lebar])

@@ -2,11 +2,14 @@
     @php
         $hariPertama = now()->format('H:i') >= '20:00' ? today()->addDay() : today();
         $tanggalPilihan = collect(range(0, $maksHari))->map(fn ($i) => today()->addDays($i))->filter(fn ($d) => ! $d->isSunday() && $d->gte($hariPertama))->values();
+        // Tautan dari halaman depan boleh membawa poli_id dan tanggal; nilai yang tidak valid diabaikan.
+        $poliAwal = $polis->contains('id', (int) request()->query('poli_id')) ? (string) request()->query('poli_id') : '';
+        $tanggalAwal = $tanggalPilihan->contains(fn ($d) => $d->toDateString() === request()->query('tanggal')) ? request()->query('tanggal') : $tanggalPilihan->first()?->toDateString();
     @endphp
     <div x-data="{
             jenis: @js(old('jenis_pasien', 'lama')),
-            tanggal: @js(old('tanggal', $tanggalPilihan->first()?->toDateString())),
-            poli: @js(old('poli_id', '')), dokter: @js(old('dokter_id', '')), dokters: [], memuat: false,
+            tanggal: @js(old('tanggal', $tanggalAwal)),
+            poli: @js(old('poli_id', $poliAwal)), dokter: @js(old('dokter_id', '')), dokters: [], memuat: false,
             async muat() {
                 this.dokters = [];
                 if (!this.poli || !this.tanggal) return;
@@ -18,17 +21,17 @@
             } }"
          x-init="muat(); $watch('poli', () => muat()); $watch('tanggal', () => muat())">
 
-        <form method="POST" action="{{ route('booking.store', $outlet->kode) }}" class="card">
+        <form method="POST" action="{{ route('booking.store', $outlet->kode) }}" class="card divide-y divide-slate-100 shadow-xl shadow-slate-900/5">
             @csrf
-            <div class="card-head"><div class="card-title">Booking pendaftaran online</div></div>
-            <div class="card-body space-y-5">
+            <h1 class="sr-only">Booking pendaftaran online</h1>
                 @if($errors->any())
-                    <div class="rounded-xl bg-rose-50 p-3 text-sm text-rose-800 ring-1 ring-rose-200">{{ $errors->first() }}</div>
+                    <div class="m-4 rounded-xl bg-rose-50 p-3 sm:mx-6 text-sm text-rose-800 ring-1 ring-rose-200">{{ $errors->first() }}</div>
                 @endif
 
                 {{-- 1. Pasien --}}
-                <fieldset class="space-y-3">
-                    <legend class="label">1. Data pasien</legend>
+                <fieldset class="space-y-4 p-4 sm:p-6">
+                    <legend class="sr-only">Data pasien</legend>
+                    <div class="flex items-center gap-3" aria-hidden="true"><span class="grid size-8 place-items-center rounded-full bg-brand-600 text-sm font-extrabold text-white">1</span><span class="font-extrabold">Data pasien</span></div>
                     <div class="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1 text-sm font-semibold">
                         @foreach(['lama' => 'Pernah berobat', 'baru' => 'Pasien baru'] as $v => $l)
                             <label class="cursor-pointer rounded-lg py-2 text-center has-checked:bg-white has-checked:text-brand-700 has-checked:shadow-sm">
@@ -49,18 +52,21 @@
                 </fieldset>
 
                 {{-- 2. Jadwal --}}
-                <fieldset class="space-y-3">
-                    <legend class="label">2. Tanggal &amp; poli</legend>
-                    <div class="flex gap-2 overflow-x-auto pb-1">
+                <fieldset class="min-w-0 space-y-4 p-4 sm:p-6">
+                    <legend class="sr-only">Tanggal &amp; poli</legend>
+                    <div class="flex items-center gap-3" aria-hidden="true"><span class="grid size-8 place-items-center rounded-full bg-brand-600 text-sm font-extrabold text-white">2</span><span class="font-extrabold">Tanggal &amp; poli</span></div>
+                    <span class="label">Tanggal kunjungan</span>
+                    <div class="grid grid-cols-4 gap-2 sm:grid-cols-7">
                         @foreach($tanggalPilihan as $d)
-                            <label class="shrink-0 cursor-pointer rounded-xl px-3 py-2 text-center ring-1 ring-slate-200 has-checked:bg-brand-50 has-checked:ring-2 has-checked:ring-brand-500">
+                            <label class="relative cursor-pointer rounded-xl px-1 py-2 text-center ring-1 ring-slate-200 has-checked:bg-brand-50 has-checked:ring-2 has-checked:ring-brand-500">
                                 <input type="radio" name="tanggal" value="{{ $d->toDateString() }}" x-model="tanggal" class="sr-only">
                                 <div class="text-[11px] text-slate-500">{{ $d->isToday() ? 'Hari ini' : ($d->isTomorrow() ? 'Besok' : $d->translatedFormat('D')) }}</div>
                                 <div class="text-sm font-bold">{{ $d->translatedFormat('d M') }}</div>
                             </label>
                         @endforeach
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
+                    <span class="label">Poli</span>
+                    <div class="grid gap-2">
                         @foreach($polis as $p)
                             <label class="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 text-sm ring-1 ring-slate-200 has-checked:bg-{{ $p->warna }}-50 has-checked:ring-2 has-checked:ring-{{ $p->warna }}-400">
                                 <input type="radio" name="poli_id" value="{{ $p->id }}" x-model="poli" class="sr-only">
@@ -85,27 +91,20 @@
                 </fieldset>
 
                 {{-- 3. Lainnya --}}
-                <fieldset class="space-y-3">
-                    <legend class="label">3. Cara bayar &amp; keluhan</legend>
+                <fieldset class="space-y-4 p-4 sm:p-6">
+                    <legend class="sr-only">Cara bayar &amp; keluhan</legend>
+                    <div class="flex items-center gap-3" aria-hidden="true"><span class="grid size-8 place-items-center rounded-full bg-brand-600 text-sm font-extrabold text-white">3</span><span class="font-extrabold">Cara bayar &amp; keluhan</span></div>
                     <x-field name="penjamin_id" label="Cara bayar" type="select" :options="$penjamins->pluck('nama', 'id')->all()" :value="old('penjamin_id')" hint="Peserta BPJS silakan mengambil antrean lewat aplikasi Mobile JKN." />
                     <x-field name="keluhan" label="Keluhan (opsional)" type="textarea" rows="2" :value="old('keluhan')" />
                     <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="setuju" value="1" class="mt-0.5 rounded border-slate-300 text-brand-600" @checked(old('setuju'))>
                         <span>Data yang saya isi benar. Saya akan datang dan check-in di loket paling lambat 15 menit sebelum jam praktek; booking yang tidak check-in pada hari tersebut otomatis batal.</span></label>
                 </fieldset>
-            </div>
-            <div class="border-t border-slate-100 p-5">
+
+
+            <div class="p-4 sm:p-6">
+                <p x-show="!poli || !dokter" class="mb-2 text-center text-xs text-slate-500">Pilih poli dan dokter untuk melanjutkan.</p>
                 <button class="btn btn-primary w-full py-3" :disabled="!poli || !dokter || !tanggal"><x-icon name="ticket" class="size-4" /> Booking sekarang</button>
             </div>
         </form>
     </div>
-
-    <form method="POST" action="{{ route('booking.cek', $outlet->kode) }}" class="card mt-4">
-        @csrf
-        <div class="card-head"><div class="card-title">Cek / batalkan booking</div></div>
-        <div class="card-body grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-            <x-field name="kode_booking" label="Kode booking" placeholder="8 karakter" />
-            <x-field name="tanggal_lahir" label="Tanggal lahir pasien" type="dob" />
-            <button class="btn btn-secondary">Cek</button>
-        </div>
-    </form>
 </x-booking-layout>

@@ -3,10 +3,16 @@
 use App\Http\Controllers;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => redirect()->route('dashboard'));
+// Halaman publik klinik (staf yang sudah masuk diarahkan ke dashboard). Antrean publik hanya memuat nomor, ruang, dan warna poli.
+Route::get('/', [Controllers\LandingController::class, 'beranda'])->middleware('throttle:60,1')->name('landing');
+Route::get('landing/antrean/{outlet:kode}', [Controllers\LandingController::class, 'antrean'])->middleware('throttle:120,1')->name('landing.antrean');
+Route::post('landing/lupakan-saya', [Controllers\LandingController::class, 'lupakanSaya'])->middleware('throttle:30,1')->name('landing.lupakan');
 
 // Logo outlet: publik (dipakai di halaman login & layar antrean), dicari dengan ULID outlet
 Route::get('/outlet-logo/{outlet:uuid}', [Controllers\OutletController::class, 'logo'])->name('outlet.logo');
+
+// Booking online pasien: pilih cabang dulu, lalu formulir per outlet.
+Route::get('booking', [Controllers\BookingOnlineController::class, 'pilih'])->middleware('throttle:60,1')->name('booking.pilih');
 
 // Booking online pasien per outlet: /booking/{kode-outlet}
 Route::prefix('booking/{outlet:kode}')->middleware('throttle:60,1')->group(function () {
@@ -14,6 +20,7 @@ Route::prefix('booking/{outlet:kode}')->middleware('throttle:60,1')->group(funct
     Route::get('/dokter', [Controllers\BookingOnlineController::class, 'dokter'])->name('booking.dokter');
     Route::post('/', [Controllers\BookingOnlineController::class, 'store'])->middleware('throttle:booking-kirim')->name('booking.store');
     Route::get('/tiket/{kode}', [Controllers\BookingOnlineController::class, 'tiket'])->name('booking.tiket');
+    Route::get('/cek', [Controllers\BookingOnlineController::class, 'cekForm'])->name('booking.cek.form');
     Route::post('/cek', [Controllers\BookingOnlineController::class, 'cek'])->middleware('throttle:booking-kirim')->name('booking.cek');
     Route::post('/batal', [Controllers\BookingOnlineController::class, 'batal'])->middleware('throttle:booking-kirim')->name('booking.batal');
 });

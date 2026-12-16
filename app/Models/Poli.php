@@ -24,6 +24,15 @@ class Poli extends Model
         return $this->hasMany(Kunjungan::class);
     }
 
+    /**
+     * Semua poli rawat jalan yang aktif, tanpa IGD dan unit penunjang (VK, fisioterapi, MCU, ambulans).
+     * Berbeda dari scopeTersedia: tidak bergantung pada layanan yang dinyalakan di outlet.
+     */
+    public function scopeRawatJalan($q)
+    {
+        return $q->active()->where('igd', false)->where('vk', false)->where('fisio', false)->where('mcu', false)->where('ambulans', false);
+    }
+
     public function scopeActive($q)
     {
         return $q->where('is_active', true);

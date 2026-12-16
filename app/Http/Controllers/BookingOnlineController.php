@@ -35,6 +35,26 @@ class BookingOnlineController extends Controller
         return Outlet::pakai($outlet);
     }
 
+    /** Langkah pertama booking: pasien memilih cabang. Bila hanya satu cabang yang menerima booking, langsung ke formulirnya. */
+    public function pilih(): View|RedirectResponse
+    {
+        $cabang = Outlet::where('is_active', true)->orderBy('kode')->get()->filter(fn (Outlet $outlet) => $outlet->modul('booking'))->values();
+
+        if ($cabang->count() === 1) {
+            return redirect()->route('booking.form', $cabang->first()->kode);
+        }
+
+        return view('booking.pilih', ['cabang' => $cabang]);
+    }
+
+    /** Halaman cek atau batalkan booking, terpisah dari formulir. */
+    public function cekForm(Outlet $outlet): View
+    {
+        $this->pakaiOutlet($outlet);
+
+        return view('booking.cek', ['outlet' => $outlet]);
+    }
+
     public function form(Outlet $outlet): View
     {
         $this->pakaiOutlet($outlet);
@@ -96,7 +116,11 @@ class BookingOnlineController extends Controller
             ], Carbon::parse($data['tanggal']), 'online');
         });
 
+        // Kode booking disimpan di perangkat ini sampai akhir hari kunjungan, supaya halaman depan bisa menyapa pemiliknya.
+        $menitBerlaku = max(1, (int) now()->diffInMinutes(Carbon::parse($data['tanggal'])->endOfDay()));
+
         return redirect()->route('booking.tiket', [$outlet->kode, $kunjungan->kode_booking])
+            ->withCookie(cookie(LandingController::COOKIE_TIKET, $kunjungan->kode_booking, $menitBerlaku))
             ->with('success', 'Booking berhasil. Simpan kode booking Anda.');
     }
 
