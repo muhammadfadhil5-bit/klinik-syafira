@@ -35,6 +35,14 @@ class SatuSehatClient
         return rtrim($this->mode() === 'prod' ? $this->cfg['base_url_prod'] : $this->cfg['base_url_staging'], '/');
     }
 
+    /** URL dasar API non-FHIR: "ssrme" atau "kfa", sesuai mode. */
+    public function apiUrl(string $layanan): string
+    {
+        $mode = $this->mode() === 'prod' ? 'prod' : 'staging';
+
+        return rtrim((string) ($this->cfg[$layanan.'_url_'.$mode] ?? config("satusehat.{$layanan}_url_{$mode}")), '/');
+    }
+
     public function authUrl(): string
     {
         return rtrim($this->mode() === 'prod' ? $this->cfg['auth_url_prod'] : $this->cfg['auth_url_staging'], '/');
@@ -82,26 +90,40 @@ class SatuSehatClient
 
     public function request(string $method, string $path, ?array $body = null, ?int $kunjunganId = null, bool $retry = true): SatuSehatResponse
     {
-        $token = $this->token();
         $path = ltrim($path, '/');
+
+        return $this->requestUrl($method, $this->baseUrl().'/'.$path, $path, $body, $kunjunganId, $retry);
+    }
+
+    /**
+     * Permintaan ke URL penuh (FHIR, SSRME, KFA). $label = endpoint yang dicatat di log.
+     * $sensitif: kunci JSON berisi URL rahasia (mis. shlinkUrl) yang disamarkan di log; access token tidak pernah dicatat.
+     *
+     * @param  list<string>  $sensitif
+     */
+    public function requestUrl(string $method, string $url, string $label, ?array $body = null, ?int $kunjunganId = null, bool $retry = true, array $sensitif = []): SatuSehatResponse
+    {
+        $token = $this->token();
         $payload = $body === null ? null : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $start = microtime(true);
 
         try {
-            [$status, $raw] = ($this->transport)($method, $this->baseUrl().'/'.$path,
+            [$status, $raw] = ($this->transport)($method, $url,
                 ['Authorization' => 'Bearer '.$token, 'Accept' => 'application/json', 'Content-Type' => 'application/json'], $payload, false);
         } catch (ConnectionException $e) {
-            $this->log($method, $path, $payload, null, 'Koneksi gagal: '.$e->getMessage(), null, $start, $kunjunganId);
+            $this->log($method, $label, $payload, null, 'Koneksi gagal: '.$e->getMessage(), null, $start, $kunjunganId);
             throw new SatuSehatException('Tidak dapat terhubung ke server SATUSEHAT.', 0, $e);
         }
 
         if ($status === 401 && $retry) {
             $this->token(true);
-            return $this->request($method, $path, $body, $kunjunganId, false);
+
+            return $this->requestUrl($method, $url, $label, $body, $kunjunganId, false, $sensitif);
         }
 
         $res = new SatuSehatResponse((int) $status, json_decode($raw, true), $raw);
-        $this->log($method, $path, $payload, $res->http, $res->ok() ? ($res->data['resourceType'] ?? 'OK') : $res->error(), $raw, $start, $kunjunganId);
+        $catat = $sensitif ? (string) preg_replace('/"('.implode('|', array_map('preg_quote', $sensitif)).')"\s*:\s*"[^"]*"/', '"$1":"[disamarkan]"', $raw) : $raw;
+        $this->log($method, $label, $payload, $res->http, $res->ok() ? ($res->data['resourceType'] ?? $res->data['message'] ?? 'OK') : $res->error(), $catat, $start, $kunjunganId);
 
         return $res;
     }

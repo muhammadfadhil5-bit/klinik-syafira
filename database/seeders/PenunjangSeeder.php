@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\PenunjangParameter;
 use App\Models\Tindakan;
 use Illuminate\Database\Seeder;
 
@@ -11,6 +12,59 @@ use Illuminate\Database\Seeder;
  */
 class PenunjangSeeder extends Seeder
 {
+    /**
+     * Kode LOINC & spesimen per pemeriksaan bawaan (diverifikasi ke basis data LOINC).
+     *
+     * @var array<string, array{0: string, 1: string|null, 2?: array<string, string>}> kode tindakan => [LOINC, spesimen, [nama parameter => LOINC]]
+     */
+    public const LOINC = [
+        'TD-001' => ['2345-7', 'serum', ['Glukosa sewaktu' => '2345-7']],
+        'TD-002' => ['2093-3', 'serum', ['Kolesterol total' => '2093-3']],
+        'TD-003' => ['3084-1', 'serum', ['Asam urat' => '3084-1']],
+        'LAB-001' => ['58410-2', 'darah', ['Hemoglobin' => '718-7', 'Leukosit' => '6690-2', 'Trombosit' => '777-3', 'Hematokrit' => '4544-3', 'Eritrosit' => '789-8']],
+        'LAB-002' => ['24356-8', 'urin', ['Warna' => '5778-6', 'Protein' => '20454-5', 'Glukosa' => '25428-4', 'Leukosit' => '5821-4', 'Eritrosit' => '13945-1']],
+        'LAB-003' => ['1558-6', 'serum', ['Glukosa puasa' => '1558-6']],
+        'LAB-004' => ['4548-4', 'darah', ['HbA1c' => '4548-4']],
+        'LAB-005' => ['24325-3', 'serum', ['SGOT (AST)' => '1920-8', 'SGPT (ALT)' => '1742-6']],
+        'LAB-006' => ['42959-7', 'serum', ['S. typhi O' => '42959-7', 'S. typhi H' => '42960-5']],
+        'LAB-007' => ['2106-3', 'urin', ['HCG' => '2106-3']],
+        'RAD-001' => ['24648-8', null],
+        'RAD-002' => ['37637-6', null],
+        'RAD-003' => ['24558-9', null],
+        'RAD-004' => ['11525-3', null],
+    ];
+
+    /**
+     * Isi kode LOINC & spesimen pemeriksaan bawaan yang masih kosong (isian manual tidak ditimpa).
+     *
+     * @return int jumlah baris tindakan/parameter yang diisi
+     */
+    public static function isiKodeLoinc(): int
+    {
+        $diisi = 0;
+        foreach (Tindakan::whereIn('kode', array_keys(self::LOINC))->get() as $tindakan) {
+            [$loinc, $spesimen] = self::LOINC[$tindakan->kode];
+            $isian = array_filter([
+                'loinc_kode' => $tindakan->loinc_kode ? null : $loinc,
+                'spesimen' => $tindakan->spesimen ? null : $spesimen,
+            ]);
+            if ($isian) {
+                $tindakan->update($isian);
+                $diisi++;
+            }
+
+            $kodeParameter = array_change_key_case(self::LOINC[$tindakan->kode][2] ?? [], CASE_LOWER);
+            foreach (PenunjangParameter::where('tindakan_id', $tindakan->id)->whereNull('loinc_kode')->get() as $parameter) {
+                if ($kode = $kodeParameter[mb_strtolower(trim($parameter->nama))] ?? null) {
+                    $parameter->update(['loinc_kode' => $kode]);
+                    $diisi++;
+                }
+            }
+        }
+
+        return $diisi;
+    }
+
     public function run(): void
     {
         $lab = [
@@ -48,5 +102,7 @@ class PenunjangSeeder extends Seeder
         ] as [$kode, $nama, $tarif, $icd9]) {
             Tindakan::updateOrCreate(['kode' => $kode], ['nama' => $nama, 'kategori' => 'Radiologi', 'jenis_penunjang' => 'rad', 'tarif' => $tarif, 'icd9_kode' => $icd9]);
         }
+
+        self::isiKodeLoinc();
     }
 }

@@ -26,16 +26,18 @@ class PenunjangMasterController extends Controller
             'parameter' => 'array|max:60',
             'parameter.*.id' => 'nullable|integer',
             'parameter.*.nama' => 'required|string|max:100',
+            'parameter.*.loinc_kode' => ['nullable', 'string', 'max:12', 'regex:/^\d{1,7}-\d$/'],
             'parameter.*.satuan' => 'nullable|string|max:30',
             'parameter.*.rujukan_min' => 'nullable|numeric',
             'parameter.*.rujukan_max' => 'nullable|numeric|gte:parameter.*.rujukan_min',
             'parameter.*.rujukan_teks' => 'nullable|string|max:100',
-        ], ['parameter.*.rujukan_max.gte' => 'Batas atas rujukan harus ≥ batas bawah.'], ['parameter.*.nama' => 'nama parameter']);
+        ], ['parameter.*.rujukan_max.gte' => 'Batas atas rujukan harus ≥ batas bawah.', 'parameter.*.loinc_kode.regex' => 'Format kode LOINC mis. 718-7.'],
+            ['parameter.*.nama' => 'nama parameter', 'parameter.*.loinc_kode' => 'kode LOINC']);
 
         DB::transaction(function () use ($tindakan, $data): void {
             $simpan = [];
             foreach (array_values($data['parameter'] ?? []) as $i => $p) {
-                $nilai = ['nama' => $p['nama'], 'satuan' => $p['satuan'] ?? null, 'rujukan_min' => $p['rujukan_min'] ?? null,
+                $nilai = ['nama' => $p['nama'], 'loinc_kode' => $p['loinc_kode'] ?? null, 'satuan' => $p['satuan'] ?? null, 'rujukan_min' => $p['rujukan_min'] ?? null,
                     'rujukan_max' => $p['rujukan_max'] ?? null, 'rujukan_teks' => $p['rujukan_teks'] ?? null, 'urutan' => $i];
                 $lama = ! empty($p['id']) ? $tindakan->parameters()->whereKey($p['id'])->first() : null;
                 $simpan[] = $lama ? tap($lama)->update($nilai)->id : $tindakan->parameters()->create($nilai)->id;

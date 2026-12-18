@@ -15,39 +15,55 @@
 <body class="min-h-screen bg-slate-50 font-sans text-slate-700 antialiased" x-data="{ nav: false }">
 @php
     $u = auth()->user();
+    $oa = \App\Models\Outlet::aktif();
+    // Mode Pusat: hanya menu manajemen (lintas outlet). Mode outlet: menu operasional mengikuti layanan & modul outlet aktif.
+    $pusat = $modePusat ?? false;
+    $op = ! $pusat;
     $menu = [
         ['Utama', [
-            ['Dashboard', 'dashboard', 'home', 'dashboard', true],
+            $pusat
+                ? ['Dashboard Pusat', ['erp.dashboard', ['outlet' => 'semua']], 'home', 'erp', true]
+                : ['Dashboard', 'dashboard', 'home', 'dashboard', true],
         ]],
-        ['Pelayanan', [
-            ['IGD', 'igd.index', 'alert', 'igd*', \App\Models\Outlet::aktif()->punyaLayanan('igd') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
-            ['Ambulans', 'ambulans.index', 'refresh', 'ambulans*', \App\Models\Outlet::aktif()->punyaLayanan('ambulans') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
-            ['Medical Check-up', 'mcu.index', 'clipboard', 'mcu*', \App\Models\Outlet::aktif()->punyaLayanan('mcu') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
-            ['Fisioterapi', 'fisioterapi.index', 'activity', 'fisioterapi*', \App\Models\Outlet::aktif()->punyaLayanan('fisioterapi') && $u->hasRole('fisioterapis', 'dokter', 'perawat')],
-            ['Persalinan', 'persalinan.index', 'heart', 'persalinan*', \App\Models\Outlet::aktif()->punyaLayanan('persalinan') && $u->hasRole('pendaftaran', 'bidan', 'perawat', 'dokter')],
-            ['Pendaftaran', 'pendaftaran.index', 'user-plus', 'pendaftaran*', $u->hasRole('pendaftaran')],
-            ['Antrean', 'antrean.index', 'ticket', 'antrean*', $u->hasRole('pendaftaran', 'perawat', 'dokter')],
-            ['Pemeriksaan', 'pemeriksaan.index', 'stethoscope', 'pemeriksaan*', $u->hasRole('perawat', 'bidan', 'dokter')],
-            ['Data Pasien', 'pasien.index', 'users', 'pasien*', $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter', 'fisioterapis')],
-            ['Rekam Medis', 'rekam-medis.index', 'file', 'rekam-medis*', $u->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis')],
-            ['Rujukan', 'rujukan.index', 'building', 'rujukan*', $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter')],
-            ['Laboratorium', ['penunjang.index', 'lab'], 'activity', 'penunjang/lab*', \App\Models\Outlet::aktif()->punyaLayanan('laboratorium') && $u->hasRole('perawat', 'dokter', 'analis')],
-            ['Radiologi', ['penunjang.index', 'rad'], 'monitor', 'penunjang/rad*', \App\Models\Outlet::aktif()->punyaLayanan('radiologi') && $u->hasRole('perawat', 'dokter', 'radiografer')],
-            ['Rawat Inap', 'rawat-inap.index', 'layers', 'rawat-inap*', \App\Models\Outlet::aktif()->rawat_inap && $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter', 'kasir', 'apoteker')],
+        ['Rawat Jalan', [
+            ['Pendaftaran', 'pendaftaran.index', 'user-plus', 'pendaftaran*', $op && $u->hasRole('pendaftaran')],
+            ['Antrean', 'antrean.index', 'ticket', 'antrean*', $op && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
+            ['Pemeriksaan', 'pemeriksaan.index', 'stethoscope', 'pemeriksaan*', $op && $u->hasRole('perawat', 'bidan', 'dokter')],
         ]],
-        ['Farmasi & Keuangan', [
-            ['Resep Masuk', 'farmasi.index', 'pill', 'farmasi*', \App\Models\Outlet::aktif()->punyaLayanan('farmasi') && $u->hasRole('apoteker')],
-            ['Stok Obat', 'obat.index', 'box', 'obat*', $u->hasRole('apoteker', 'inventory')],
-            ['Kasir', 'kasir.index', 'wallet', 'kasir*', $u->hasRole('kasir')],
-            ['Bridging BPJS', 'bpjs.index', 'shield', 'bpjs*', $u->hasRole('pendaftaran', 'perawat', 'dokter', 'kasir')],
-            ['SATUSEHAT', 'satusehat.index', 'layers', 'satusehat*', $u->hasRole('perawat', 'dokter')],
+        ['Gawat Darurat & Rawat Inap', [
+            ['IGD', 'igd.index', 'alert', 'igd*', $op && $oa->punyaLayanan('igd') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
+            ['Persalinan', 'persalinan.index', 'heart', 'persalinan*', $op && $oa->punyaLayanan('persalinan') && $u->hasRole('pendaftaran', 'bidan', 'perawat', 'dokter')],
+            ['Rawat Inap', 'rawat-inap.index', 'layers', 'rawat-inap*', $op && $oa->rawat_inap && $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter', 'kasir', 'apoteker')],
+        ]],
+        ['Penunjang Medis', [
+            ['Laboratorium', ['penunjang.index', 'lab'], 'activity', 'penunjang/lab*', $op && $oa->punyaLayanan('laboratorium') && $u->hasRole('perawat', 'dokter', 'analis')],
+            ['Radiologi', ['penunjang.index', 'rad'], 'monitor', 'penunjang/rad*', $op && $oa->punyaLayanan('radiologi') && $u->hasRole('perawat', 'dokter', 'radiografer')],
+            ['Fisioterapi', 'fisioterapi.index', 'activity', 'fisioterapi*', $op && $oa->punyaLayanan('fisioterapi') && $u->hasRole('fisioterapis', 'dokter', 'perawat')],
+            ['Medical Check-up', 'mcu.index', 'clipboard', 'mcu*', $op && $oa->punyaLayanan('mcu') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
+            ['Ambulans', 'ambulans.index', 'refresh', 'ambulans*', $op && $oa->punyaLayanan('ambulans') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
+        ]],
+        ['Data Pasien & Rekam Medis', [
+            ['Data Pasien', 'pasien.index', 'users', 'pasien*', $op && $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter', 'fisioterapis')],
+            ['Rekam Medis', 'rekam-medis.index', 'file', 'rekam-medis*', $op && $u->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis')],
+            ['Rujukan', 'rujukan.index', 'building', 'rujukan*', $op && $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter')],
+        ]],
+        ['Farmasi', [
+            ['Resep Masuk', 'farmasi.index', 'pill', 'farmasi*', $op && $oa->punyaLayanan('farmasi') && $u->hasRole('apoteker')],
+            ['Stok Obat', 'obat.index', 'box', 'obat*', $op && $u->hasRole('apoteker', 'inventory')],
+        ]],
+        ['Kasir & Pembayaran', [
+            ['Kasir', 'kasir.index', 'wallet', 'kasir*', $op && $u->hasRole('kasir')],
+        ]],
+        ['Integrasi', [
+            ['Bridging BPJS', 'bpjs.index', 'shield', 'bpjs*', $op && $oa->modul('bpjs') && $u->hasRole('pendaftaran', 'perawat', 'dokter', 'kasir')],
+            ['SATUSEHAT', 'satusehat.index', 'layers', 'satusehat*', $op && $oa->modul('satusehat') && $u->hasRole('perawat', 'dokter')],
         ]],
         ['ERP Klinik', [
-            ['Dashboard Eksekutif', 'erp.dashboard', 'activity', 'erp', $u->hasRole('manajer', 'keuangan')],
+            ['Dashboard Eksekutif', 'erp.dashboard', 'activity', 'erp', $op && $u->hasRole('manajer', 'keuangan')],
             ['Inventory & Gudang', [
                 ['Ringkasan Inventory', 'erp.inventory.index', 'erp/inventory', $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
                 ['Stok Opname', 'erp.inventory.opname.index', 'erp/inventory/opname*', $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
-                ['Transfer Antar-Outlet', 'erp.inventory.transfer.index', 'erp/inventory/transfer*', $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
+                ['Transfer Antar-Outlet', 'erp.inventory.transfer.index', 'erp/inventory/transfer*', \App\Models\Outlet::active()->count() > 1 && $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
             ], 'box'],
             ['Purchasing', [
                 ['Permintaan Beli (PR)', 'erp.pr.index', 'erp/pr*', $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
@@ -84,13 +100,21 @@
             ['Status Sinkron', 'sinkron.index', 'refresh', 'sinkron*', $u->hasRole('auditor')],
         ]],
         ['Laporan', [
-            ['Kunjungan', 'laporan.kunjungan', 'chart', 'laporan/kunjungan*', $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
-            ['Pendapatan', 'laporan.pendapatan', 'bar', 'laporan/pendapatan*', $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
-            ['10 Besar Penyakit', 'laporan.penyakit', 'activity', 'laporan/penyakit*', $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
-            ['Pemakaian Obat', 'laporan.obat', 'file', 'laporan/obat*', $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
+            ['Kunjungan', 'laporan.kunjungan', 'chart', 'laporan/kunjungan*', $op && $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
+            ['Pendapatan', 'laporan.pendapatan', 'bar', 'laporan/pendapatan*', $op && $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
+            ['10 Besar Penyakit', 'laporan.penyakit', 'activity', 'laporan/penyakit*', $op && $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
+            ['Pemakaian Obat', 'laporan.obat', 'file', 'laporan/obat*', $op && $u->hasRole('kasir', 'dokter', 'manajer', 'keuangan')],
         ]],
     ];
-    $masters = [['poli', 'Poli', 'building'], ['dokter', 'Dokter', 'stethoscope'], ['tindakan', 'Tindakan & Tarif', 'syringe'], ['penjamin', 'Penjamin', 'shield'], ['kelompok-tarif', 'Kelompok Tarif', 'layers'], ['icd10', 'ICD-10', 'book'], ['vaksin', 'Vaksin', 'syringe'], ...(\App\Models\Outlet::aktif()->punyaLayanan('ambulans') ? [['ambulans', 'Armada Ambulans', 'refresh']] : []), ['supplier', 'Supplier', 'box'], ['akun', 'Bagan Akun (COA)', 'book']];
+    // Poli, dokter & armada ambulans milik outlet → disembunyikan di mode Pusat; master lain berlaku untuk semua outlet.
+    $masters = array_values(array_filter([
+        $op ? ['poli', 'Poli', 'building'] : null,
+        $op ? ['dokter', 'Dokter', 'stethoscope'] : null,
+        ['tindakan', 'Tindakan & Tarif', 'syringe'], ['penjamin', 'Penjamin', 'shield'], ['kelompok-tarif', 'Kelompok Tarif', 'layers'], ['icd10', 'ICD-10', 'book'],
+        $pusat || $oa->punyaLayanan('imunisasi') ? ['vaksin', 'Vaksin', 'syringe'] : null,
+        $op && $oa->punyaLayanan('ambulans') ? ['ambulans', 'Armada Ambulans', 'refresh'] : null,
+        ['supplier', 'Supplier', 'box'], ['akun', 'Bagan Akun (COA)', 'book'],
+    ]));
 @endphp
 
 {{-- Sidebar --}}
@@ -131,7 +155,7 @@
                             </button>
                             <div x-show="open" x-transition @if(! $deptOpen) x-cloak @endif class="ml-5 mt-1 space-y-0.5 border-l border-slate-200 pl-3">
                                 @foreach($children as [$subLabel, $subRoute, $subPattern])
-                                    <a href="{{ route($subRoute) }}" @class(['nav-link py-1.5 text-[13px]', 'active' => request()->is($subPattern)])>{{ $subLabel }}</a>
+                                    <a href="{{ is_array($subRoute) ? route(...$subRoute) : route($subRoute) }}" @class(['nav-link py-1.5 text-[13px]', 'active' => request()->is($subPattern)])>{{ $subLabel }}</a>
                                 @endforeach
                             </div>
                         </div>
@@ -161,14 +185,18 @@
             <a href="{{ route('pengguna.index') }}" @class(['nav-link', 'active' => request()->is('pengguna*')])><x-icon name="key" class="size-[18px]" /> Pengguna</a>
             <a href="{{ route('organisasi') }}" @class(['nav-link', 'active' => request()->is('organisasi')])><x-icon name="building" class="size-[18px]" /> Organisasi</a>
             <a href="{{ route('outlet.index') }}" @class(['nav-link', 'active' => request()->is('outlet') || request()->is('outlet/create')])><x-icon name="layers" class="size-[18px]" /> Outlet</a>
-            <a href="{{ route('pengaturan') }}" @class(['nav-link', 'active' => request()->is('outlet/*/edit')])><x-icon name="settings" class="size-[18px]" /> Setelan Outlet</a>
+            @if($op)
+                <a href="{{ route('pengaturan') }}" @class(['nav-link', 'active' => request()->is('outlet/*/edit')])><x-icon name="settings" class="size-[18px]" /> Setelan Outlet</a>
+            @endif
         @endif
     </nav>
+    @if($op)
     <div class="m-3 rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 p-4 text-white">
         <div class="flex items-center gap-2 text-sm font-bold"><x-icon name="monitor" class="size-4" /> Layar Antrean</div>
         <p class="mt-1 text-xs text-brand-100">Tampilkan di TV ruang tunggu.</p>
         <a href="{{ route('antrean.layar') }}" target="_blank" class="mt-3 inline-flex rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold hover:bg-white/25">Buka layar ↗</a>
     </div>
+    @endif
 </aside>
 
 <div class="lg:pl-64">
@@ -178,24 +206,40 @@
         <div class="hidden items-center gap-2 text-sm text-slate-500 sm:flex">
             <x-icon name="calendar" class="size-4" /> {{ now()->translatedFormat('l, d F Y') }}
         </div>
-        @php $oa = \App\Models\Outlet::aktif(); $pilihan = $outletPilihan ?? collect([$oa]); @endphp
+        @php $oa = \App\Models\Outlet::aktif(); $pilihan = $outletPilihan ?? collect([$oa]); $pusat = $modePusat ?? false; @endphp
         <div class="relative" x-data="{ o: false }">
             <button type="button" @click="o=!o" @click.outside="o=false" @disabled($pilihan->count() < 2)
-                    class="flex items-center gap-2 rounded-xl bg-brand-50 py-1 pl-1 pr-2.5 text-left ring-1 ring-brand-100 enabled:hover:bg-brand-100" title="Outlet yang sedang dibuka">
-                <span class="grid size-7 place-items-center rounded-lg bg-white font-mono text-sm font-black text-brand-700 ring-1 ring-brand-200">{{ $oa->kode }}</span>
-                <span class="hidden max-w-[180px] truncate text-xs font-semibold text-brand-800 md:block">Outlet {{ $oa->kode }} · {{ $oa->nama }}</span>
-                <span class="text-xs font-semibold text-brand-800 md:hidden">Outlet {{ $oa->kode }}</span>
+                    class="flex items-center gap-2 rounded-xl bg-brand-50 py-1 pl-1 pr-2.5 text-left ring-1 ring-brand-100 enabled:hover:bg-brand-100"
+                    title="{{ $pusat ? 'Tampilan Pusat (manajemen gabungan). Transaksi yang diinput tetap tercatat di Outlet '.$oa->kode.' — pilih outlet untuk bekerja di outlet lain.' : 'Outlet yang sedang dibuka' }}">
+                @if($pusat)
+                    <span class="grid size-7 place-items-center rounded-lg bg-brand-600 font-mono text-sm font-black text-white ring-1 ring-brand-700">P</span>
+                    <span class="hidden max-w-[180px] truncate text-xs font-semibold text-brand-800 md:block">Pusat · Manajemen</span>
+                    <span class="text-xs font-semibold text-brand-800 md:hidden">Pusat</span>
+                @else
+                    <span class="grid size-7 place-items-center rounded-lg bg-white font-mono text-sm font-black text-brand-700 ring-1 ring-brand-200">{{ $oa->kode }}</span>
+                    <span class="hidden max-w-[180px] truncate text-xs font-semibold text-brand-800 md:block">Outlet {{ $oa->kode }} · {{ $oa->nama }}</span>
+                    <span class="text-xs font-semibold text-brand-800 md:hidden">Outlet {{ $oa->kode }}</span>
+                @endif
                 @if($pilihan->count() > 1)<x-icon name="chevron-down" class="size-3.5 text-brand-600" />@endif
             </button>
             @if($pilihan->count() > 1)
                 <div x-show="o" x-transition x-cloak class="absolute left-0 top-11 z-30 w-72 rounded-xl bg-white p-1.5 shadow-lg ring-1 ring-slate-200">
+                    @if($bisaModePusat ?? false)
+                        <form method="POST" action="{{ route('outlet.pilih') }}">@csrf<input type="hidden" name="outlet_id" value="pusat">
+                            <button @class(['nav-link w-full', 'active' => $pusat])>
+                                <span class="grid size-7 place-items-center rounded-lg bg-brand-600 font-mono text-xs font-black text-white">P</span>
+                                <span class="min-w-0 flex-1 truncate text-left">Pusat · Manajemen<span class="block text-[11px] font-normal text-slate-400">Gabungan semua outlet</span></span>
+                                @if($pusat)<x-icon name="check" class="size-4" />@endif
+                            </button>
+                        </form>
+                    @endif
                     <div class="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Pindah outlet</div>
                     @foreach($pilihan as $p)
                         <form method="POST" action="{{ route('outlet.pilih') }}">@csrf<input type="hidden" name="outlet_id" value="{{ $p->id }}">
-                            <button @class(['nav-link w-full', 'active' => $p->id === $oa->id])>
+                            <button @class(['nav-link w-full', 'active' => ! $pusat && $p->id === $oa->id])>
                                 <span class="grid size-7 place-items-center rounded-lg bg-slate-100 font-mono text-xs font-black">{{ $p->kode }}</span>
                                 <span class="min-w-0 flex-1 truncate text-left">{{ $p->nama }}</span>
-                                @if($p->id === $oa->id)<x-icon name="check" class="size-4" />@endif
+                                @if(! $pusat && $p->id === $oa->id)<x-icon name="check" class="size-4" />@endif
                             </button>
                         </form>
                     @endforeach

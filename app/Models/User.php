@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\HasGlobalId;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 
 class User extends Authenticatable
 {
@@ -72,6 +73,12 @@ class User extends Authenticatable
     public function bisaKonsolidasi(): bool
     {
         return in_array($this->role, ['admin', 'manajer', 'auditor'], true);
+    }
+
+    /** Boleh membuka mode Pusat (dashboard manajemen gabungan semua outlet): admin / manajer dengan lebih dari satu outlet. */
+    public function bisaModePusat(?Collection $outletDiizinkan = null): bool
+    {
+        return in_array($this->role, ['admin', 'manajer'], true) && ($outletDiizinkan ?? $this->outletDiizinkan())->count() > 1;
     }
 
     public function bolehAksesOutlet(Outlet $outlet): bool

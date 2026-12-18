@@ -121,5 +121,48 @@ Alpine.data('rujukanForm', (init, opts) => ({
     },
 }));
 
+/**
+ * Daftar alergi pasien berkode untuk SATUSEHAT (AllergyIntolerance).
+ * Obat → cari kode KFA zat aktif lewat server; makanan & lingkungan → daftar SNOMED (App\Models\PasienAlergi::ALERGEN).
+ * Alergi yang diketik bebas tanpa memilih saran tetap tersimpan, tetapi tidak terkirim ke SATUSEHAT.
+ */
+Alpine.data('alergiEditor', (init, urlKfa, alergen) => ({
+    rows: init,
+    aktif: null,
+    saran: [],
+    memuat: false,
+    timer: null,
+    tambah() { this.rows.push({ kategori: 'obat', nama: '', sistem: '', kode: '', reaksi: '' }); },
+    gantiKategori(r) { r.sistem = ''; r.kode = ''; this.saran = []; },
+    ketik(i) {
+        const r = this.rows[i];
+        r.sistem = ''; r.kode = '';
+        this.aktif = i;
+        clearTimeout(this.timer);
+        const q = (r.nama || '').trim().toLowerCase();
+        if (r.kategori !== 'obat') {
+            this.saran = Object.entries(alergen)
+                .filter(([, [kat, nama, en]]) => kat === r.kategori && (q === '' || nama.toLowerCase().includes(q) || en.toLowerCase().includes(q)))
+                .map(([kode, [, nama, en]]) => ({ kode, nama, ket: 'SNOMED ' + kode + ' · ' + en }));
+            return;
+        }
+        if (q.length < 3) { this.saran = []; return; }
+        this.timer = setTimeout(async () => {
+            this.memuat = true;
+            try {
+                const res = await fetch(urlKfa + '?q=' + encodeURIComponent(q), { headers: { Accept: 'application/json' } });
+                this.saran = res.ok ? (await res.json()).map((z) => ({ ...z, ket: 'KFA zat aktif ' + z.kode })) : [];
+            } catch { this.saran = []; }
+            this.memuat = false;
+        }, 350);
+    },
+    pilih(i, s) {
+        const r = this.rows[i];
+        r.nama = s.nama; r.kode = s.kode; r.sistem = r.kategori === 'obat' ? 'kfa' : 'snomed';
+        this.saran = []; this.aktif = null;
+    },
+    tutup(i) { setTimeout(() => { if (this.aktif === i) { this.aktif = null; this.saran = []; } }, 200); },
+}));
+
 Alpine.data('notifikasi', notifikasi);
 Alpine.start();

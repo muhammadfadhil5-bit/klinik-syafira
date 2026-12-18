@@ -6,6 +6,8 @@ use App\Models\OrderPenunjang;
 use App\Models\OrderPenunjangItem;
 use App\Models\Outlet;
 use App\Services\Notif;
+use App\Services\SatuSehat\SatuSehatException;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -135,6 +137,19 @@ class PenunjangController extends Controller
             }
             $order->save();
         });
+
+        // Hasil yang divalidasi setelah pemeriksaan difinalisasi menyusul ke SATUSEHAT (pengiriman melanjutkan langkah yang belum)
+        if ($data['aksi'] === 'validasi') {
+            $kunjungan = $order->kunjungan()->with('pemeriksaan')->first();
+            $satusehat = app(SatuSehatService::class);
+            if ($kunjungan?->pemeriksaan?->isFinal() && $kunjungan->ss_status !== null && $satusehat->autoSync()) {
+                try {
+                    $satusehat->kirimKunjungan($kunjungan);
+                } catch (SatuSehatException $e) {
+                    session()->flash('warning', 'Hasil divalidasi, tetapi pengiriman ke SATUSEHAT gagal: '.$e->getMessage());
+                }
+            }
+        }
 
         return $data['aksi'] === 'validasi'
             ? redirect()->route('penunjang.index', $jenis)->with('success', 'Hasil '.$order->no_order.' divalidasi.')

@@ -44,6 +44,9 @@
             </div>
         </div>
         @if($p->alergi)<div class="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 ring-1 ring-rose-200"><x-icon name="alert" class="size-4" /> Alergi: {{ $p->alergi }}</div>@endif
+        @if(\App\Models\Outlet::aktif()->modul('satusehat') && auth()->user()->hasRole('perawat', 'bidan', 'dokter'))
+            <a href="{{ route('ssrme.index', [$p, 'kunjungan' => $kunjungan->id]) }}" class="btn btn-secondary" title="SATUSEHAT Rekam Medis: riwayat pasien dari seluruh fasyankes (perlu persetujuan pasien)"><x-icon name="shield" class="size-4" /> RME Nasional</a>
+        @endif
     </div>
 
     @if($s = $kunjungan->skrining)
@@ -328,7 +331,51 @@
                     <div class="card-body space-y-3">
                         <input type="hidden" name="info_medis_form" value="1">
                         <x-field name="golongan_darah" label="Golongan darah" type="select" :value="$p->golongan_darah" :options="['' => 'Tidak diketahui', 'A' => 'A', 'B' => 'B', 'AB' => 'AB', 'O' => 'O']" />
-                        <x-field name="alergi" label="Riwayat alergi" :value="$p->alergi" placeholder="mis. Amoxicillin, seafood — kosongkan bila tidak ada" />
+                        @php
+                            // Alergi berkode; catatan teks lama (sebelum ada daftar berkode) dipecah per koma sebagai baris tanpa kode
+                            $alergiInit = old('alergis') !== null ? array_values((array) old('alergis')) : ($p->alergis->isNotEmpty()
+                                ? $p->alergis->map(fn ($a) => ['kategori' => $a->kategori, 'nama' => $a->nama, 'sistem' => $a->sistem, 'kode' => $a->kode, 'reaksi' => $a->reaksi])->values()->all()
+                                : collect(preg_split('/[,;]+/', (string) $p->alergi))->map(fn ($n) => trim($n))->filter()->map(fn ($n) => ['kategori' => 'obat', 'nama' => $n, 'sistem' => '', 'kode' => '', 'reaksi' => ''])->values()->all());
+                        @endphp
+                        <div x-data="alergiEditor(@js($alergiInit), @js(route('satusehat.kfa')), @js(\App\Models\PasienAlergi::ALERGEN))">
+                            <input type="hidden" name="alergi_form" value="1">
+                            <div class="label">Riwayat alergi</div>
+                            <div class="space-y-2">
+                                <template x-for="(r, i) in rows" :key="i">
+                                    <div class="rounded-xl p-2.5 ring-1" :class="r.kode ? 'bg-white ring-slate-200' : 'bg-amber-50/60 ring-amber-200'">
+                                        <div class="flex gap-2">
+                                            <select :name="`alergis[${i}][kategori]`" x-model="r.kategori" @change="gantiKategori(r)" class="input w-28 shrink-0 py-1.5 text-xs">
+                                                @foreach(\App\Models\PasienAlergi::KATEGORI as $k => [$l])<option value="{{ $k }}">{{ $l }}</option>@endforeach
+                                            </select>
+                                            <div class="relative min-w-0 flex-1">
+                                                <input :name="`alergis[${i}][nama]`" x-model="r.nama" @input="ketik(i)" @focus="ketik(i)" @blur="tutup(i)" required autocomplete="off"
+                                                       class="input py-1.5 text-sm" :placeholder="r.kategori === 'obat' ? 'Ketik zat aktif, mis. amoxi' : 'Pilih / ketik alergen'">
+                                                <div x-show="aktif === i && (saran.length || memuat)" x-cloak class="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl bg-white p-1 shadow-lg ring-1 ring-slate-200">
+                                                    <div x-show="memuat" class="px-2 py-1.5 text-xs text-slate-400">Mencari di KFA…</div>
+                                                    <template x-for="s in saran" :key="s.kode">
+                                                        <button type="button" @mousedown.prevent="pilih(i, s)" class="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-slate-50">
+                                                            <span class="block text-sm font-semibold text-slate-700" x-text="s.nama"></span><span class="block text-[11px] text-slate-400" x-text="s.ket"></span>
+                                                        </button>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                            <button type="button" @click="rows.splice(i, 1)" class="shrink-0 px-1 text-slate-400 hover:text-rose-600" title="Hapus"><x-icon name="trash" class="size-4" /></button>
+                                        </div>
+                                        <input type="hidden" :name="`alergis[${i}][sistem]`" :value="r.sistem"><input type="hidden" :name="`alergis[${i}][kode]`" :value="r.kode">
+                                        <div class="mt-1.5 flex items-center gap-2">
+                                            <input :name="`alergis[${i}][reaksi]`" x-model="r.reaksi" class="input flex-1 py-1 text-xs" placeholder="Reaksi (opsional), mis. ruam, sesak">
+                                            <span class="shrink-0 text-[10px] font-semibold" :class="r.kode ? 'text-emerald-600' : 'text-amber-700'"
+                                                  x-text="r.kode ? (r.sistem === 'kfa' ? 'KFA ' : 'SNOMED ') + r.kode : 'Belum berkode'"
+                                                  :title="r.kode ? 'Terkirim ke SATUSEHAT' : 'Pilih dari saran agar terkirim ke SATUSEHAT'"></span>
+                                        </div>
+                                    </div>
+                                </template>
+                                <p x-show="!rows.length" class="text-xs text-slate-400">Tidak ada alergi.</p>
+                            </div>
+                            <button type="button" @click="tambah()" class="btn btn-secondary btn-sm mt-2"><x-icon name="plus" class="size-3.5" /> Tambah alergi</button>
+                            @error('alergis')<p class="error">{{ $message }}</p>@enderror
+                            @error('alergis.*')<p class="error">{{ $message }}</p>@enderror
+                        </div>
                         <x-field name="riwayat_penyakit" label="Riwayat penyakit dahulu" type="textarea" rows="2" :value="$p->riwayat_penyakit" placeholder="mis. DM tipe 2 sejak 2019" />
                         <x-field name="riwayat_keluarga" label="Riwayat penyakit keluarga" type="textarea" rows="2" :value="$p->riwayat_keluarga" placeholder="mis. Ayah hipertensi" />
                     </div>

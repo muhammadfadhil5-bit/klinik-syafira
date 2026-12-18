@@ -11,6 +11,7 @@ use App\Models\RmeAkses;
 use App\Models\SatuSehatLog;
 use App\Models\Setting;
 use App\Models\SinkronAntrean;
+use App\Models\SsrmeAkses;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use Throwable;
@@ -24,7 +25,7 @@ class Audit
     private const DISEMBUNYIKAN = ['password', 'remember_token', 'kredensial', 'updated_at', 'created_at', 'hash'];
 
     /** Model yang tidak diaudit per baris: log itu sendiri, cache, dan tabel turunan bervolume tinggi. */
-    private const DIABAIKAN = [AuditLog::class, RmeAkses::class, Setting::class, BpjsLog::class, SatuSehatLog::class,
+    private const DIABAIKAN = [AuditLog::class, RmeAkses::class, Setting::class, BpjsLog::class, SatuSehatLog::class, SsrmeAkses::class,
         JurnalDetail::class, ObatMutasi::class, SinkronAntrean::class];
 
     private static bool $nonaktif = false;

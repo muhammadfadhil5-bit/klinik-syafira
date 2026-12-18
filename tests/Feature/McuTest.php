@@ -183,6 +183,9 @@ class McuTest extends TestCase
         config(['satusehat.mode' => 'simulasi', 'satusehat.auto_sync' => true, 'satusehat.org_id' => '10000099']);
         $this->dokter->update(['nik' => '3201000000000011']);
         $this->paket->update(['icd9_kode' => '89.7']);
+        $this->darah->update(['loinc_kode' => '58410-2']);
+        $this->darah->parameters()->update(['loinc_kode' => '718-7']);
+        $this->thorax->update(['loinc_kode' => '24648-8']);
         $p = $this->pasien('Citra');
         $p->update(['nik' => $nik]);
         $this->daftar([$p], $this->umum)->assertSessionHasNoErrors();
@@ -200,6 +203,8 @@ class McuTest extends TestCase
         $k = $this->validasiDenganSatuSehat('3201000000000123')->kunjungan;
 
         $this->assertSame('terkirim', $k->ss_status, (string) $k->ss_error);
+        // Hasil lab & rontgen MCU ikut terkirim (data "Lab & Radiologi" pada SATUSEHAT Rekam Medis)
+        $this->assertSame(2, SatuSehatLog::where('endpoint', 'DiagnosticReport')->count());
     }
 
     public function test_gagal_kirim_satusehat_tidak_membatalkan_validasi_mcu(): void

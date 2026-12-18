@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\OutletAktif;
 use App\Models\Kunjungan;
 use App\Models\KunjunganDiagnosa;
 use App\Models\Obat;
@@ -9,12 +10,17 @@ use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Pembayaran;
 use App\Models\Poli;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
-    public function __invoke()
+    public function __invoke(Request $request)
     {
+        if (OutletAktif::modePusat($request)) {
+            return redirect()->route('erp.dashboard', ['outlet' => 'semua']);
+        }
+
         $today = today();
         $kunjHariIni = Kunjungan::hariIni()->hadir();
 

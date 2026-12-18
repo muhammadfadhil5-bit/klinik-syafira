@@ -14,7 +14,7 @@
             @if(auth()->user()->bisaKonsolidasi())
                 <select name="outlet" class="input w-auto" onchange="this.form.submit()">
                     <option value="">Outlet {{ $outletAktif->kode }} saja</option>
-                    <option value="semua" @selected(request('outlet') === 'semua')>Semua outlet (konsolidasi)</option>
+                    <option value="semua" @selected(\App\Http\Controllers\Erp\ErpController::konsolidasi(request()))>Semua outlet (konsolidasi)</option>
                 </select>
             @endif
         </form>

@@ -14,7 +14,17 @@ class Tindakan extends Model
     /** Kategori tindakan yang berupa paket medical check-up (isi paket: item lab/radiologi di mcu_paket_items). */
     public const PAKET_MCU = 'Paket MCU';
 
-    protected $fillable = ['kode', 'nama', 'kategori', 'jenis_penunjang', 'icd9_kode', 'tarif', 'is_active'];
+    /** Jenis spesimen lab → [label, SNOMED CT specimen type]. Seluruh kode diterima sandbox SATUSEHAT. */
+    public const SPESIMEN = [
+        'darah' => ['Darah', '119297000', 'Blood specimen'],
+        'serum' => ['Serum', '119364003', 'Serum specimen'],
+        'plasma' => ['Plasma', '119361006', 'Plasma specimen'],
+        'urin' => ['Urin', '122575003', 'Urine specimen'],
+        'feses' => ['Feses', '119339001', 'Stool specimen'],
+        'sputum' => ['Sputum / dahak', '119334006', 'Sputum specimen'],
+    ];
+
+    protected $fillable = ['kode', 'nama', 'kategori', 'jenis_penunjang', 'icd9_kode', 'loinc_kode', 'spesimen', 'tarif', 'is_active'];
 
     protected $casts = ['is_active' => 'boolean', 'tarif' => 'decimal:2'];
 

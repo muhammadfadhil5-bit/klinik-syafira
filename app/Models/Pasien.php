@@ -21,6 +21,17 @@ class Pasien extends Model
         return $this->belongsTo(Penjamin::class);
     }
 
+    /** Alergi berkode (KFA / SNOMED) untuk SATUSEHAT; kolom teks "alergi" adalah ringkasannya untuk tampilan. */
+    public function alergis()
+    {
+        return $this->hasMany(PasienAlergi::class)->orderBy('id');
+    }
+
+    public function ssrmeAkses()
+    {
+        return $this->hasMany(SsrmeAkses::class)->latest('id');
+    }
+
     public function odontogramTerakhir()
     {
         return $this->hasOne(Odontogram::class)->latestOfMany();

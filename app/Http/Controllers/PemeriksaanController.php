@@ -10,6 +10,7 @@ use App\Models\Obat;
 use App\Models\Odontogram;
 use App\Models\OrderPenunjang;
 use App\Models\Outlet;
+use App\Models\PasienAlergi;
 use App\Models\Poli;
 use App\Models\Resep;
 use App\Models\Rujukan;
@@ -53,7 +54,7 @@ class PemeriksaanController extends Controller
         if ($kunjungan->poli()->value('mcu') && ($mcu = $kunjungan->mcu()->first())) {
             return redirect()->route('mcu.show', $mcu);
         }
-        $kunjungan->load(['pasien.penjamin', 'poli', 'dokter', 'penjamin', 'pemeriksaan',
+        $kunjungan->load(['pasien.penjamin', 'pasien.alergis', 'poli', 'dokter', 'penjamin', 'pemeriksaan',
             'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'pembayaran', 'odontogram', 'rujukan', 'imunisasis.vaksin', 'skrining.petugas', 'asesmenAwal', 'triase.petugas', 'persalinan.bayis.pasien']);
 
         // Imunisasi: riwayat & jadwal pasien (hanya untuk poli layanan imunisasi)
@@ -144,6 +145,12 @@ class PemeriksaanController extends Controller
             'asesmen_awal' => 'nullable|array',
             'golongan_darah' => 'nullable|in:A,B,AB,O',
             'alergi' => 'nullable|string|max:255',
+            'alergis' => 'nullable|array|max:30',
+            'alergis.*.kategori' => 'required|in:'.implode(',', array_keys(PasienAlergi::KATEGORI)),
+            'alergis.*.nama' => 'required|string|max:150',
+            'alergis.*.sistem' => 'nullable|in:kfa,snomed',
+            'alergis.*.kode' => ['nullable', 'regex:/^\d{5,18}$/'],
+            'alergis.*.reaksi' => 'nullable|string|max:255',
             'riwayat_penyakit' => 'nullable|string|max:1000',
             'riwayat_keluarga' => 'nullable|string|max:1000',
             'aksi' => 'required|in:simpan,selesai',
@@ -241,6 +248,9 @@ class PemeriksaanController extends Controller
                 $kunjungan->pasien->update(collect($data)->only(['golongan_darah', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'])
                     ->map(fn ($v) => filled($v) ? trim((string) $v) : null)->all());
             }
+            if ($request->has('alergi_form')) {
+                $this->simpanAlergi($kunjungan, (array) ($data['alergis'] ?? []));
+            }
 
             if ($request->has('penunjang_form')) {
                 app(Penunjang::class)->sinkronDariPemeriksaan($kunjungan, (array) ($data['penunjang'] ?? []));
@@ -315,6 +325,40 @@ class PemeriksaanController extends Controller
      * Validasi data rujukan. Pasien BPJS: spesialis/khusus + faskes tujuan (dari PCare) dan TACC bila diagnosa
      * non-spesialistik. Non-BPJS: rujukan manual (tujuan diketik bebas) untuk dicetak.
      */
+    /**
+     * Sinkronkan daftar alergi berkode pasien. Baris yang tidak berubah dipertahankan (id AllergyIntolerance SATUSEHAT tetap);
+     * kolom teks "alergi" diperbarui sebagai ringkasan untuk seluruh tampilan peringatan.
+     *
+     * @param  list<array{kategori: string, nama: string, sistem?: ?string, kode?: ?string, reaksi?: ?string}>  $rows
+     */
+    private function simpanAlergi(Kunjungan $kunjungan, array $rows): void
+    {
+        $pasien = $kunjungan->pasien;
+        $lama = $pasien->alergis()->get();
+        $dipakai = [];
+        foreach ($rows as $r) {
+            $nama = trim($r['nama']);
+            $sistem = $r['kategori'] === 'obat' ? 'kfa' : 'snomed';
+            $kode = trim((string) ($r['kode'] ?? ''));
+            // Kode hanya diterima bila sesuai kategori: KFA zat aktif (9xxxxxxx) untuk obat, SNOMED dari daftar alergen untuk lainnya
+            $sah = $kode !== '' && ($sistem === 'kfa' ? preg_match('/^9\d{7}$/', $kode) === 1 : (PasienAlergi::ALERGEN[$kode][0] ?? null) === $r['kategori']);
+            $isian = ['kategori' => $r['kategori'], 'nama' => $nama, 'sistem' => $sah ? $sistem : null, 'kode' => $sah ? $kode : null,
+                'reaksi' => filled($r['reaksi'] ?? null) ? trim($r['reaksi']) : null];
+
+            $sama = $lama->first(fn (PasienAlergi $a) => ! in_array($a->id, $dipakai, true) && $a->kategori === $isian['kategori']
+                && $a->kode === $isian['kode'] && mb_strtolower($a->nama) === mb_strtolower($nama));
+            if ($sama) {
+                $sama->update(['reaksi' => $isian['reaksi']]);
+                $dipakai[] = $sama->id;
+
+                continue;
+            }
+            $dipakai[] = $pasien->alergis()->create($isian + ['kunjungan_id' => $kunjungan->id, 'user_id' => auth()->id()])->id;
+        }
+        $pasien->alergis()->whereNotIn('id', $dipakai)->delete();
+        $pasien->update(['alergi' => mb_substr(collect($rows)->pluck('nama')->map(fn ($n) => trim($n))->filter()->implode(', '), 0, 255) ?: null]);
+    }
+
     private function validasiRujukan(Request $request, Kunjungan $kunjungan, array $data): array
     {
         $isBpjs = $kunjungan->bpjs_status !== null;

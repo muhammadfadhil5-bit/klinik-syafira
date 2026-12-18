@@ -83,9 +83,17 @@ class OutletController extends Controller
     /** Ganti outlet yang sedang dibuka pengguna (switcher di topbar). */
     public function pilih(Request $request)
     {
+        if ($request->input('outlet_id') === 'pusat') {
+            abort_unless($request->user()->bisaModePusat(), 403, 'Mode Pusat hanya untuk administrator / manajer dengan lebih dari satu outlet.');
+            $request->session()->put(OutletAktif::SESI_PUSAT, true);
+
+            return redirect()->route('erp.dashboard', ['outlet' => 'semua'])->with('success', 'Sekarang di tampilan Pusat — manajemen gabungan semua outlet.');
+        }
+
         $outlet = Outlet::findOrFail($request->integer('outlet_id'));
         abort_unless($request->user()->bolehAksesOutlet($outlet), 403, 'Anda tidak ditugaskan di outlet ini.');
         $request->session()->put(OutletAktif::SESI, $outlet->id);
+        $request->session()->put(OutletAktif::SESI_PUSAT, false);
 
         return redirect()->route('dashboard')->with('success', "Sekarang bekerja di outlet {$outlet->kode} — {$outlet->nama}.");
     }

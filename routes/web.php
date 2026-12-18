@@ -21,6 +21,8 @@ Route::prefix('booking/{outlet:kode}')->middleware('throttle:60,1')->group(funct
 Route::middleware('guest')->group(function () {
     Route::get('/login', [Controllers\AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [Controllers\AuthController::class, 'login'])->middleware('throttle:10,1');
+    // Alamat login per cabang, mis. /login/b (bisa di-bookmark di komputer cabang), atau /login/pusat
+    Route::get('/login/{kode}', [Controllers\AuthController::class, 'showLogin'])->where('kode', '[A-Za-z0-9]{1,10}')->name('login.cabang');
 });
 
 Route::middleware('auth')->group(function () {
@@ -57,6 +59,14 @@ Route::middleware('auth')->group(function () {
         Route::get('satusehat', [Controllers\SatuSehatController::class, 'index'])->name('satusehat.index');
         Route::post('satusehat/kunjungan/{kunjungan}', [Controllers\SatuSehatController::class, 'kirim'])->name('satusehat.kirim');
         Route::post('satusehat/kirim-semua', [Controllers\SatuSehatController::class, 'kirimSemua'])->name('satusehat.kirim-semua');
+    });
+    // SATUSEHAT Rekam Medis Elektronik (SSRME / RME Nasional): consent pasien, bypass darurat, buka SHLink
+    Route::middleware('role:perawat,bidan,dokter')->group(function () {
+        Route::get('pasien/{pasien}/rme-nasional', [Controllers\SsrmeController::class, 'index'])->name('ssrme.index');
+        Route::post('pasien/{pasien}/rme-nasional/consent', [Controllers\SsrmeController::class, 'consent'])->middleware('throttle:20,1')->name('ssrme.consent');
+        Route::post('pasien/{pasien}/rme-nasional/darurat', [Controllers\SsrmeController::class, 'darurat'])->middleware('throttle:20,1')->name('ssrme.darurat');
+        Route::post('rme-nasional/{akses}/buka', [Controllers\SsrmeController::class, 'buka'])->middleware('throttle:30,1')->name('ssrme.buka');
+        Route::get('satusehat/kfa', [Controllers\SsrmeController::class, 'kfa'])->middleware('throttle:60,1')->name('satusehat.kfa');
     });
     Route::post('satusehat/pasien/{pasien}', [Controllers\SatuSehatController::class, 'cekPasien'])
         ->middleware(['role:pendaftaran,perawat,dokter', 'throttle:30,1'])->name('satusehat.pasien');

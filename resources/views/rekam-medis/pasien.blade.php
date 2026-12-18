@@ -2,6 +2,9 @@
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
         <a href="{{ route('rekam-medis.index') }}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> Rekam Medis</a>
         <div class="flex gap-2">
+            @if(\App\Models\Outlet::aktif()->modul('satusehat') && auth()->user()->hasRole('perawat', 'bidan', 'dokter'))
+            <a href="{{ route('ssrme.index', $pasien) }}" class="btn btn-secondary" title="SATUSEHAT Rekam Medis: riwayat pasien dari seluruh fasyankes (perlu persetujuan pasien)"><x-icon name="shield" class="size-4" /> RME Nasional</a>
+        @endif
             <a href="{{ route('pasien.show', $pasien) }}" class="btn btn-secondary"><x-icon name="user" class="size-4" /> Data Pasien</a>
             <a href="{{ route('rekam-medis.resume', $pasien) }}" target="_blank" class="btn btn-primary"><x-icon name="printer" class="size-4" /> Cetak Resume Medis</a>
         </div>

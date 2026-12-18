@@ -4,15 +4,20 @@ namespace App\Services\SatuSehat;
 
 use App\Models\Dokter;
 use App\Models\Kunjungan;
+use App\Models\OrderPenunjang;
+use App\Models\OrderPenunjangItem;
 use App\Models\Outlet;
 use App\Models\Pasien;
+use App\Models\PasienAlergi;
 use App\Models\Poli;
+use App\Models\Tindakan;
 use Illuminate\Support\Carbon;
 
 /**
  * Pengiriman data rawat jalan ke SATUSEHAT (FHIR R4):
  *   Location (poli) → Patient & Practitioner (IHS lewat NIK) → Encounter (in-progress)
- *   → Condition (ICD-10) → Observation (tanda vital, LOINC) → Encounter finished + diagnosis.
+ *   → Condition (ICD-10) → AllergyIntolerance (alergi berkode) → Observation (tanda vital, LOINC) → Encounter finished + diagnosis
+ *   → Procedure, Immunization, resep, hasil lab/radiologi (ServiceRequest → Specimen → Observation → DiagnosticReport), CarePlan.
  * Id resource yang sudah terkirim disimpan, sehingga kirim ulang hanya melanjutkan langkah yang belum.
  */
 class SatuSehatService
@@ -48,7 +53,27 @@ class SatuSehatService
         'tinggi_badan' => ['8302-2', 'Body height', 'cm', 'cm'],
     ];
 
+    /**
+     * Satuan lab umum → kode UCUM. SATUSEHAT menolak satuan non-UCUM; satuan di luar daftar dikirim sebagai teks (valueString).
+     * Kunci dibandingkan tanpa spasi & huruf kecil.
+     */
+    public const UCUM = [
+        'g/dl' => 'g/dL', 'mg/dl' => 'mg/dL', 'mg/l' => 'mg/L', 'g/l' => 'g/L', '%' => '%', 'mmol/l' => 'mmol/L', 'umol/l' => 'umol/L',
+        'meq/l' => 'meq/L', 'u/l' => 'U/L', 'iu/l' => '[IU]/L', 'miu/ml' => 'm[IU]/mL', 'uiu/ml' => 'u[IU]/mL', 'ng/ml' => 'ng/mL', 'pg/ml' => 'pg/mL',
+        'fl' => 'fL', 'pg' => 'pg', 'mm/jam' => 'mm/h', 'mm/h' => 'mm/h', 'detik' => 's', 'menit' => 'min',
+        'ribu/ul' => '10*3/uL', 'rb/ul' => '10*3/uL', '10^3/ul' => '10*3/uL', '10³/ul' => '10*3/uL', 'x10^3/ul' => '10*3/uL', '/ul' => '/uL', 'sel/ul' => '/uL',
+        'juta/ul' => '10*6/uL', '10^6/ul' => '10*6/uL', '10⁶/ul' => '10*6/uL', 'x10^6/ul' => '10*6/uL', '/lpb' => '/[HPF]', '/lpk' => '/[LPF]',
+    ];
+
     public function __construct(private SatuSehatClient $client) {}
+
+    /** Kode UCUM untuk satuan lab, null bila tidak dikenali. */
+    public static function ucum(?string $satuan): ?string
+    {
+        $kunci = mb_strtolower(str_replace([' ', 'µ', 'μ'], ['', 'u', 'u'], (string) $satuan));
+
+        return $kunci === '' ? null : (self::UCUM[$kunci] ?? null);
+    }
 
     public function client(): SatuSehatClient
     {
@@ -129,7 +154,8 @@ class SatuSehatService
 
     public function kirimKunjungan(Kunjungan $k): Kunjungan
     {
-        $k->loadMissing(['pasien', 'dokter', 'poli', 'pemeriksaan', 'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'imunisasis.vaksin', 'skrining']);
+        $k->loadMissing(['pasien.alergis', 'dokter', 'poli', 'pemeriksaan', 'diagnosas.icd10', 'tindakans.tindakan', 'resep.items.obat', 'imunisasis.vaksin', 'skrining',
+            'orderPenunjangs' => fn ($q) => $q->where('status', 'selesai')->with(['items.tindakan.parameters', 'dokter'])]);
         if (! $k->pemeriksaan?->isFinal()) {
             throw new SatuSehatException('Rekam medis kunjungan ini belum difinalisasi.');
         }
@@ -185,6 +211,39 @@ class SatuSehatService
                 $this->simpan($k, $ids);
             }
 
+            // 2b. Alergi pasien berkode (sekali kirim per alergi; dirujuk ke kunjungan saat pertama terkirim)
+            $lewati = [];
+            foreach ($k->pasien->alergis as $alergi) {
+                if ($alergi->ss_id) {
+                    continue;
+                }
+                if (! $alergi->berkode()) {
+                    $lewati[] = "alergi {$alergi->nama} (belum berkode KFA/SNOMED)";
+
+                    continue;
+                }
+                $body = [
+                    'resourceType' => 'AllergyIntolerance',
+                    'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/allergy/'.$this->org(), 'use' => 'official', 'value' => (string) $alergi->uuid]],
+                    'clinicalStatus' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical', 'code' => 'active', 'display' => 'Active']]],
+                    'verificationStatus' => ['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/allergyintolerance-verification', 'code' => 'confirmed', 'display' => 'Confirmed']]],
+                    'category' => [PasienAlergi::KATEGORI[$alergi->kategori][1] ?? 'medication'],
+                    'code' => ['coding' => [['system' => PasienAlergi::SISTEM[$alergi->sistem], 'code' => $alergi->kode, 'display' => $alergi->display()]], 'text' => $alergi->nama],
+                    'patient' => ['reference' => "Patient/$patient", 'display' => $k->pasien->nama],
+                    'encounter' => $enc,
+                    'recordedDate' => $mulai->toIso8601String(),
+                    'recorder' => ['reference' => "Practitioner/$practitioner"],
+                ];
+                if (filled($alergi->reaksi)) {
+                    $body['reaction'] = [['manifestation' => [['text' => $alergi->reaksi]], 'description' => $alergi->reaksi]];
+                }
+                $res = $this->client->post('AllergyIntolerance', $body, $k->id);
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException("AllergyIntolerance {$alergi->nama}: ".$res->error());
+                }
+                $alergi->update(['ss_id' => $res->id()]);
+            }
+
             // 3. Observation tanda vital
             foreach ($this->vital($k) as $key => $nilai) {
                 if (! empty($ids['observation'][$key])) {
@@ -231,7 +290,6 @@ class SatuSehatService
             }
 
             // 5. Procedure per tindakan (ICD-9-CM)
-            $lewati = [];
             foreach ($k->tindakans as $t) {
                 if (! empty($ids['procedure'][$t->id])) {
                     continue;
@@ -305,6 +363,12 @@ class SatuSehatService
                 }
                 $ids['immunization'][$im->id] = $res->id();
                 $this->simpan($k, $ids);
+            }
+
+            // 5c. Hasil laboratorium & radiologi yang sudah divalidasi
+            foreach ($k->orderPenunjangs as $order) {
+                [$ids, $lewatiPenunjang] = $this->kirimPenunjang($k, $order, $ids, $patient, $enc);
+                array_push($lewati, ...$lewatiPenunjang);
             }
 
             // 6. Resep: Medication (KFA) + MedicationRequest per item; MedicationDispense bila sudah diserahkan
@@ -423,6 +487,210 @@ class SatuSehatService
         ]);
 
         return $k;
+    }
+
+    /**
+     * Kirim satu order penunjang yang sudah divalidasi, per item pemeriksaan:
+     *  ServiceRequest (LOINC) → Specimen (lab) → Observation per parameter berkode LOINC → DiagnosticReport (LAB / RAD).
+     * Aturan sandbox: DiagnosticReport wajib basedOn ServiceRequest & punya result; Observation lab wajib issued & performer;
+     * kode LOINC & satuan UCUM divalidasi. Item/parameter tanpa LOINC dilewati dan dilaporkan.
+     *
+     * @param  array<string, mixed>  $ids
+     * @param  array<string, mixed>  $enc
+     * @return array{0: array<string, mixed>, 1: list<string>}
+     */
+    private function kirimPenunjang(Kunjungan $k, OrderPenunjang $order, array $ids, string $patient, array $enc): array
+    {
+        $lewati = [];
+        $lab = $order->jenis === 'lab';
+        $dokter = $order->dokter ?? $k->dokter;
+        $peminta = $this->ihsPraktisi($dokter, $k->id);
+        $diminta = ($order->created_at ?? now())->toIso8601String();
+        $diambil = ($order->diproses_at ?? $order->created_at ?? now())->toIso8601String();
+        $terbit = ($order->selesai_at ?? now())->toIso8601String();
+        $performer = [['reference' => "Practitioner/$peminta"], ['reference' => 'Organization/'.$this->org()]];
+
+        foreach ($order->items as $item) {
+            $t = $item->tindakan;
+            $simpan = $ids['penunjang'][$item->id] ?? [];
+            if (! empty($simpan['dr'])) {
+                continue;
+            }
+            if (! $t->loinc_kode) {
+                $lewati[] = "{$order->jenisLabel()} {$t->nama} (kode LOINC kosong)";
+
+                continue;
+            }
+            $kode = ['coding' => [['system' => 'http://loinc.org', 'code' => $t->loinc_kode, 'display' => $t->nama]], 'text' => $t->nama];
+            $simpanKe = function (array $simpan) use (&$ids, $item, $k): void {
+                $ids['penunjang'][$item->id] = $simpan;
+                $this->simpan($k, $ids);
+            };
+
+            if (empty($simpan['sr'])) {
+                $res = $this->client->post('ServiceRequest', [
+                    'resourceType' => 'ServiceRequest',
+                    'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/servicerequest/'.$this->org(), 'value' => $order->no_order.'-'.$item->id]],
+                    'status' => 'completed',
+                    'intent' => 'original-order',
+                    'priority' => $order->cito ? 'stat' : 'routine',
+                    'category' => [['coding' => [$lab
+                        ? ['system' => 'http://snomed.info/sct', 'code' => '108252007', 'display' => 'Laboratory procedure']
+                        : ['system' => 'http://snomed.info/sct', 'code' => '363679005', 'display' => 'Imaging']]]],
+                    'code' => $kode,
+                    'subject' => ['reference' => "Patient/$patient"],
+                    'encounter' => $enc,
+                    'occurrenceDateTime' => $diambil,
+                    'authoredOn' => $diminta,
+                    'requester' => ['reference' => "Practitioner/$peminta", 'display' => $dokter->nama],
+                    'performer' => [['reference' => 'Organization/'.$this->org()]],
+                    'reasonCode' => $k->diagnosas->map(fn ($d) => ['coding' => [['system' => 'http://hl7.org/fhir/sid/icd-10', 'code' => $d->icd10->kode, 'display' => $d->icd10->nama]]])->values()->all(),
+                    'note' => filled($order->catatan_klinis) ? [['text' => $order->catatan_klinis]] : [],
+                ], $k->id);
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException("ServiceRequest {$t->nama}: ".$res->error());
+                }
+                $simpan['sr'] = $res->id();
+                $simpanKe($simpan);
+            }
+            $sr = [['reference' => 'ServiceRequest/'.$simpan['sr']]];
+
+            if ($lab && empty($simpan['specimen'])) {
+                [, $spKode, $spDisplay] = Tindakan::SPESIMEN[$t->spesimen ?? 'darah'] ?? Tindakan::SPESIMEN['darah'];
+                $res = $this->client->post('Specimen', [
+                    'resourceType' => 'Specimen',
+                    'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/specimen/'.$this->org(), 'value' => $order->no_order.'-'.$item->id,
+                        'assigner' => ['reference' => 'Organization/'.$this->org()]]],
+                    'status' => 'available',
+                    'type' => ['coding' => [['system' => 'http://snomed.info/sct', 'code' => $spKode, 'display' => $spDisplay]]],
+                    'collection' => ['collectedDateTime' => $diambil],
+                    'receivedTime' => $diambil,
+                    'subject' => ['reference' => "Patient/$patient"],
+                    'request' => $sr,
+                ], $k->id);
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException("Specimen {$t->nama}: ".$res->error());
+                }
+                $simpan['specimen'] = $res->id();
+                $simpanKe($simpan);
+            }
+
+            $dasarObs = [
+                'resourceType' => 'Observation',
+                'status' => 'final',
+                'category' => [['coding' => [$lab
+                    ? ['system' => 'http://terminology.hl7.org/CodeSystem/observation-category', 'code' => 'laboratory', 'display' => 'Laboratory']
+                    : ['system' => 'http://terminology.hl7.org/CodeSystem/observation-category', 'code' => 'imaging', 'display' => 'Imaging']]]],
+                'subject' => ['reference' => "Patient/$patient"],
+                'encounter' => $enc,
+                'performer' => $performer,
+                'effectiveDateTime' => $diambil,
+                'issued' => $terbit,
+                'basedOn' => $sr,
+            ] + (! empty($simpan['specimen']) ? ['specimen' => ['reference' => 'Specimen/'.$simpan['specimen']]] : []);
+
+            foreach ($this->hasilObservasi($item) as $kunci => [$loinc, $nama, $nilai]) {
+                if (! empty($simpan['obs'][$kunci])) {
+                    continue;
+                }
+                if (! $loinc) {
+                    $lewati[] = "parameter {$nama} pada {$t->nama} (kode LOINC kosong)";
+
+                    continue;
+                }
+                $res = $this->client->post('Observation', $dasarObs + [
+                    'code' => ['coding' => [['system' => 'http://loinc.org', 'code' => $loinc, 'display' => $nama]]],
+                ] + $nilai, $k->id);
+                if (! $res->ok() || ! $res->id()) {
+                    throw new SatuSehatException("Observation {$nama}: ".$res->error());
+                }
+                $simpan['obs'][$kunci] = $res->id();
+                $simpanKe($simpan);
+            }
+
+            if (empty($simpan['obs'])) {
+                $lewati[] = "{$order->jenisLabel()} {$t->nama} (tidak ada hasil berkode LOINC)";
+
+                continue;
+            }
+            $kesimpulan = $lab ? $order->kesimpulan : (($item->hasil['kesan'] ?? null) ?: $order->kesimpulan);
+            $res = $this->client->post('DiagnosticReport', array_filter([
+                'resourceType' => 'DiagnosticReport',
+                'identifier' => [['system' => 'http://sys-ids.kemkes.go.id/diagnostic/'.$this->org().'/'.($lab ? 'lab' : 'rad'), 'use' => 'official', 'value' => $order->no_order.'-'.$item->id]],
+                'status' => 'final',
+                'category' => [['coding' => [$lab
+                    ? ['system' => 'http://terminology.hl7.org/CodeSystem/v2-0074', 'code' => 'LAB', 'display' => 'Laboratory']
+                    : ['system' => 'http://terminology.hl7.org/CodeSystem/v2-0074', 'code' => 'RAD', 'display' => 'Radiology']]]],
+                'code' => $kode,
+                'subject' => ['reference' => "Patient/$patient"],
+                'encounter' => $enc,
+                'effectiveDateTime' => $diambil,
+                'issued' => $terbit,
+                'performer' => $performer,
+                'result' => collect($simpan['obs'])->map(fn ($id) => ['reference' => "Observation/$id"])->values()->all(),
+                'specimen' => ! empty($simpan['specimen']) ? [['reference' => 'Specimen/'.$simpan['specimen']]] : null,
+                'basedOn' => $sr,
+                'conclusion' => filled($kesimpulan) ? $kesimpulan : null,
+            ], fn ($v) => $v !== null), $k->id);
+            if (! $res->ok() || ! $res->id()) {
+                throw new SatuSehatException("DiagnosticReport {$t->nama}: ".$res->error());
+            }
+            $simpan['dr'] = $res->id();
+            $simpanKe($simpan);
+        }
+
+        return [$ids, $lewati];
+    }
+
+    /**
+     * Nilai hasil satu item penunjang sebagai Observation: [kunci => [LOINC, nama, value[x] (+ rujukan & interpretasi)]].
+     * Lab berparameter: per parameter (LOINC parameter). Lab tanpa parameter & radiologi: satu nilai dengan LOINC pemeriksaan.
+     *
+     * @return array<string, array{0: ?string, 1: string, 2: array<string, mixed>}>
+     */
+    private function hasilObservasi(OrderPenunjangItem $item): array
+    {
+        $t = $item->tindakan;
+        $hasil = $item->hasil ?? [];
+        if ($t->jenis_penunjang === 'rad') {
+            $teks = trim(($hasil['temuan'] ?? '') ?: ($hasil['kesan'] ?? ''));
+
+            return $teks === '' ? [] : ['rad' => [$t->loinc_kode, $t->nama, ['valueString' => $teks]]];
+        }
+        if (! isset($hasil['parameter'])) {
+            return filled($hasil['nilai'] ?? null) ? ['nilai' => [$t->loinc_kode, $t->nama, ['valueString' => (string) $hasil['nilai']]]] : [];
+        }
+
+        $parameters = $t->parameters->keyBy('id');
+        $obs = [];
+        foreach ($hasil['parameter'] as $p) {
+            if (! filled($p['nilai'] ?? null)) {
+                continue;
+            }
+            $param = $parameters->get($p['id'] ?? 0);
+            $angka = str_replace(',', '.', trim((string) $p['nilai']));
+            $ucum = self::ucum($p['satuan'] ?? $param?->satuan);
+            if (is_numeric($angka) && $ucum) {
+                $qty = fn (float $v) => ['value' => $v, 'unit' => $p['satuan'] ?? $ucum, 'system' => 'http://unitsofmeasure.org', 'code' => $ucum];
+                $nilai = ['valueQuantity' => $qty((float) $angka)];
+                $rentang = array_filter(['low' => $param?->rujukan_min !== null ? $qty($param->rujukan_min) : null, 'high' => $param?->rujukan_max !== null ? $qty($param->rujukan_max) : null]);
+                if ($rentang) {
+                    $nilai['referenceRange'] = [$rentang];
+                }
+            } else {
+                $nilai = ['valueString' => trim($p['nilai'].' '.($p['satuan'] ?? ''))];
+                if (filled($p['rujukan'] ?? null)) {
+                    $nilai['referenceRange'] = [['text' => (string) $p['rujukan']]];
+                }
+            }
+            if (! empty($p['flag'])) {
+                $nilai['interpretation'] = [['coding' => [['system' => 'http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation',
+                    'code' => $p['flag'], 'display' => $p['flag'] === 'H' ? 'High' : 'Low']]]];
+            }
+            $obs['p'.($p['id'] ?? $p['nama'])] = [$param?->loinc_kode, $p['nama'], $nilai];
+        }
+
+        return $obs;
     }
 
     /**

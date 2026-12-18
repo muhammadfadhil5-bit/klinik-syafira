@@ -10,7 +10,7 @@ class PenunjangParameter extends Model
 {
     use HasGlobalId;
 
-    protected $fillable = ['tindakan_id', 'nama', 'satuan', 'rujukan_min', 'rujukan_max', 'rujukan_teks', 'urutan'];
+    protected $fillable = ['tindakan_id', 'nama', 'loinc_kode', 'satuan', 'rujukan_min', 'rujukan_max', 'rujukan_teks', 'urutan'];
 
     protected function casts(): array
     {
