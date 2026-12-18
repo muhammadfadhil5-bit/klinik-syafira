@@ -21,7 +21,7 @@
         </div>
         @if(($kat['belum'] ?? 0) > 0)<p class="mt-2 text-xs text-slate-500">{{ $kat['belum'] }} peserta belum ada kesimpulan.</p>@endif
 
-        <table class="mt-5 w-full text-xs">
+        <div class="overflow-x-auto"><table class="mt-5 w-full text-xs">
             <thead><tr class="border-b-2 border-slate-800 text-left"><th class="py-1.5">No</th><th>Nama</th><th>JK / Umur</th><th>Jabatan</th><th>Tanggal</th><th>Paket</th><th>IMT</th><th>TD</th><th>Kesimpulan</th><th>Temuan / saran</th></tr></thead>
             <tbody class="divide-y divide-slate-100 align-top">
             @foreach($mcu as $i => $m)
@@ -36,7 +36,7 @@
                 </tr>
             @endforeach
             </tbody>
-        </table>
+        </table></div>
         <p class="mt-4 text-[10px] text-slate-500">Dokumen ini berisi data kesehatan peserta dan bersifat rahasia; hanya untuk keperluan kesehatan kerja instansi pemohon.</p>
     </div>
 </x-layouts.print>

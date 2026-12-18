@@ -11,7 +11,7 @@
             <div class="text-right"><div class="font-bold uppercase tracking-wider">Resume Medis</div><div class="text-xs text-slate-500">Dicetak {{ now()->translatedFormat('d F Y H:i') }}</div></div>
         </div>
 
-        <table class="mt-4 w-full">
+        <div class="overflow-x-auto"><table class="mt-4 w-full">
             <tbody>
             @foreach([
                 ['No. RM', $pasien->no_rm, 'Jenis kelamin', $pasien->jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'],
@@ -22,7 +22,7 @@
                 <tr><td class="w-28 py-0.5 text-slate-600">{{ $a }}</td><td class="py-0.5">: <b>{{ $b }}</b></td><td class="w-32 py-0.5 text-slate-600">{{ $c }}</td><td class="py-0.5">: {{ $d }}</td></tr>
             @endforeach
             </tbody>
-        </table>
+        </table></div>
 
         <div class="mt-4 grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-3 print:ring-1 print:ring-slate-300">
             <div><div class="text-xs font-bold text-rose-700">Alergi</div>{{ $pasien->alergi_lengkap ?: 'Tidak ada' }}</div>
@@ -31,7 +31,7 @@
         </div>
 
         <h2 class="mt-5 border-b border-slate-300 pb-1 font-bold uppercase tracking-wide">Daftar masalah</h2>
-        <table class="mt-1 w-full">
+        <div class="overflow-x-auto"><table class="mt-1 w-full">
             <thead><tr class="text-left text-xs text-slate-500"><th class="py-1">ICD-10</th><th>Diagnosa</th><th>Pertama</th><th>Terakhir</th><th class="text-right">Frek.</th></tr></thead>
             <tbody>
             @forelse($masalah as $m)
@@ -40,7 +40,7 @@
                 <tr><td colspan="5" class="py-1 text-slate-500">-</td></tr>
             @endforelse
             </tbody>
-        </table>
+        </table></div>
 
         @if($obat->isNotEmpty())
         <h2 class="mt-5 border-b border-slate-300 pb-1 font-bold uppercase tracking-wide">Riwayat pengobatan</h2>
@@ -50,7 +50,7 @@
         @endif
 
         <h2 class="mt-5 border-b border-slate-300 pb-1 font-bold uppercase tracking-wide">Ringkasan kunjungan</h2>
-        <table class="mt-1 w-full">
+        <div class="overflow-x-auto"><table class="mt-1 w-full">
             <thead><tr class="text-left text-xs text-slate-500"><th class="py-1">Tanggal</th><th>Poli / dokter</th><th>TD</th><th>Diagnosa</th><th>Terapi / tindak lanjut</th></tr></thead>
             <tbody>
             @forelse($kunjungans->take(20) as $k)
@@ -69,7 +69,7 @@
                 <tr><td colspan="5" class="py-1 text-slate-500">Belum ada kunjungan.</td></tr>
             @endforelse
             </tbody>
-        </table>
+        </table></div>
         @if($kunjungans->count() > 20)<p class="mt-1 text-xs text-slate-500">Menampilkan 20 dari {{ $kunjungans->count() }} kunjungan.</p>@endif
 
         <div class="mt-10 flex justify-end text-center">

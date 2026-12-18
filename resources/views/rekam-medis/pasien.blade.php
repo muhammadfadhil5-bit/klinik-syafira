@@ -1,7 +1,7 @@
 <x-layouts.app :title="'RME '.$pasien->nama">
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
         <a href="{{ route('rekam-medis.index') }}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> Rekam Medis</a>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
             @if(\App\Models\Outlet::aktif()->modul('satusehat') && auth()->user()->hasRole('perawat', 'bidan', 'dokter'))
             <a href="{{ route('ssrme.index', $pasien) }}" class="btn btn-secondary" title="SATUSEHAT Rekam Medis: riwayat pasien dari seluruh fasyankes (perlu persetujuan pasien)"><x-icon name="shield" class="size-4" /> RME Nasional</a>
         @endif
@@ -14,7 +14,7 @@
     <div class="card mb-6 p-5">
         <div class="flex flex-wrap items-center gap-5">
             <span class="grid size-14 place-items-center rounded-2xl bg-brand-50 text-xl font-extrabold text-brand-700">{{ mb_substr($pasien->nama, 0, 1) }}</span>
-            <div class="min-w-0 flex-1">
+            <div class="min-w-48 flex-1">
                 <h1 class="text-xl font-extrabold text-slate-800">{{ $pasien->nama }}</h1>
                 <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
                     <span>RM <b class="font-mono text-slate-700">{{ $pasien->no_rm }}</b></span>

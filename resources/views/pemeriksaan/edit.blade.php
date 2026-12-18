@@ -33,7 +33,7 @@
 
     <div class="card mb-6 flex flex-wrap items-center gap-5 p-5">
         <span class="rounded-2xl bg-{{ $kunjungan->poli->warna }}-50 px-4 py-3 font-mono text-2xl font-black text-{{ $kunjungan->poli->warna }}-700">{{ $kunjungan->kode_antrian }}</span>
-        <div class="min-w-0 flex-1">
+        <div class="min-w-48 flex-1">
             <div class="flex flex-wrap items-center gap-2"><h1 class="text-xl font-extrabold text-slate-800">{{ $p->nama }}</h1><x-status :k="$kunjungan" /></div>
             <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
                 <span>RM <b class="font-mono text-slate-700">{{ $p->no_rm }}</b></span>

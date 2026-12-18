@@ -68,8 +68,8 @@
                         <template x-if="pratinjau && !hapus"><img :src="pratinjau" alt="Logo" class="size-full object-contain"></template>
                         <template x-if="!pratinjau || hapus"><x-icon name="heart" class="size-6 text-slate-300" /></template>
                     </div>
-                    <div class="space-y-1.5">
-                        <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" class="block text-sm"
+                    <div class="min-w-0 space-y-1.5">
+                        <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" class="block w-full text-sm"
                                @change="const f = $event.target.files[0]; if (f) { pratinjau = URL.createObjectURL(f); hapus = false }">
                         @if($outlet->logo_path)
                             <label class="flex items-center gap-2 text-xs text-rose-600"><input type="hidden" name="hapus_logo" value="0"><input type="checkbox" name="hapus_logo" value="1" x-model="hapus" class="size-3.5 rounded border-slate-300"> Hapus logo</label>

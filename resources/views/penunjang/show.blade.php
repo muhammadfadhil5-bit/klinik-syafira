@@ -8,7 +8,7 @@
     <a href="{{ route('penunjang.index', $jenis) }}" class="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> {{ $judul }}</a>
 
     <div class="card mb-6 flex flex-wrap items-center gap-5 p-5">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-48 flex-1">
             <div class="flex flex-wrap items-center gap-2"><h1 class="text-xl font-extrabold text-slate-800">{{ $p->nama }}</h1><x-badge :color="$sc">{{ $sl }}</x-badge>@if($order->cito)<x-badge color="rose">CITO</x-badge>@endif</div>
             <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
                 <span>RM <b class="font-mono text-slate-700">{{ $p->no_rm }}</b></span>

@@ -30,3 +30,6 @@ Thumbs.db
 
 .env.sebelum-staging
 /.graph-indexer
+
+# Keluaran Claude: jangan pernah di-push
+/Claude outputs/

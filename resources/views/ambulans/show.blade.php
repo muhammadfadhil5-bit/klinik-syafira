@@ -6,7 +6,7 @@
     <a href="{{ route('ambulans.index') }}" class="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> Ambulans</a>
 
     <div class="card mb-6 flex flex-wrap items-center gap-4 p-5">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-48 flex-1">
             <div class="flex flex-wrap items-center gap-2">
                 <h1 class="text-xl font-extrabold text-slate-800">{{ $t->pasien->nama }}</h1>
                 <x-badge :color="$st[1]">{{ $st[0] }}</x-badge>

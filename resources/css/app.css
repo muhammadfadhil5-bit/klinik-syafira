@@ -54,6 +54,17 @@
     .nav-group { @apply mt-5 mb-1.5 px-3 text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-400; }
 }
 
+/* Layar HP: anak grid/flex boleh menyusut, supaya isi lebar digeser di dalam kotaknya dan tidak melebarkan halaman */
+@media (max-width: 639px) {
+    main :where(.grid > *, fieldset) { min-width: 0; }
+    main :where(select, input:not([type='checkbox'], [type='radio']), textarea):not(table *) { max-width: 100%; }
+    /* Isian di dalam tabel tetap cukup lebar untuk diketik; tabelnya yang digeser */
+    main table :where(input:not([type='checkbox'], [type='radio'], [type='hidden'])) { min-width: 4.5rem; }
+    main table select { min-width: 11rem; }
+    main :where(label):has(> select) { max-width: 100%; }
+    main :is(select.w-auto, input[type='file']) { max-width: calc(100vw - 5rem); }
+}
+
 @media print {
     .no-print { display: none !important; }
     body { background: white !important; }

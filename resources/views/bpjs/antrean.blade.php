@@ -11,7 +11,7 @@
                 <div class="flex flex-wrap items-center gap-2"><span class="text-slate-500">Base URL:</span>
                     <code class="rounded-lg bg-slate-100 px-2 py-1 font-mono text-xs" x-data x-ref="u">{{ $wsUrl }}</code>
                     <button type="button" class="btn btn-ghost btn-sm" onclick="navigator.clipboard.writeText(@js($wsUrl))">Salin</button></div>
-                <table class="w-full text-xs">
+                <div class="overflow-x-auto"><table class="w-full text-xs">
                     <tbody class="divide-y divide-slate-100">
                     @foreach([['GET', '/auth', 'Token (header x-username, x-password)'], ['GET', '/antrean/status/{kodepoli}/{tanggalperiksa}', 'Status antrean per dokter'],
                               ['POST', '/antrean', 'Ambil antrean'], ['GET', '/antrean/sisapeserta/{nomorkartu}/{kodepoli}/{tanggalperiksa}', 'Sisa antrean peserta'],
@@ -19,7 +19,7 @@
                         <tr><td class="w-14 py-1.5 font-mono font-bold text-brand-700">{{ $m }}</td><td class="py-1.5 font-mono">{{ $e }}</td><td class="py-1.5 text-slate-500">{{ $d }}</td></tr>
                     @endforeach
                     </tbody>
-                </table>
+                </table></div>
                 @unless($wsSiap)
                     <p class="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">Isi <code>JKN_WS_USERNAME</code> dan <code>JKN_WS_PASSWORD</code> di <code>.env</code>, lalu daftarkan base URL + kredensial tersebut ke BPJS. URL harus HTTPS dan dapat diakses dari internet.</p>
                 @endunless

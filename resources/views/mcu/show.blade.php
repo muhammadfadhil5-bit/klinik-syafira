@@ -19,7 +19,7 @@
     <a href="{{ route('mcu.index', ['tanggal' => $k->tanggal->toDateString()]) }}" class="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> Medical Check-up</a>
 
     <div class="card mb-6 flex flex-wrap items-center gap-4 p-5">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-48 flex-1">
             <div class="flex flex-wrap items-center gap-2">
                 <h1 class="text-xl font-extrabold text-slate-800">{{ $pasien->nama }}</h1>
                 @if($m->kategori)<x-badge :color="$m->kategoriWarna()">{{ $m->kategoriLabel() }}</x-badge>@endif

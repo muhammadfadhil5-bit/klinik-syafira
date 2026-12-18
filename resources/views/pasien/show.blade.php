@@ -1,7 +1,7 @@
 <x-layouts.app :title="$pasien->nama">
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
         <a href="{{ route('pasien.index') }}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800"><x-icon name="arrow-left" class="size-4" /> Data Pasien</a>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
             <a href="{{ route('pasien.kartu', $pasien) }}" target="_blank" class="btn btn-secondary"><x-icon name="printer" class="size-4" /> Kartu Pasien</a>
             @if(auth()->user()->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis'))<a href="{{ route('rekam-medis.pasien', $pasien) }}" class="btn btn-secondary"><x-icon name="file" class="size-4" /> Rekam Medis</a>@endif
             <a href="{{ route('pasien.edit', $pasien) }}" class="btn btn-secondary"><x-icon name="edit" class="size-4" /> Ubah</a>

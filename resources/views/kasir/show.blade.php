@@ -32,7 +32,7 @@
                 </div>
 
                 <div x-show="!edit">
-                    <table class="table">
+                    <div class="overflow-x-auto"><table class="table">
                         <thead><tr><th>Rincian</th><th class="text-center">Qty</th><th class="text-right">Harga</th><th class="text-right">Subtotal</th></tr></thead>
                         <tbody>
                             <tr><td>Jasa konsultasi — {{ $kunjungan->dokter->nama }}</td><td class="text-center">1</td><td class="text-right">{{ $rp($rincian['konsul']) }}</td><td class="text-right">{{ $rp($rincian['konsul']) }}</td></tr>
@@ -52,7 +52,7 @@
                             @endif
                         </tbody>
                         <tfoot><tr><td colspan="3" class="px-4 py-3 text-right font-bold">Subtotal</td><td class="px-4 py-3 text-right text-base font-extrabold text-slate-800">{{ $rp($rincian['subtotal']) }}</td></tr></tfoot>
-                    </table>
+                    </table></div>
                 </div>
 
                 <form method="POST" action="{{ route('kasir.revisi-tagihan', $kunjungan) }}" x-show="edit" @if(! $bukaRevisi) x-cloak @endif

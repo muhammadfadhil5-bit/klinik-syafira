@@ -261,7 +261,7 @@
                 <span x-show="belum > 0" x-cloak x-text="belum > 99 ? '99+' : belum" class="absolute -right-0.5 -top-0.5 grid min-w-[18px] place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-[18px] text-white"></span>
                 <span class="absolute bottom-1 right-1 size-2 rounded-full ring-2 ring-white" :class="terhubung ? 'bg-emerald-500' : 'bg-slate-300'" :title="terhubung ? 'Realtime tersambung' : 'Realtime tidak tersambung — notifikasi muncul saat halaman dimuat'"></span>
             </button>
-            <div x-show="buka" x-transition x-cloak class="absolute right-0 top-12 z-30 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-slate-200">
+            <div x-show="buka" x-transition x-cloak class="absolute right-0 top-12 z-30 w-[22rem] max-w-[calc(100vw-2rem)] max-sm:fixed max-sm:inset-x-3 max-sm:top-16 max-sm:w-auto max-sm:max-w-none overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-slate-200">
                 <div class="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
                     <span class="text-sm font-bold text-slate-800">Notifikasi</span>
                     <button type="button" x-show="belum > 0" @click="bacaSemua()" class="text-xs font-semibold text-brand-600">Tandai semua dibaca</button>
