@@ -11,7 +11,7 @@
         <div><label class="label">Lingkup</label>
             <select name="outlet" class="input w-auto">
                 <option value="">Outlet aktif ({{ \App\Models\Outlet::aktif()->kode }})</option>
-                <option value="semua" @selected(request('outlet') === 'semua')>Konsolidasi semua outlet</option>
+                <option value="semua" @selected(\App\Http\Controllers\Erp\ErpController::konsolidasi(request()))>Konsolidasi semua outlet</option>
             </select></div>
     @endif
     <button class="btn btn-primary">Tampilkan</button>

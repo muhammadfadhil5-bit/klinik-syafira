@@ -44,6 +44,9 @@
             </div>
         </div>
         @if($p->alergi_lengkap)<div class="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 ring-1 ring-rose-200"><x-icon name="alert" class="size-4" /> Alergi: {{ $p->alergi_lengkap }}</div>@endif
+        @if(\App\Models\Outlet::aktif()->modul('satusehat') && auth()->user()->hasRole('perawat', 'bidan', 'dokter'))
+            <a href="{{ route('ssrme.index', [$p, 'kunjungan' => $kunjungan->id]) }}" class="btn btn-secondary" title="SATUSEHAT Rekam Medis: riwayat pasien dari seluruh fasyankes (perlu persetujuan pasien)"><x-icon name="shield" class="size-4" /> RME Nasional</a>
+        @endif
     </div>
 
     @if($s = $kunjungan->skrining)

@@ -14,8 +14,9 @@ use Illuminate\Support\Str;
  */
 class SatuSehatClient
 {
-    /** @var callable(string $method, string $url, array $headers, ?string $body, bool $form): array{0:int,1:string} */
+    /** @var callable(string, string, array, ?string, bool): array{0:int,1:string} */
     private $transport;
+
     private ?int $rawatInapId = null;
 
     public function __construct(private array $cfg, ?callable $transport = null)
@@ -24,15 +25,39 @@ class SatuSehatClient
     }
 
     /** Request berikutnya dicatat di log sebagai bagian episode rawat inap ini. */
-    public function konteksRawatInap(?int $id): static { $this->rawatInapId = $id; return $this; }
+    public function konteksRawatInap(?int $id): static
+    {
+        $this->rawatInapId = $id;
 
-    public function mode(): string { return $this->cfg['mode'] ?? 'simulasi'; }
-    public function simulasi(): bool { return $this->mode() === 'simulasi'; }
-    public function orgId(): string { return (string) ($this->cfg['org_id'] ?? ''); }
+        return $this;
+    }
+
+    public function mode(): string
+    {
+        return $this->cfg['mode'] ?? 'simulasi';
+    }
+
+    public function simulasi(): bool
+    {
+        return $this->mode() === 'simulasi';
+    }
+
+    public function orgId(): string
+    {
+        return (string) ($this->cfg['org_id'] ?? '');
+    }
 
     public function baseUrl(): string
     {
         return rtrim($this->mode() === 'prod' ? $this->cfg['base_url_prod'] : $this->cfg['base_url_staging'], '/');
+    }
+
+    /** URL dasar API non-FHIR: "ssrme" atau "kfa", sesuai mode. */
+    public function apiUrl(string $layanan): string
+    {
+        $mode = $this->mode() === 'prod' ? 'prod' : 'staging';
+
+        return rtrim((string) ($this->cfg[$layanan.'_url_'.$mode] ?? config("satusehat.{$layanan}_url_{$mode}")), '/');
     }
 
     public function authUrl(): string
@@ -51,8 +76,12 @@ class SatuSehatClient
             throw new SatuSehatException('Kredensial SATUSEHAT belum lengkap. Isi SATUSEHAT_ORG_ID, SATUSEHAT_CLIENT_ID, dan SATUSEHAT_CLIENT_SECRET di file .env.');
         }
         $key = 'satusehat_token_'.$this->mode().'_'.md5($this->cfg['client_id']);
-        if ($refresh) Cache::forget($key);
-        if ($t = Cache::get($key)) return $t;
+        if ($refresh) {
+            Cache::forget($key);
+        }
+        if ($t = Cache::get($key)) {
+            return $t;
+        }
 
         $start = microtime(true);
         $url = $this->authUrl().'/accesstoken?grant_type=client_credentials';
@@ -76,9 +105,20 @@ class SatuSehatClient
         return $json['access_token'];
     }
 
-    public function get(string $path, ?int $kunjunganId = null): SatuSehatResponse { return $this->request('GET', $path, null, $kunjunganId); }
-    public function post(string $path, array $body, ?int $kunjunganId = null): SatuSehatResponse { return $this->request('POST', $path, $body, $kunjunganId); }
-    public function put(string $path, array $body, ?int $kunjunganId = null): SatuSehatResponse { return $this->request('PUT', $path, $body, $kunjunganId); }
+    public function get(string $path, ?int $kunjunganId = null): SatuSehatResponse
+    {
+        return $this->request('GET', $path, null, $kunjunganId);
+    }
+
+    public function post(string $path, array $body, ?int $kunjunganId = null): SatuSehatResponse
+    {
+        return $this->request('POST', $path, $body, $kunjunganId);
+    }
+
+    public function put(string $path, array $body, ?int $kunjunganId = null): SatuSehatResponse
+    {
+        return $this->request('PUT', $path, $body, $kunjunganId);
+    }
 
     /** Zat aktif obat (kode KFA 91…) yang namanya cocok, diambil dari produk KFA. */
     public function zatAktifKfa(string $q): array
@@ -126,26 +166,40 @@ class SatuSehatClient
 
     public function request(string $method, string $path, ?array $body = null, ?int $kunjunganId = null, bool $retry = true): SatuSehatResponse
     {
-        $token = $this->token();
         $path = ltrim($path, '/');
+
+        return $this->requestUrl($method, $this->baseUrl().'/'.$path, $path, $body, $kunjunganId, $retry);
+    }
+
+    /**
+     * Permintaan ke URL penuh (FHIR, SSRME, KFA). $label = endpoint yang dicatat di log.
+     * $sensitif: kunci JSON berisi URL rahasia (mis. shlinkUrl) yang disamarkan di log; access token tidak pernah dicatat.
+     *
+     * @param  list<string>  $sensitif
+     */
+    public function requestUrl(string $method, string $url, string $label, ?array $body = null, ?int $kunjunganId = null, bool $retry = true, array $sensitif = []): SatuSehatResponse
+    {
+        $token = $this->token();
         $payload = $body === null ? null : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $start = microtime(true);
 
         try {
-            [$status, $raw] = ($this->transport)($method, $this->baseUrl().'/'.$path,
+            [$status, $raw] = ($this->transport)($method, $url,
                 ['Authorization' => 'Bearer '.$token, 'Accept' => 'application/json', 'Content-Type' => 'application/json'], $payload, false);
         } catch (ConnectionException $e) {
-            $this->log($method, $path, $payload, null, 'Koneksi gagal: '.$e->getMessage(), null, $start, $kunjunganId);
+            $this->log($method, $label, $payload, null, 'Koneksi gagal: '.$e->getMessage(), null, $start, $kunjunganId);
             throw new SatuSehatException('Tidak dapat terhubung ke server SATUSEHAT.', 0, $e);
         }
 
         if ($status === 401 && $retry) {
             $this->token(true);
-            return $this->request($method, $path, $body, $kunjunganId, false);
+
+            return $this->requestUrl($method, $url, $label, $body, $kunjunganId, false, $sensitif);
         }
 
         $res = new SatuSehatResponse((int) $status, json_decode($raw, true), $raw);
-        $this->log($method, $path, $payload, $res->http, $res->ok() ? ($res->data['resourceType'] ?? 'OK') : $res->error(), $raw, $start, $kunjunganId);
+        $catat = $sensitif ? (string) preg_replace('/"('.implode('|', array_map('preg_quote', $sensitif)).')"\s*:\s*"[^"]*"/', '"$1":"[disamarkan]"', $raw) : $raw;
+        $this->log($method, $label, $payload, $res->http, $res->ok() ? ($res->data['resourceType'] ?? $res->data['message'] ?? 'OK') : $res->error(), $catat, $start, $kunjunganId);
 
         return $res;
     }

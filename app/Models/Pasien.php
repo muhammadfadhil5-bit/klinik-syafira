@@ -33,6 +33,11 @@ class Pasien extends Model
         return $this->belongsTo(Penjamin::class);
     }
 
+    public function ssrmeAkses()
+    {
+        return $this->hasMany(SsrmeAkses::class)->latest('id');
+    }
+
     public function odontogramTerakhir()
     {
         return $this->hasOne(Odontogram::class)->latestOfMany();

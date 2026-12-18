@@ -25,6 +25,9 @@
             <div class="mt-1 text-sm"><b>Keluhan:</b> {{ $kunjungan->keluhan }}</div>
             @if($p->alergi_lengkap)<div class="mt-1 text-xs font-semibold text-rose-700">⚠ Alergi: {{ $p->alergi_lengkap }}</div>@endif
         </div>
+        @if(\App\Models\Outlet::aktif()->modul('satusehat') && auth()->user()->hasRole('perawat', 'bidan', 'dokter'))
+            <a href="{{ route('ssrme.index', [$p, 'kunjungan' => $kunjungan->id]) }}" class="btn btn-secondary" title="SATUSEHAT Rekam Medis: riwayat pasien dari seluruh fasyankes (perlu persetujuan pasien)"><x-icon name="shield" class="size-4" /> RME Nasional</a>
+        @endif
     </div>
 
     <form method="POST" action="{{ route('igd.triase.simpan', $kunjungan) }}" class="grid gap-6 xl:grid-cols-3"

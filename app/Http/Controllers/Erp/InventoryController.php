@@ -156,7 +156,7 @@ class InventoryController extends ErpController
     public function transferIndex(Request $request)
     {
         $aktif = Outlet::aktif();
-        $semua = $request->query('outlet') === 'semua' && $request->user()->bisaKonsolidasi();
+        $semua = self::konsolidasi($request);
         $transfers = TransferStok::with(['outletAsal', 'outletTujuan', 'pengirim', 'penerima'])->withCount('items')
             ->when(! $semua, fn ($q) => $q->where(fn ($w) => $w->where('outlet_asal_id', $aktif->id)->orWhere('outlet_tujuan_id', $aktif->id)))
             ->when($semua, function ($q) use ($request) {

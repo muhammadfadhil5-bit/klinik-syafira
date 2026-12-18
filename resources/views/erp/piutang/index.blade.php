@@ -15,7 +15,7 @@
                 <td class="text-right">{{ rp($p->tagihan) }}</td><td class="text-right">{{ rp($p->diterima) }}</td><td class="text-right">{{ rp($p->selisih) }}</td>
                 <td class="text-right font-bold">{{ rp($p->saldo) }}</td>
                 <td class="text-right">{{ rp($p->umur0) }}</td><td class="text-right text-amber-700">{{ rp($p->umur30) }}</td><td class="text-right text-rose-600">{{ rp($p->umur60) }}</td>
-                <td class="text-right">@if(! request('outlet'))<a href="{{ route('erp.piutang.show', $p) }}" class="btn btn-secondary btn-sm">Rincian</a>@endif</td></tr>
+                <td class="text-right">@if(! \App\Http\Controllers\Erp\ErpController::konsolidasi(request()))<a href="{{ route('erp.piutang.show', $p) }}" class="btn btn-secondary btn-sm">Rincian</a>@endif</td></tr>
         @empty
             <tr><td colspan="9"><x-empty icon="shield" text="Tidak ada piutang penjamin." /></td></tr>
         @endforelse

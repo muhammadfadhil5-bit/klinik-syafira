@@ -1,5 +1,5 @@
-<x-layouts.app title="Pendaftaran" :hideErrors="true">
-    <x-page-header title="Pendaftaran Pasien" subtitle="Cari pasien lama atau registrasi pasien baru, lalu pilih poli tujuan." />
+<x-layouts.app title="Rawat Jalan" :hideErrors="true">
+    <x-page-header title="Pendaftaran Rawat Jalan" subtitle="Cari pasien lama atau registrasi pasien baru, lalu pilih poli tujuan." />
 
     <div class="grid gap-6 xl:grid-cols-5">
         {{-- Form pendaftaran --}}

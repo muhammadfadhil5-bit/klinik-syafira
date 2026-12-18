@@ -284,12 +284,16 @@ class ErpTest extends TestCase
             ->assertOk()
             ->assertSee('Inventory & Gudang')
             ->assertSee('Stok Opname')
-            ->assertSee('Transfer Antar-Outlet')
+            ->assertDontSee('Transfer Antar-Outlet')
             ->assertSee('Permintaan Beli (PR)')
             ->assertSee('Rantai Pasok')
             ->assertDontSee('Dashboard Eksekutif')
             ->assertDontSee('Hutang Supplier')
             ->assertDontSee('Keuangan & Akuntansi');
+
+        // Transfer antar-outlet baru muncul bila ada lebih dari satu outlet aktif
+        Outlet::create(['kode' => 'B', 'nama' => 'Outlet B']);
+        $this->actingAs($this->user('inventory'))->get('/erp/inventory')->assertOk()->assertSee('Transfer Antar-Outlet');
 
         $this->actingAs($this->user('purchasing'))->get('/erp/pr')
             ->assertOk()

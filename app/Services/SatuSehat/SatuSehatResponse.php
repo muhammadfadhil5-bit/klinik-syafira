@@ -6,15 +6,27 @@ class SatuSehatResponse
 {
     public function __construct(public int $http, public ?array $data, public string $raw) {}
 
-    public function ok(): bool { return $this->http >= 200 && $this->http < 300; }
+    public function ok(): bool
+    {
+        return $this->http >= 200 && $this->http < 300 && ($this->data['success'] ?? true) !== false;
+    }
 
-    public function id(): ?string { return $this->data['id'] ?? null; }
+    public function id(): ?string
+    {
+        return $this->data['id'] ?? null;
+    }
 
     /** Pesan galat dari OperationOutcome FHIR. */
     public function error(): string
     {
         $issues = collect($this->data['issue'] ?? [])->map(fn ($i) => $i['details']['text'] ?? $i['diagnostics'] ?? $i['code'] ?? null)->filter();
-        return $issues->isNotEmpty() ? $issues->join('; ') : ($this->data['message'] ?? 'HTTP '.$this->http);
+        if ($issues->isNotEmpty()) {
+            return $issues->join('; ');
+        }
+        // Format API SSRME: {message}, {data: "wrong organization"}, atau {fault: {faultstring}}
+        $pesan = $this->data['message'] ?? (is_string($this->data['data'] ?? null) ? $this->data['data'] : null) ?? $this->data['fault']['faultstring'] ?? null;
+
+        return $pesan !== null ? trim((string) $pesan) : 'HTTP '.$this->http;
     }
 
     /** Daftar resource dari Bundle searchset. */

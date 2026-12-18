@@ -38,12 +38,41 @@
     <div class="flex items-center justify-center p-6 sm:p-12">
         <div class="w-full max-w-sm">
             <div class="mb-8 lg:hidden"><x-logo /></div>
+            @php
+                $pilihCabang = $cabangs->count() > 1;
+                $cabangAktif = $cabangs->firstWhere('kode', $cabangDipilih);
+            @endphp
             <h2 class="text-2xl font-extrabold tracking-tight text-slate-800">Selamat datang</h2>
-            <p class="mt-1.5 text-sm text-slate-500">Masuk dengan akun yang telah terdaftar.</p>
+            <p class="mt-1.5 text-sm text-slate-500">
+                @if($cabangDipilih === 'pusat')
+                    Masuk ke <b class="text-slate-700">Pusat · Manajemen</b> (gabungan semua cabang).
+                @elseif($cabangAktif)
+                    Masuk ke cabang <b class="text-slate-700">{{ $cabangAktif->kode }} · {{ $cabangAktif->nama }}</b>.
+                @else
+                    Masuk dengan akun yang telah terdaftar.
+                @endif
+            </p>
 
             <form method="POST" action="{{ url('/login') }}" class="mt-8 space-y-4" x-data="{ show: false }">
                 @csrf
-                <x-field name="login" label="Username atau email" required autofocus autocomplete="username" placeholder="mis. admin" />
+                @if($pilihCabang)
+                    <div>
+                        <label class="label" for="cabang">Cabang <span class="text-rose-500">*</span></label>
+                        <select id="cabang" name="cabang" required class="input @error('cabang') input-error @enderror"
+                                @change="window.location = @js(url('login')) + '/' + $event.target.value.toLowerCase()">
+                            <option value="" disabled @selected(! $cabangDipilih)>— Pilih cabang tempat Anda bertugas —</option>
+                            @foreach($cabangs as $c)
+                                <option value="{{ $c->kode }}" @selected($cabangDipilih === $c->kode)>Cabang {{ $c->kode }} · {{ $c->nama }}</option>
+                            @endforeach
+                            <option value="pusat" @selected($cabangDipilih === 'pusat')>Pusat · Manajemen (admin / owner)</option>
+                        </select>
+                        @error('cabang')<p class="error">{{ $message }}</p>@enderror
+                        @if($cabangDipilih && $cabangDipilih !== 'pusat')
+                            <p class="mt-1 text-[11px] text-slate-400">Alamat khusus cabang ini: <span class="font-mono">{{ route('login.cabang', strtolower($cabangDipilih)) }}</span></p>
+                        @endif
+                    </div>
+                @endif
+                <x-field name="login" label="Username atau email" required :autofocus="! $pilihCabang || filled($cabangDipilih)" autocomplete="username" placeholder="mis. admin" />
                 <div>
                     <label class="label" for="pw">Password <span class="text-rose-500">*</span></label>
                     <div class="relative">

@@ -28,6 +28,9 @@ class SatuSehatSimulator
             return [401, $this->outcome('Token tidak valid', 'login')];
         }
 
+        if (str_contains($url, '/ssrme/')) {
+            return $this->ssrme(Str::afterLast(Str::before($url, '?'), '/'), $body ? (array) json_decode($body, true) : []);
+        }
         if (str_contains($url, '/kfa-v2/')) {
             return [200, json_encode(['items' => ['data' => [['active_ingredients' => [['kfa_code' => '91000237', 'zat_aktif' => 'Amoxicillin']]]]]])];
         }
@@ -43,6 +46,10 @@ class SatuSehatSimulator
                 return [200, json_encode(['resourceType' => 'Bundle', 'type' => 'searchset', 'total' => 0, 'entry' => []])];
             }
             $id = ($resource === 'Patient' ? 'P' : 'N').str_pad((string) (crc32($resource.$nik) % 100000000000), 11, '0', STR_PAD_LEFT);
+            if ($resource === 'Practitioner' && str_ends_with($nik, '55')) {
+                // Seperti sandbox: sebagian nakes ber-id UUID (36 karakter), bukan IHS Number pendek
+                $id = substr(Str::uuid()->toString(), 0, 35).'a';
+            }
 
             return [200, json_encode(['resourceType' => 'Bundle', 'type' => 'searchset', 'total' => 1, 'entry' => [[
                 'resource' => ['resourceType' => $resource, 'id' => $id, 'identifier' => [['system' => 'https://fhir.kemkes.go.id/id/nik', 'value' => $nik]]],
@@ -148,5 +155,43 @@ class SatuSehatSimulator
     private function outcome(string $text, string $code = 'invalid'): string
     {
         return json_encode(['resourceType' => 'OperationOutcome', 'issue' => [['severity' => 'error', 'code' => $code, 'details' => ['text' => $text]]]]);
+    }
+
+    /**
+     * Tiruan SSRME (Juknis v2.0). Aturan uji: Patient ID berakhiran "9" = belum menyetujui (SHLink 403 CONSENT_REQUIRED)
+     * kecuali akses darurat; Practitioner ID berakhiran "0" = tidak terdaftar di organisasi.
+     *
+     * @param  array<string, mixed>  $d
+     * @return array{0:int,1:string}
+     */
+    private function ssrme(string $endpoint, array $d): array
+    {
+        $rid = 'sim-'.Str::random(10);
+        foreach (['patient_id', 'patient_name', 'practitioner_id', 'practitioner_name', 'organization_id', 'organization_name'] as $k) {
+            if (blank($d[$k] ?? null)) {
+                return [400, json_encode(['success' => false, 'code' => 400, 'message' => "$k wajib diisi", 'request_id' => $rid])];
+            }
+        }
+        if ($d['organization_id'] !== $this->cfg['org_id']) {
+            return [400, json_encode(['success' => false, 'code' => 400, 'data' => 'wrong organization'])];
+        }
+        if (str_ends_with($d['practitioner_id'], '0')) {
+            return [400, json_encode(['success' => false, 'code' => 400, 'message' => "practitioner dengan ID {$d['practitioner_id']} tidak terdaftar sebagai organization dengan ID {$d['organization_id']}", 'request_id' => $rid])];
+        }
+        $darurat = ($d['type_medical_summary'] ?? null) === 'EMERGENCY';
+        $id = (string) Str::uuid();
+
+        return match ($endpoint) {
+            'chl' => [200, json_encode(['success' => true, 'code' => 200, 'message' => 'consent verification link created', 'data' => [
+                'shlinkId' => $id, 'verificationUrl' => 'https://satusehat.kemkes.go.id/simulasi/consent/'.$id, 'expiredAt' => now()->addMinutes(30)->toIso8601String(),
+            ], 'request_id' => $rid])],
+            'shl' => ! $darurat && str_ends_with($d['patient_id'], '9')
+                ? [403, json_encode(['success' => false, 'code' => 403, 'message' => 'consent required', 'data' => ['code' => 'CONSENT_REQUIRED'], 'request_id' => $rid])]
+                : [200, json_encode(['success' => true, 'code' => 200, 'message' => 'national medical record created', 'data' => [
+                    'consentId' => $id, 'expiredAt' => now()->addMinutes(15)->toIso8601String(), 'partial' => false,
+                    'shlinkUrl' => 'https://satusehat.kemkes.go.id/simulasi/rekammedis/'.$id, 'warnings' => [],
+                ], 'request_id' => $rid])],
+            default => [404, json_encode(['success' => false, 'code' => 404, 'message' => 'endpoint tidak dikenal'])],
+        };
     }
 }
