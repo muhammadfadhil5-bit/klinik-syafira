@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\HasGlobalId;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -256,6 +257,18 @@ class Outlet extends Model
     public function logoUrl(): ?string
     {
         return $this->logo_path ? route('outlet.logo', ['outlet' => $this->uuid, 'v' => $this->updated_at?->timestamp]) : null;
+    }
+
+    /** Logo berbentuk memanjang (sudah memuat nama klinik) ditampilkan utuh, bukan dalam kotak. */
+    public function logoMelebar(): bool
+    {
+        $disk = Storage::disk('local');
+        if (! $this->logo_path || ! $disk->exists($this->logo_path)) {
+            return false;
+        }
+        $ukuran = @getimagesize($disk->path($this->logo_path));
+
+        return $ukuran && $ukuran[0] > $ukuran[1] * 1.6;
     }
 
     /** Awalan nomor dokumen, mis. "REG-A-". */

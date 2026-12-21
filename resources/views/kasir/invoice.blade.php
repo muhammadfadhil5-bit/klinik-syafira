@@ -3,7 +3,7 @@
     <div class="mx-auto my-6 max-w-2xl bg-white p-10 shadow print:my-0 print:p-0 print:shadow-none">
         <div class="flex items-start justify-between">
             <div class="flex items-center gap-3">
-                @if($klinik['logo'])<img src="{{ $klinik['logo'] }}" alt="Logo" class="size-12 shrink-0 object-contain">@endif
+                @if($klinik['logo'])<img src="{{ $klinik['logo'] }}" alt="Logo" class="h-12 w-auto max-w-44 shrink-0 object-contain">@endif
                 <div>
                     <div class="flex items-center gap-2 text-lg font-extrabold text-brand-700">@unless($klinik['logo'])<x-icon name="heart" class="size-5" />@endunless {{ $klinik['nama'] }}</div>
                     <div class="text-xs text-slate-500">{{ $klinik['alamat'] }}<br>{{ $klinik['telepon'] }}</div>

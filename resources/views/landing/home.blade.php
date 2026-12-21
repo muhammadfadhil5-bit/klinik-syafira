@@ -12,7 +12,7 @@
     <script type="application/json" data-landing>@json($dataJs)</script>
 
     <div class="order-1 relative h-[50svh] min-h-[300px] mt-[4.5rem] lg:mt-0 lg:absolute lg:inset-0 lg:h-auto {{ $isPharmacy ? 'hidden' : '' }}" data-hero-3d>
-        <img src="/3d/klinik-poster.jpg" alt="" aria-hidden="true" fetchpriority="high" decoding="async" data-poster
+        <img src="{{ asset('3d/klinik-poster.jpg') }}" alt="" aria-hidden="true" fetchpriority="high" decoding="async" data-poster
              class="absolute inset-0 size-full object-cover object-[78%_50%] lg:object-contain lg:object-center transition-opacity duration-700">
                 <canvas data-kanvas class="absolute inset-0 size-full transition-opacity duration-700 opacity-0" aria-hidden="true"></canvas>
         <ol class="sr-only" aria-label="Langkah alur pelayanan">
@@ -111,36 +111,56 @@
 {{-- 5. Dokter kami --}}
 <section id="dokter" class="bg-base-100 border-y border-base-300 scroll-mt-20">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
-        @php $poliCount = $dokter->countBy('poli'); @endphp
         <div class="text-center">
             <h2 class="text-[1.75rem] sm:text-3xl font-extrabold tracking-tight">Dokter kami</h2>
-            <p class="text-base-content/70 mt-1.5">Lihat jam praktik dan pilih dokter yang sesuai.</p>
+            <p class="text-base-content/70 mt-1.5">Lihat jadwal praktik, lalu klik nama untuk membuat janji.</p>
         </div>
-        {{-- Di ponsel chip digeser menyamping supaya tidak menumpuk. --}}
-        <div class="flex gap-2 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:justify-center -mx-4 px-4 sm:mx-0 sm:px-0 mt-6 pb-1" role="group" aria-label="Saring dokter berdasarkan poli">
-            <button type="button" class="btn btn-sm h-10 shrink-0 rounded-full px-4 aria-[pressed=false]:bg-base-100" data-filter-dokter="">Semua ({{ $dokter->count() }})</button>
-            @foreach($poliCount as $poli => $n)<button type="button" class="btn btn-sm h-10 shrink-0 rounded-full px-4 aria-[pressed=false]:bg-base-100" data-filter-dokter="{{ $poli }}">{{ $poli }} ({{ $n }})</button>@endforeach
-        </div>
-        <div class="flex flex-wrap justify-center gap-3 sm:gap-5 mt-6 sm:mt-8">
-            @forelse($dokter as $d)
-                <article class="kartu-angkat flex flex-col w-full sm:w-[calc(50%-0.625rem)] lg:w-[calc(33.333%-0.834rem)] rounded-3xl border border-base-300 bg-base-100 p-4 sm:p-5 shadow-sm muncul" data-kartu-dokter="{{ $d['poli'] }}">
-                    <div class="flex items-center gap-3.5">
-                        <span class="size-14 rounded-2xl bg-gradient-to-br from-brand-600 to-brand-800 text-white text-lg font-extrabold grid place-items-center shrink-0" aria-hidden="true">{{ $d['initials'] ?: 'D' }}</span>
-                        <div class="min-w-0">
-                            <h3 class="font-extrabold leading-snug">{{ $d['name'] }}</h3>
-                            <span class="inline-block mt-1 rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-bold text-primary">{{ $d['poli'] }}</span>
-                        </div>
-                    </div>
-                    <dl class="mt-4 mb-4 space-y-2 rounded-2xl bg-base-200 p-3.5 text-sm">
-                        <div class="flex items-start gap-2.5"><dt class="text-primary mt-0.5"><x-icon name="home" class="size-4" /><span class="sr-only">Klinik</span></dt><dd>{{ $d['klinik'] }}</dd></div>
-                        <div class="flex items-start gap-2.5"><dt class="text-primary mt-0.5"><x-icon name="clock" class="size-4" /><span class="sr-only">Jam praktik</span></dt><dd class="font-semibold">{{ $d['jam'] ?: 'Jam praktik belum tercantum' }}</dd></div>
-                    </dl>
-                    <a href="{{ route('booking.form', $d['kode']) }}?poli_id={{ $d['poli_id'] }}" class="btn btn-primary btn-block h-11 rounded-full mt-auto">Buat janji <x-icon name="chevron-right" class="size-4" /></a>
-                </article>
-            @empty
-                <p class="text-base-content/70">Belum ada dokter terdaftar.</p>
-            @endforelse
-        </div>
+        @php
+            $urutan = ['Dokter Umum' => 0, 'Dokter Gigi' => 1, 'Kebidanan' => 2];
+            $kelompok = $dokter->groupBy('kelompok')->sortBy(fn ($baris, $judul) => $urutan[$judul] ?? 3);
+        @endphp
+        @forelse($kelompok as $judul => $baris)
+            <div class="mt-8 sm:mt-10 muncul">
+                <h3 class="flex items-center gap-3 text-xl sm:text-2xl font-extrabold tracking-tight">
+                    <span class="grid place-items-center size-11 rounded-2xl bg-brand-50 text-primary" aria-hidden="true"><x-icon :name="match (true) {
+                        str_contains($judul, 'Gigi') => 'tooth',
+                        $judul === 'Kebidanan' => 'heart',
+                        str_contains($judul, 'Anak') => 'baby',
+                        str_contains($judul, 'Dalam') => 'activity',
+                        default => 'stethoscope',
+                    }" class="size-5" /></span>
+                    {{ $judul }}
+                </h3>
+                <p class="mt-2 text-xs text-base-content/60 lg:hidden">Geser tabel ke samping untuk melihat hari lain.</p>
+                <div class="mt-3 overflow-x-auto rounded-3xl border border-base-300 shadow-sm">
+                    <table class="w-full min-w-[58rem] text-sm">
+                        <thead class="bg-brand-700 text-white">
+                            <tr>
+                                <th scope="col" class="sticky left-0 z-10 bg-brand-700 px-4 py-4 text-left font-bold">Nama</th>
+                                @foreach(\App\Models\Dokter::HARI as $hari)<th scope="col" class="px-2 py-4 text-center font-bold">{{ $hari }}</th>@endforeach
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($baris as $d)
+                                <tr class="group border-t border-base-300 even:bg-base-200">
+                                    <th scope="row" class="sticky left-0 z-10 bg-base-100 group-even:bg-base-200 px-4 py-4 text-left font-bold">
+                                        <a href="{{ route('booking.form', $d['kode']) }}?poli_id={{ $d['poli_id'] }}" class="link link-hover">{{ $d['name'] }}</a>
+                                        @if($klinik->count() > 1)<span class="block text-xs font-normal text-base-content/60">{{ $d['klinik'] }}</span>@endif
+                                    </th>
+                                    @if(array_filter($d['jadwal']))
+                                        @foreach($d['jadwal'] as $isi)<td class="px-2 py-4 text-center text-base-content/80">{{ $isi ?: '—' }}</td>@endforeach
+                                    @else
+                                        <td colspan="{{ count($d['jadwal']) }}" class="px-2 py-4 text-center text-base-content/60">{{ $d['jam'] ? 'Jam praktik '.$d['jam'].' (jadwal per hari belum diisi)' : 'Jadwal belum diisi' }}</td>
+                                    @endif
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @empty
+            <p class="mt-6 text-center text-base-content/70">Belum ada dokter terdaftar.</p>
+        @endforelse
     </div>
 </section>
 

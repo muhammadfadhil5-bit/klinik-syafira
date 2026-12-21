@@ -114,6 +114,8 @@ class LandingController extends Controller
             $dokter = Dokter::active()->with('poli')->orderBy('nama')->get()->map(fn (Dokter $d) => [
                 'name' => $d->nama, 'poli' => $d->poli?->nama ?? 'Poli Umum', 'jam' => (string) $d->jam_praktek,
                 'initials' => $this->inisial($d->nama), 'poli_id' => $d->poli_id,
+                'kelompok' => $this->kelompokDokter($d),
+                'jadwal' => collect(Dokter::HARI)->map(fn (string $label, string $hari) => (string) $d->{"jadwal_$hari"})->all(),
             ])->values();
             $jam = 'Buka '.$outlet->setelan('jam_buka', '08:00').'–'.$outlet->setelan('jam_tutup', '21:00');
 
@@ -183,6 +185,19 @@ class LandingController extends Controller
             ->filter(fn (string $label, string $kode) => $outlet->punyaLayanan($kode))->values();
 
         return $bagian->isEmpty() ? 'Klinik' : ucfirst($bagian->count() > 1 ? $bagian->slice(0, -1)->implode(', ').' dan '.$bagian->last() : $bagian->first());
+    }
+
+    /** Judul tabel jadwal tempat dokter/bidan ditampilkan. */
+    private function kelompokDokter(Dokter $dokter): string
+    {
+        $poli = $dokter->poli?->nama ?? 'Poli Umum';
+
+        return match (true) {
+            (bool) preg_match('/^(bidan|bdn)\b/i', $dokter->nama) => 'Kebidanan',
+            (bool) preg_match('/^drg\b/i', $dokter->nama) => 'Dokter Gigi',
+            $poli === 'Poli Umum' => 'Dokter Umum',
+            default => $poli,
+        };
     }
 
     private function inisial(string $nama): string

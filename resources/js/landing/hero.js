@@ -120,7 +120,8 @@ export function mulaiHero(el, data, { saatPilihApotek }) {
 
   function tampilkan() {
     const t = TUR[langkah];
-    $('[data-kicker]').textContent = t.id === 'ikhtisar' ? klinik?.nama ?? '' : t.kicker;
+    // Nama klinik hanya di bagian pembuka; bagian lain tanpa label di atas judul
+    $('[data-kicker]').textContent = t.id === 'ikhtisar' ? klinik?.nama ?? '' : '';
     $('[data-judul]').textContent = t.judul;
     $('[data-aksen]').textContent = t.aksen;
     $('[data-teks]').textContent = t.teks;

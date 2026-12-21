@@ -71,6 +71,8 @@ class MasterController extends Controller
                     ['name' => 'nik', 'label' => 'NIK', 'rules' => 'nullable|digits:16', 'list' => false, 'hint' => 'Wajib untuk SATUSEHAT (Practitioner)'],
                     ['name' => 'kd_dokter_bpjs', 'label' => 'Kode Dokter BPJS', 'rules' => 'nullable|string|max:20', 'list' => false],
                     ['name' => 'jam_praktek', 'label' => 'Jam Praktek', 'rules' => ['nullable', 'regex:/^\d{2}:\d{2}-\d{2}:\d{2}$/'], 'hint' => 'Format 08:00-14:00 (untuk Mobile JKN)'],
+                    ...array_map(fn (string $k, string $hari) => ['name' => "jadwal_$k", 'label' => "Jadwal $hari", 'rules' => 'nullable|string|max:30', 'list' => false, 'hint' => 'Tampil di halaman depan, mis. 16:00-23:55'],
+                        array_keys(Dokter::HARI), Dokter::HARI),
                     ['name' => 'kuota_harian', 'label' => 'Kuota / hari', 'type' => 'money', 'rules' => 'required|integer|min:1|max:500', 'list' => false],
                     ['name' => 'telepon', 'label' => 'Telepon', 'rules' => 'nullable|string|max:20'],
                     ['name' => 'tarif_konsul', 'label' => 'Tarif Konsultasi', 'type' => 'money', 'rules' => 'required|numeric|min:0'],

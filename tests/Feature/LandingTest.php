@@ -25,6 +25,14 @@ class LandingTest extends TestCase
 
     private Dokter $dokter;
 
+    public function test_jadwal_dokter_tampil_per_hari_dan_kelompok(): void
+    {
+        $this->dokter->update(['jadwal_senin' => '16:05-23:55']);
+        Dokter::create(['poli_id' => $this->poli->id, 'nama' => 'Bdn. Uji', 'tarif_konsul' => 0, 'jadwal_minggu' => 'Siaga 24 jam']);
+
+        $this->get('/')->assertOk()->assertSeeInOrder(['Dokter Umum', 'Libur Nasional', 'dr. Uji Landing', '16:05-23:55', 'Kebidanan', 'Bdn. Uji', 'Siaga 24 jam']);
+    }
+
     private Penjamin $umum;
 
     protected function setUp(): void

@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light">
     <meta name="description" content="@yield('description', 'Klinik Syafira: lihat layanan, jadwal dokter, dan antrean, lalu booking kunjungan tanpa membuat akun.')">
     <title>@yield('title', 'Klinik Syafira')</title>
-    <link rel="preload" as="image" href="/3d/klinik-poster.jpg" fetchpriority="high">
+    <link rel="preload" as="image" href="{{ asset('3d/klinik-poster.jpg') }}" fetchpriority="high">
     @fonts
     @vite(['resources/css/landing.css', 'resources/js/landing/app.js'])
 </head>
@@ -16,7 +16,11 @@
 @php $home = route('landing'); $onHome = request()->routeIs('landing'); $links = ['antrean' => 'Antrean', 'dokter' => 'Dokter', 'faq' => 'Bantuan']; @endphp
 <header class="fixed top-3 inset-x-0 z-40 px-3 sm:px-6">
     <div class="max-w-6xl mx-auto h-16 pl-3 sm:pl-4 pr-2 sm:pr-3 bg-base-100/95 backdrop-blur border border-brand-100 rounded-2xl shadow-lg shadow-brand-900/10 flex items-center gap-4">
+        @php $utama = \App\Models\Outlet::bawaan(); @endphp
         <a href="{{ $home }}" class="flex items-center gap-2.5 shrink-0" aria-label="Klinik Syafira, ke beranda">
+            @if($utama?->logoMelebar())
+                <img src="{{ $utama->logoUrl() }}" alt="{{ $utama->nama }}" class="h-11 w-auto object-contain">
+            @else
             {{-- Logo sama dengan logo web (components/logo.blade.php) --}}
             <span class="relative grid size-10 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-md shadow-brand-600/30" aria-hidden="true">
                 <x-icon name="heart" class="size-5" />
@@ -26,6 +30,7 @@
                 <span class="block text-base font-extrabold tracking-tight">Klinik <span class="text-primary">Syafira</span></span>
                 <span class="hidden sm:block text-[11px] font-medium text-base-content/55">Layanan klinik &amp; booking</span>
             </span>
+            @endif
         </a>
         <nav class="hidden lg:flex gap-1 text-sm font-semibold mx-auto" aria-label="Navigasi utama">
             @foreach($links as $id => $label)<a href="{{ $onHome ? '' : $home }}#{{ $id }}" class="rounded-xl px-4 py-2 hover:bg-brand-50 hover:text-brand-700 transition-colors">{{ $label }}</a>@endforeach

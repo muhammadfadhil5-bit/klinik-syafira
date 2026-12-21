@@ -28,8 +28,8 @@ Route::prefix('booking/{outlet:kode}')->middleware('throttle:60,1')->group(funct
 Route::middleware('guest')->group(function () {
     Route::get('/login', [Controllers\AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [Controllers\AuthController::class, 'login'])->middleware('throttle:10,1');
-    // Alamat login per cabang, mis. /login/b (bisa di-bookmark di komputer cabang), atau /login/pusat
-    Route::get('/login/{kode}', [Controllers\AuthController::class, 'showLogin'])->where('kode', '[A-Za-z0-9]{1,10}')->name('login.cabang');
+    // Alamat login per cabang yang lama (/login/b) tetap bisa dibuka
+    Route::redirect('/login/{kode}', '/login')->where('kode', '[A-Za-z0-9]{1,10}');
 });
 
 Route::middleware('auth')->group(function () {

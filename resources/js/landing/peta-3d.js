@@ -1,5 +1,7 @@
 // Scene 3D hero klinik (diadaptasi dari peta-3d.ts proyek sumber; tipe TypeScript dibuang lewat esbuild, logika sama).
 // Bila klinik.glb gagal dimuat, `siap` ditolak supaya halaman memutar video tur.
+// Awalan berkas publik; ikut subfolder bila aplikasi dipasang mis. di /klinik (ASSET_URL saat build)
+const ASET = import.meta.env.BASE_URL.replace(/build\/$/, '');
 import * as THREE from "three";
 import { DALAM, JALAN_DATANG, LEBAR, LORONG_Z, PINTU_KELUAR, PINTU_MASUK, RUANG, WARNA_POLI, depanPintu } from "./alur.js";
 const JARAK_BUKA_PINTU = 2.2;
@@ -1101,7 +1103,7 @@ class Peta3D {
         return false;
       }
     };
-    const [adaKlinik, adaOrang] = await Promise.all([ada("/3d/klinik.glb"), ada("/3d/orang.glb")]);
+    const [adaKlinik, adaOrang] = await Promise.all([ada(`${ASET}3d/klinik.glb`), ada(`${ASET}3d/orang.glb`)]);
     if (!adaKlinik) throw new Error('klinik.glb tidak tersedia');
     const [{ GLTFLoader }, { MeshoptDecoder }, { clone }] = await Promise.all([
       import("three/addons/loaders/GLTFLoader.js"),
@@ -1111,7 +1113,7 @@ class Peta3D {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     if (adaKlinik) {
       try {
-        const gltf = await loader.loadAsync("/3d/klinik.glb");
+        const gltf = await loader.loadAsync(`${ASET}3d/klinik.glb`);
         const lantaiModel = [];
         this.sesuaikanMerek(gltf.scene);
         this.aturRuangPendaftaran(gltf.scene);
@@ -1145,7 +1147,7 @@ class Peta3D {
     }
     if (adaOrang) {
       try {
-        this.modelOrang = await loader.loadAsync("/3d/orang.glb");
+        this.modelOrang = await loader.loadAsync(`${ASET}3d/orang.glb`);
         this.salinKerangka = clone;
         for (const k of this.karakter.values()) this.pasangBadan(k);
         this.dudukkanPengendara();

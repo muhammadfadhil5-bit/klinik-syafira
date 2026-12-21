@@ -279,15 +279,15 @@ class MultiOutletTest extends TestCase
         $this->actingAs($admin)->get('/dashboard')->assertOk()->assertDontSee('Pusat · Manajemen');
     }
 
-    /** Login dengan memilih cabang: tiap cabang punya alamat login sendiri dan akun hanya bisa masuk ke cabang tugasnya. */
-    private function masuk(string $login, ?string $cabang, string $password = 'password')
+    /** Login tanpa memilih cabang: cabang dan halaman ditentukan dari akunnya. */
+    private function masuk(string $login, string $password = 'password')
     {
         $this->get('/login');
 
-        return $this->post('/login', array_filter(['login' => $login, 'password' => $password, 'captcha' => session('captcha_answer'), 'cabang' => $cabang]));
+        return $this->post('/login', ['login' => $login, 'password' => $password, 'captcha' => session('captcha_answer')]);
     }
 
-    public function test_login_per_cabang(): void
+    public function test_login_tanpa_pilih_cabang(): void
     {
         $a = $this->sebagai('A');
         $a->update(['nama' => 'Klinik Telagasari']);
@@ -296,36 +296,20 @@ class MultiOutletTest extends TestCase
         $kasirB->outlets()->sync([$b->id]);
         $admin = $this->user('admin');
 
-        // Halaman login per cabang menampilkan nama cabangnya; kode tak dikenal kembali ke login umum
-        $this->get('/login/b')->assertOk()->assertSee('Masuk ke cabang', false)->assertSee('Klinik Safira Medika')->assertSee(route('login.cabang', 'b'));
-        $this->get('/login/z')->assertRedirect('/login');
+        $this->get('/login')->assertOk()->assertDontSee('name="cabang"', false);
+        $this->get('/login/b')->assertRedirect('/login');
 
-        // Cabang wajib dipilih bila ada lebih dari satu cabang aktif
-        $this->masuk($kasirB->username, null)->assertSessionHasErrors('cabang');
+        $this->masuk($kasirB->username, 'salah')->assertSessionHasErrors('login');
         $this->assertGuest();
 
-        // Salah cabang → ditolak dengan petunjuk cabang yang benar, tercatat sebagai login gagal
-        $this->masuk($kasirB->username, 'A')->assertSessionHasErrors(['cabang' => 'Akun Anda tidak terdaftar di cabang A · Klinik Telagasari. Silakan pilih: B · Klinik Safira Medika.']);
-        $this->assertGuest();
-        $this->assertDatabaseHas('audit_logs', ['aksi' => 'login_gagal']);
-        $this->masuk($kasirB->username, 'pusat')->assertSessionHasErrors('cabang');
-        $this->assertGuest();
-
-        // Password salah tetap pesan umum (tidak membocorkan daftar cabang)
-        $this->masuk($kasirB->username, 'A', 'salah')->assertSessionHasErrors('login')->assertSessionDoesntHaveErrors('cabang');
-
-        // Cabang yang benar → langsung bekerja di cabang itu, dan perangkat mengingat cabangnya
-        $this->masuk($kasirB->username, 'B')->assertRedirect('/dashboard')->assertCookie('cabang_login', 'b');
-        $this->assertSame($b->id, session('outlet_id'));
+        // Petugas langsung bekerja di cabang tugasnya
+        $this->masuk($kasirB->username)->assertRedirect('/dashboard');
         $this->get('/dashboard')->assertOk()->assertSee('Outlet B · Klinik Safira Medika');
+        $this->assertSame($b->id, session('outlet_id'));
         $this->post('/logout');
-        $this->withCookie('cabang_login', 'b')->get('/login')->assertSee('Masuk ke cabang', false)->assertSee('Klinik Safira Medika');
 
-        // Admin bisa memilih cabang tertentu atau Pusat
-        $this->masuk($admin->username, 'A')->assertRedirect('/dashboard');
-        $this->get('/dashboard')->assertOk()->assertSee('Outlet A · Klinik Telagasari');
-        $this->post('/logout');
-        $this->masuk($admin->username, 'pusat')->assertRedirect('/dashboard');
+        // Admin masuk ke mode Pusat, dan tetap bisa pindah ke cabang
+        $this->masuk($admin->username)->assertRedirect('/dashboard');
         $this->get('/dashboard')->assertRedirect(route('erp.dashboard', ['outlet' => 'semua']));
     }
 
