@@ -91,7 +91,7 @@ class Peta3D {
   }
   canvas;
   kualitas;
-  /** Nama pada label di atas kepala pemandu; kosong = "Pasien contoh". Diisi pemanggil sebelum model dimuat. */
+  /** Nama pada label di atas kepala pemandu; kosong = tanpa label. Diisi pemanggil sebelum model dimuat. */
   namaPemandu = "";
   /** Mobil dan motor yang berjalan di jalan depan gedung. */
   kendaraan = [];
@@ -581,7 +581,7 @@ class Peta3D {
   }
   buatKarakter(warna, milik, pemandu) {
     const k = { grup: new THREE.Group(), badan: new THREE.Group(), jalur: [], ruangId: "", hilang: false, fase: Math.random() * 6, warna, milik, pemandu };
-    if (pemandu) k.grup.add(this.labelKecil(this.namaPemandu || "Pasien contoh"));
+    if (pemandu && this.namaPemandu) k.grup.add(this.labelKecil(this.namaPemandu));
     this.pasangBadan(k);
     return k;
   }
