@@ -6,6 +6,8 @@ use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\PasienAlergi;
 use App\Models\Penjamin;
+use App\Services\SatuSehat\SatuSehatException;
+use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -62,9 +64,34 @@ class PasienController extends Controller
 
     public function update(Request $request, Pasien $pasien)
     {
+        $belumLengkap = $pasien->perluDilengkapi();
         $pasien->update($this->validated($request, $pasien));
+        $redirect = redirect()->route('pasien.show', $pasien)->with('success', 'Data pasien diperbarui.');
 
-        return redirect()->route('pasien.show', $pasien)->with('success', 'Data pasien diperbarui.');
+        if ($belumLengkap && ! $pasien->perluDilengkapi() && Outlet::aktif()->modul('satusehat')) {
+            if ($pesan = $this->cariIhs($pasien)) {
+                $redirect->with('warning', $pesan);
+            }
+        }
+
+        return $redirect;
+    }
+
+    /** Sekali cari IHS setelah data pasien lama dilengkapi. Hasilnya hanya peringatan, tidak menghalangi. */
+    private function cariIhs(Pasien $pasien): ?string
+    {
+        try {
+            $ihs = app(SatuSehatService::class)->ihsPasien($pasien, null, $nama);
+        } catch (SatuSehatException $e) {
+            return $e->getMessage();
+        }
+        similar_text(mb_strtolower((string) $nama), mb_strtolower($pasien->nama), $mirip);
+        if ($nama && $mirip < 60) {
+            return "Nama di SATUSEHAT ({$nama}) jauh berbeda dari nama di data pasien. Periksa lagi NIK-nya.";
+        }
+        session()->flash('success', "Data pasien diperbarui. IHS ditemukan: {$ihs}.");
+
+        return null;
     }
 
     public function kartu(Pasien $pasien)

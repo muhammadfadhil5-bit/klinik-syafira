@@ -17,7 +17,7 @@
         <div class="mt-4 grid grid-cols-2 gap-x-8 gap-y-1 text-xs">
             <div class="flex"><span class="w-32 text-slate-500">Nama</span><b>{{ $pasien->nama }}</b></div>
             <div class="flex"><span class="w-32 text-slate-500">No. RM</span>{{ $pasien->no_rm }}</div>
-            <div class="flex"><span class="w-32 text-slate-500">TTL</span>{{ $pasien->tempat_lahir ? $pasien->tempat_lahir.', ' : '' }}{{ $pasien->tanggal_lahir->format('d/m/Y') }} ({{ $pasien->umur }})</div>
+            <div class="flex"><span class="w-32 text-slate-500">TTL</span>{{ $pasien->tempat_lahir ? $pasien->tempat_lahir.', ' : '' }}{{ $pasien->tanggal_lahir?->format('d/m/Y') }} ({{ $pasien->umur }})</div>
             <div class="flex"><span class="w-32 text-slate-500">Jenis kelamin</span>{{ $pasien->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan' }}</div>
             <div class="flex"><span class="w-32 text-slate-500">Instansi</span>{{ $m->instansi ?? '—' }}</div>
             <div class="flex"><span class="w-32 text-slate-500">Jabatan</span>{{ $m->jabatan ?? '—' }}</div>

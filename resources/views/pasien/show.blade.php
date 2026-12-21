@@ -11,6 +11,13 @@
         </div>
     </div>
 
+    @if($pasien->perluDilengkapi())
+        <div class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200">
+            <span><b>Data lama, perlu dilengkapi.</b> Isi NIK dan tanggal lahir. No. RM lama: {{ $pasien->no_rm_lama }}</span>
+            <a href="{{ route('pasien.edit', $pasien) }}" class="btn btn-secondary btn-sm">Lengkapi data</a>
+        </div>
+    @endif
+
     <div class="grid gap-6 xl:grid-cols-3">
         <div class="card overflow-hidden">
             <div class="bg-gradient-to-br from-brand-600 to-brand-800 p-6 text-white">
@@ -30,7 +37,7 @@
                     'NIK' => $pasien->nik ?: '—',
                     'Kepala keluarga' => $pasien->nama_kepala_keluarga ?: '—',
                     'Jenis kelamin' => $pasien->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan',
-                    'TTL' => trim(($pasien->tempat_lahir ? $pasien->tempat_lahir.', ' : '').$pasien->tanggal_lahir->translatedFormat('d F Y')),
+                    'TTL' => trim(($pasien->tempat_lahir ? $pasien->tempat_lahir.', ' : '').($pasien->tanggal_lahir?->translatedFormat('d F Y') ?? 'Tanggal lahir belum diisi')),
                     'Umur' => $pasien->umur,
                     'Gol. darah' => $pasien->golongan_darah ?: '—',
                     'Agama' => $pasien->agama ?: '—',

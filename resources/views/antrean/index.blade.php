@@ -37,7 +37,7 @@
                     @forelse($poli->kunjungans->where('status', '!=', 'diperiksa') as $k)
                         <div class="flex items-center gap-3 px-5 py-2.5">
                             <span class="w-14 font-mono text-sm font-bold text-slate-700">{{ $k->kode_antrian }}</span>
-                            <div class="min-w-0 flex-1"><div class="truncate text-sm font-medium">{{ $k->pasien->nama }}@if($k->sumber === 'mobile_jkn') <span title="Mobile JKN" class="text-emerald-600">📱</span>@endif</div><div class="text-xs text-slate-400">{{ $k->dokter->nama }}</div><x-skrining-penanda :skrining="$k->skrining" class="mt-1" /></div>
+                            <div class="min-w-0 flex-1"><div class="truncate text-sm font-medium">{{ $k->pasien->nama }}@if($k->sumber === 'mobile_jkn') <span title="Mobile JKN" class="text-emerald-600">📱</span>@endif</div><div class="text-xs text-slate-400">{{ $k->dokter->nama }}</div><x-skrining-penanda :skrining="$k->skrining" class="mt-1" />@if($k->pasien->perluDilengkapi())<a href="{{ route('pasien.show', $k->pasien) }}" class="mt-1 block"><x-badge color="amber">Data lama, perlu dilengkapi</x-badge></a>@endif</div>
                             @if($k->status === 'dipanggil')<x-status :k="$k" />@endif
                             <form method="POST" action="{{ route('antrean.panggil', $k) }}">@csrf
                                 <button class="btn btn-ghost btn-sm" title="{{ $k->status === 'dipanggil' ? 'Panggil ulang' : 'Panggil' }}"><x-icon name="megaphone" class="size-4" /></button>

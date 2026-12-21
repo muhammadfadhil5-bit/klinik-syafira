@@ -15,7 +15,7 @@
             <tbody>
             @foreach([
                 ['No. RM', $pasien->no_rm, 'Jenis kelamin', $pasien->jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'],
-                ['Nama', $pasien->nama, 'Tgl lahir / umur', $pasien->tanggal_lahir->translatedFormat('d F Y').' / '.$pasien->umur],
+                ['Nama', $pasien->nama, 'Tgl lahir / umur', ($pasien->tanggal_lahir?->translatedFormat('d F Y') ?? 'Belum diisi').' / '.$pasien->umur],
                 ['NIK', $pasien->nik ?: '-', 'Gol. darah', $pasien->golongan_darah ?: '-'],
                 ['Penjamin', ($pasien->penjamin?->nama ?? '-').($pasien->no_kartu ? ' · '.$pasien->no_kartu : ''), 'Telepon', $pasien->telepon ?: '-'],
             ] as [$a, $b, $c, $d])

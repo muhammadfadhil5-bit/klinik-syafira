@@ -11,11 +11,14 @@ class Imunisasi extends Model
     use HasGlobalId;
 
     protected $fillable = ['kunjungan_id', 'pasien_id', 'vaksin_id', 'dosis_ke', 'program', 'no_batch', 'kedaluwarsa', 'rute', 'lokasi', 'catatan', 'user_id'];
+
     protected $casts = ['kedaluwarsa' => 'date'];
 
     public const PROGRAM = ['rutin' => 'Imunisasi rutin dasar', 'lanjutan' => 'Imunisasi rutin lanjutan', 'bias' => 'BIAS (anak sekolah)',
         'catch_up' => 'Kejar (catch-up)', 'pilihan' => 'Imunisasi pilihan'];
+
     public const RUTE = ['IM' => 'Intramuskular', 'SC' => 'Subkutan', 'ID' => 'Intradermal', 'PO' => 'Oral (tetes)'];
+
     public const LOKASI = ['LA' => 'Lengan kiri', 'RA' => 'Lengan kanan', 'LT' => 'Paha kiri', 'RT' => 'Paha kanan', 'MO' => 'Mulut'];
 
     /**
@@ -31,18 +34,34 @@ class Imunisasi extends Model
         ['DPT', 4, 'DPT-HB-Hib 4', 18, 'lanjutan'], ['MR', 2, 'MR 2', 18, 'lanjutan'],
     ];
 
-    public function kunjungan() { return $this->belongsTo(Kunjungan::class); }
-    public function pasien() { return $this->belongsTo(Pasien::class); }
-    public function vaksin() { return $this->belongsTo(Vaksin::class); }
-    public function user() { return $this->belongsTo(User::class); }
+    public function kunjungan()
+    {
+        return $this->belongsTo(Kunjungan::class);
+    }
+
+    public function pasien()
+    {
+        return $this->belongsTo(Pasien::class);
+    }
+
+    public function vaksin()
+    {
+        return $this->belongsTo(Vaksin::class);
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
 
     /**
      * Status jadwal untuk seorang anak: sudah (tanggal), jatuh tempo, atau belum waktunya.
-     * @param Collection<Imunisasi> $riwayat (dengan relasi vaksin & kunjungan)
+     *
+     * @param  Collection<Imunisasi>  $riwayat  (dengan relasi vaksin & kunjungan)
      */
     public static function statusJadwal(Pasien $pasien, Collection $riwayat): array
     {
-        $usiaBulan = (int) $pasien->tanggal_lahir->diffInMonths(today());
+        $usiaBulan = $pasien->tanggal_lahir ? (int) $pasien->tanggal_lahir->diffInMonths(today()) : -1;
         $sudah = $riwayat->mapWithKeys(fn ($i) => [$i->vaksin->antigen.'#'.$i->dosis_ke => $i->kunjungan->tanggal]);
 
         return collect(self::JADWAL)->map(fn ($j) => [

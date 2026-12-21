@@ -26,7 +26,7 @@
                                 <div><a href="{{ route('pasien.show', $p) }}" class="font-semibold text-slate-800 hover:text-brand-700">{{ $p->nama }}</a><div class="text-xs text-slate-400">{{ $p->nik ?: 'NIK —' }}</div></div>
                             </div>
                         </td>
-                        <td>{{ $p->umur }}</td>
+                        <td>{{ $p->umur }}@if($p->perluDilengkapi()) <x-badge color="amber">Data lama, perlu dilengkapi</x-badge>@endif</td>
                         <td class="max-w-56 truncate text-slate-500">{{ $p->alamat }}</td>
                         <td><x-badge :color="$p->penjamin?->jenis === 'bpjs' ? 'emerald' : 'slate'">{{ $p->penjamin?->nama ?? '—' }}</x-badge></td>
                         <td class="text-center">{{ $p->kunjungans_count }}</td>

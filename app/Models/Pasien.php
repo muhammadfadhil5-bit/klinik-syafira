@@ -6,6 +6,7 @@ use App\Models\Concerns\HasGlobalId;
 use App\Models\Concerns\MilikOutlet;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class Pasien extends Model
 {
@@ -24,7 +25,7 @@ class Pasien extends Model
     }
 
     protected $fillable = ['outlet_id', 'no_rm', 'nik', 'no_kk', 'nama_ayah', 'nama_kepala_keluarga', 'nama', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'golongan_darah', 'rhesus',
-        'agama', 'pekerjaan', 'status_nikah', 'alamat', 'telepon', 'penjamin_id', 'no_kartu', 'ihs_number', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'];
+        'agama', 'pekerjaan', 'status_nikah', 'alamat', 'telepon', 'penjamin_id', 'no_kartu', 'ihs_number', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga', 'no_rm_lama', 'no_keluarga_lama', 'sumber_data'];
 
     protected $casts = ['tanggal_lahir' => 'date'];
 
@@ -58,8 +59,25 @@ class Pasien extends Model
         return $this->hasMany(Kunjungan::class)->latest('tanggal')->latest('id');
     }
 
+    /** Pasien pindahan dari aplikasi lama yang NIK atau tanggal lahirnya belum diisi. */
+    public function perluDilengkapi(): bool
+    {
+        return $this->sumber_data === 'migrasi' && (! $this->nik || ! $this->tanggal_lahir);
+    }
+
+    /** Pasien lama harus dilengkapi dulu sebelum didaftarkan rawat jalan (IGD tidak lewat sini). */
+    public static function pastikanLengkap(int $id): void
+    {
+        if (static::find($id)?->perluDilengkapi()) {
+            throw ValidationException::withMessages(['pasien_id' => 'Data pasien lama belum lengkap. Isi NIK dan tanggal lahir dulu.']);
+        }
+    }
+
     public function getUmurAttribute(): string
     {
+        if (! $this->tanggal_lahir) {
+            return 'umur belum diisi';
+        }
         $d = $this->tanggal_lahir->diff(now());
 
         return $d->y > 0 ? "{$d->y} th" : "{$d->m} bln";
@@ -87,6 +105,7 @@ class Pasien extends Model
         }
 
         return $q->where(fn ($w) => $w->where('nama', 'like', "%$s%")->orWhere('no_rm', 'like', "%$s%")->orWhere('no_rm', 'like', '%-'.ltrim($s, '0'))
-            ->orWhere('nik', 'like', "%$s%")->orWhere('no_kk', 'like', "%$s%")->orWhere('no_kartu', 'like', "%$s%"));
+            ->orWhere('nik', 'like', "%$s%")->orWhere('no_kk', 'like', "%$s%")->orWhere('no_kartu', 'like', "%$s%")
+            ->orWhere('no_rm_lama', $s));
     }
 }

@@ -61,6 +61,7 @@ class PendaftaranController extends Controller
             throw ValidationException::withMessages(['dokter_id' => 'Dokter tidak bertugas di poli yang dipilih.']);
         }
 
+        Pasien::pastikanLengkap((int) $data['pasien_id']);
         Booking::pastikanPoliBolehDipakai($data['poli_id'], $data['penjamin_id']);
         $isBpjs = Penjamin::find($data['penjamin_id'])?->jenis === 'bpjs';
         $kunjungan = DB::transaction(function () use ($data, $dokter, $isBpjs, $request) {
@@ -110,6 +111,7 @@ class PendaftaranController extends Controller
             'keluhan' => 'nullable|string|max:500',
         ], ['pasien_id.required' => 'Pilih pasien terlebih dahulu.']);
 
+        Pasien::pastikanLengkap((int) $data['pasien_id']);
         $kunjungan = Booking::buat($data, $tanggal, 'booking');
         $kunjungan->load('poli');
 
@@ -134,6 +136,7 @@ class PendaftaranController extends Controller
             if (! $k->tanggal->isToday()) {
                 throw ValidationException::withMessages(['checkin' => 'Check-in hanya pada tanggal kunjungan ('.$k->tanggal->translatedFormat('d M Y').').']);
             }
+            Pasien::pastikanLengkap($k->pasien_id);
             Booking::pastikanPoliBolehDipakai($k->poli_id, $data['penjamin_id']);
             $isBpjs = Penjamin::find($data['penjamin_id'])?->jenis === 'bpjs';
             $k->update([

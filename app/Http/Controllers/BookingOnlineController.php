@@ -158,7 +158,7 @@ class BookingOnlineController extends Controller
     private function cariBooking(string $kode, string $tanggalLahir): Kunjungan
     {
         $k = Kunjungan::with('pasien')->where('kode_booking', strtoupper(trim($kode)))->first();
-        if (! $k || $k->pasien->tanggal_lahir->toDateString() !== Carbon::parse($tanggalLahir)->toDateString()) {
+        if (! $k || $k->pasien->tanggal_lahir?->toDateString() !== Carbon::parse($tanggalLahir)->toDateString()) {
             throw ValidationException::withMessages(['kode_booking' => 'Kode booking atau tanggal lahir tidak cocok.']);
         }
 

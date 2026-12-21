@@ -68,7 +68,7 @@ class SatuSehatService
     }
 
     /** IHS Number pasien berdasarkan NIK (disimpan ke data pasien). */
-    public function ihsPasien(Pasien $pasien, ?int $kunjunganId = null): string
+    public function ihsPasien(Pasien $pasien, ?int $kunjunganId = null, ?string &$nama = null): string
     {
         if ($pasien->ihs_number) {
             return $pasien->ihs_number;
@@ -81,6 +81,7 @@ class SatuSehatService
         if (! $id) {
             throw new SatuSehatException($res->ok() ? "Pasien {$pasien->nama} (NIK {$pasien->nik}) tidak ditemukan di SATUSEHAT." : 'Cari pasien gagal: '.$res->error());
         }
+        $nama = $res->entries()[0]['name'][0]['text'] ?? null;
         $pasien->update(['ihs_number' => $id]);
 
         return $id;

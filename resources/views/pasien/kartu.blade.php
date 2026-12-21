@@ -6,7 +6,7 @@
             <div class="relative mt-1 text-[9px] uppercase tracking-[0.2em] text-brand-100">Kartu Berobat Pasien</div>
             <div class="relative mt-4 font-mono text-2xl font-extrabold tracking-widest">{{ $pasien->no_rm }}</div>
             <div class="relative mt-1 text-sm font-bold">{{ $pasien->nama }}</div>
-            <div class="relative text-[10px] text-brand-100">{{ $pasien->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan' }} · {{ $pasien->tanggal_lahir->format('d/m/Y') }}</div>
+            <div class="relative text-[10px] text-brand-100">{{ $pasien->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan' }} · {{ $pasien->tanggal_lahir?->format('d/m/Y') ?? 'Tgl lahir belum diisi' }}</div>
             <div class="absolute bottom-3 right-4 text-[8px] text-brand-200">Bawa kartu ini setiap berobat</div>
         </div>
     </div>

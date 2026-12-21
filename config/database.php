@@ -64,6 +64,20 @@ return [
             ]) : [],
         ],
 
+        // Database aplikasi lama (arsip). Pakai akun yang hanya punya hak SELECT.
+        'arsip' => [
+            'driver' => 'mariadb',
+            'host' => env('DB_ARSIP_HOST', '127.0.0.1'),
+            'port' => env('DB_ARSIP_PORT', '3306'),
+            'database' => env('DB_ARSIP_DATABASE'),
+            'username' => env('DB_ARSIP_USERNAME'),
+            'password' => env('DB_ARSIP_PASSWORD'),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => false,
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

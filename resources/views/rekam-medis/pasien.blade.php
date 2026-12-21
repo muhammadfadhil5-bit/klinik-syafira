@@ -19,7 +19,7 @@
                 <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
                     <span>RM <b class="font-mono text-slate-700">{{ $pasien->no_rm }}</b></span>
                     <span>{{ $pasien->jenis_kelamin == 'L' ? 'Laki-laki' : 'Perempuan' }}, {{ $pasien->umur }}</span>
-                    <span>Lahir {{ $pasien->tanggal_lahir->translatedFormat('d M Y') }}</span>
+                    <span>Lahir {{ $pasien->tanggal_lahir?->translatedFormat('d M Y') ?? 'belum diisi' }}</span>
                     <span>Gol. darah {{ $pasien->golongan_darah ?: '-' }}</span>
                     <span>{{ $pasien->penjamin?->nama }}@if($pasien->no_kartu) · {{ $pasien->no_kartu }}@endif</span>
                 </div>
@@ -38,6 +38,16 @@
         @endif
     </div>
 
+    @if($pasien->no_rm_lama)
+        <div class="mb-6 flex flex-wrap gap-2">
+            <a href="{{ route('rekam-medis.pasien', $pasien) }}" class="btn {{ $tabArsip ? 'btn-secondary' : 'btn-primary' }}">Rekam medis</a>
+            <a href="{{ route('rekam-medis.pasien', [$pasien, 'tab' => 'arsip']) }}" class="btn {{ $tabArsip ? 'btn-primary' : 'btn-secondary' }}">Riwayat sebelum 2021</a>
+        </div>
+    @endif
+
+    @if($tabArsip)
+        @include('rekam-medis.partials.arsip')
+    @else
     <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-stat label="Total kunjungan" :value="$kunjungans->count()" icon="clipboard" :sub="$kunjungans->last() ? 'sejak '.$kunjungans->last()->tanggal->translatedFormat('M Y') : null" />
         <x-stat label="Kunjungan terakhir" :value="$kunjungans->first()?->tanggal->translatedFormat('d M Y') ?? '—'" icon="calendar" color="sky" :sub="$kunjungans->first()?->poli->nama" />
@@ -160,7 +170,9 @@
         </div>
     </div>
 
-    @if($vital->count() > 1)
+    @endif
+
+    @if(! $tabArsip && $vital->count() > 1)
     @push('scripts')
     <script>
     document.addEventListener('DOMContentLoaded', () => {

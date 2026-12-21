@@ -120,7 +120,8 @@ class Skrining extends Model
     /** Skala risiko jatuh sesuai umur: anak < 18 tahun memakai Humpty Dumpty, dewasa memakai Morse. */
     public static function skalaJatuhUntuk(Pasien $pasien): string
     {
-        return $pasien->tanggal_lahir->age < 18 ? 'humpty_dumpty' : 'morse';
+        // Umur tidak diketahui (data lama): diperlakukan sebagai dewasa
+        return $pasien->tanggal_lahir && $pasien->tanggal_lahir->age < 18 ? 'humpty_dumpty' : 'morse';
     }
 
     /**
@@ -157,8 +158,8 @@ class Skrining extends Model
     /** Prioritas otomatis dari data pasien (lansia & balita) digabung dengan pilihan petugas. */
     public static function prioritasUntuk(Pasien $pasien, array $dipilih): array
     {
-        $umur = $pasien->tanggal_lahir->age;
-        $otomatis = array_filter(['lansia' => $umur >= 60, 'balita' => $umur < 5]);
+        $umur = $pasien->tanggal_lahir?->age;
+        $otomatis = array_filter(['lansia' => $umur !== null && $umur >= 60, 'balita' => $umur !== null && $umur < 5]);
         $manual = array_intersect($dipilih, ['hamil', 'disabilitas']);
 
         return array_values(array_unique([...array_keys($otomatis), ...$manual]));

@@ -16,7 +16,7 @@ class RmeAkses extends Model
 
     protected $fillable = ['outlet_id', 'user_id', 'pasien_id', 'kunjungan_id', 'aksi', 'ip'];
 
-    public const AKSI = ['lihat' => ['Melihat', 'slate'], 'cetak' => ['Mencetak', 'sky'], 'addendum' => ['Addendum', 'amber']];
+    public const AKSI = ['lihat' => ['Melihat', 'slate'], 'cetak' => ['Mencetak', 'sky'], 'addendum' => ['Addendum', 'amber'], 'lihat_arsip' => ['Melihat arsip lama', 'violet']];
 
     public function user()
     {

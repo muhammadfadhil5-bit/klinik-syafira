@@ -1,7 +1,7 @@
 {{-- Check-in pasien booking: nomor antrean tetap, skrining diisi sekarang. --}}
 <form method="POST" action="{{ route('pendaftaran.checkin', $k) }}" class="card sticky top-24"
       x-data="{
-        pasien: @js(['id' => $k->pasien->id, 'no_rm' => $k->pasien->no_rm, 'nama' => $k->pasien->nama, 'jk' => $k->pasien->jenis_kelamin, 'umur' => $k->pasien->umur, 'umur_tahun' => $k->pasien->tanggal_lahir->age]),
+        pasien: @js(['id' => $k->pasien->id, 'no_rm' => $k->pasien->no_rm, 'nama' => $k->pasien->nama, 'jk' => $k->pasien->jenis_kelamin, 'umur' => $k->pasien->umur, 'umur_tahun' => $k->pasien->tanggal_lahir?->age]),
         skriningDiisi: {{ old('skrining_visual') ? 'true' : 'false' }},
         visualGawat: {{ old('skrining_visual') == 3 ? 'true' : 'false' }},
       }">

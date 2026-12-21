@@ -9,7 +9,7 @@
             @else
             <form method="POST" action="{{ route('pendaftaran.store') }}" class="card sticky top-24"
                   x-data="{
-                    pasien: @js($pasien ? ['id' => $pasien->id, 'no_rm' => $pasien->no_rm, 'nama' => $pasien->nama, 'jk' => $pasien->jenis_kelamin, 'umur' => $pasien->umur, 'umur_tahun' => $pasien->tanggal_lahir->age, 'alamat' => $pasien->alamat, 'penjamin_id' => $pasien->penjamin_id, 'penjamin' => $pasien->penjamin?->nama, 'no_kartu' => $pasien->no_kartu] : null),
+                    pasien: @js($pasien ? ['id' => $pasien->id, 'no_rm' => $pasien->no_rm, 'nama' => $pasien->nama, 'jk' => $pasien->jenis_kelamin, 'umur' => $pasien->umur, 'umur_tahun' => $pasien->tanggal_lahir?->age, 'perlu_dilengkapi' => $pasien->perluDilengkapi(), 'alamat' => $pasien->alamat, 'penjamin_id' => $pasien->penjamin_id, 'penjamin' => $pasien->penjamin?->nama, 'no_kartu' => $pasien->no_kartu] : null),
                     poli: '{{ old('poli_id') }}', dokter: '{{ old('dokter_id') }}', penjamin: '{{ old('penjamin_id', $pasien?->penjamin_id) }}',
                     dokters: @js($dokters->map(fn ($d) => ['id' => $d->id, 'nama' => $d->nama, 'poli_id' => $d->poli_id])),
                     get dokterPoli() { return this.dokters.filter(d => d.poli_id == this.poli) },
@@ -38,16 +38,17 @@
                             <template x-for="(p, i) in items" :key="p.id">
                                 <button type="button" @click="pilih(p)" :class="i === active && 'bg-brand-50'" class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-brand-50">
                                     <span class="font-mono text-xs font-bold text-brand-700" x-text="p.no_rm"></span>
-                                    <span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold" x-text="p.nama"></span><span class="block truncate text-xs text-slate-400" x-text="p.jk + ' · ' + p.umur + ' · ' + (p.alamat || '')"></span></span>
+                                    <span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold" x-text="p.nama"></span><span class="block truncate text-xs text-slate-400" x-text="p.jk + ' · ' + p.umur + ' · ' + (p.alamat || '')"></span><span x-show="p.perlu_dilengkapi" class="text-xs font-semibold text-amber-700">Data lama, perlu dilengkapi</span></span>
                                 </button>
                             </template>
                             <div x-show="!items.length" class="px-3 py-3 text-sm text-slate-500">Tidak ditemukan.</div>
                         </div>
-                        @error('pasien_id')<p class="error">{{ $message }}</p>@enderror
                         <a href="{{ route('pasien.create', ['from' => 'pendaftaran']) }}" class="mt-3 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 py-3 text-sm font-semibold text-slate-500 hover:border-brand-300 hover:text-brand-700">
                             <x-icon name="user-plus" class="size-4" /> Registrasi pasien baru
                         </a>
                     </div>
+
+                    @error('pasien_id')<p class="error">{{ $message }}</p>@enderror
 
                     <template x-if="pasien">
                         <div class="flex items-center gap-3 rounded-xl bg-brand-50 p-3 ring-1 ring-brand-200">
@@ -56,6 +57,7 @@
                             <div class="min-w-0 flex-1">
                                 <div class="truncate font-bold text-slate-800" x-text="pasien.nama"></div>
                                 <div class="text-xs text-slate-500"><span class="font-mono" x-text="'RM ' + pasien.no_rm"></span> · <span x-text="pasien.umur"></span></div>
+                                <a x-show="pasien.perlu_dilengkapi" :href="'{{ url('pasien') }}/' + pasien.id + '/edit'" class="text-xs font-semibold text-amber-700 underline">Data lama, perlu dilengkapi. Klik untuk mengisi.</a>
                             </div>
                             <button type="button" @click="pasien=null" class="btn btn-ghost btn-sm" title="Ganti pasien"><x-icon name="x" class="size-4" /></button>
                         </div>
@@ -129,6 +131,7 @@
                                 <a href="{{ route('pasien.show', $k->pasien) }}" class="font-semibold text-slate-800 hover:text-brand-700">{{ $k->pasien->nama }}</a>
                                 <div class="text-xs text-slate-400">RM {{ $k->pasien->no_rm }} · <span @class(['text-sky-600 font-semibold' => $k->jenis === 'baru'])>{{ ucfirst($k->jenis) }}</span>@if($k->sumber === 'mobile_jkn') · <span class="font-semibold text-emerald-600">📱 Mobile JKN</span>@elseif($k->kode_booking) · <span class="font-semibold text-indigo-600">Booking {{ $k->sumber === 'online' ? 'online' : 'petugas' }} <span class="font-mono">{{ $k->kode_booking }}</span></span>@endif</div>
                                 <x-skrining-penanda :skrining="$k->skrining" class="mt-1" />
+                                @if($k->pasien->perluDilengkapi())<a href="{{ route('pasien.show', $k->pasien) }}" class="mt-1 block"><x-badge color="amber">Data lama, perlu dilengkapi</x-badge></a>@endif
                             </td>
                             <td><div>{{ $k->poli->nama }}</div><div class="text-xs text-slate-400">{{ $k->dokter->nama }}</div></td>
                             <td class="text-xs">{{ $k->penjamin->nama }}

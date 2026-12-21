@@ -6,6 +6,7 @@ use App\Models\Kunjungan;
 use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\RmeAkses;
+use App\Services\ArsipLama;
 use Illuminate\Http\Request;
 
 class RekamMedisController extends Controller
@@ -23,13 +24,19 @@ class RekamMedisController extends Controller
     }
 
     /** Rekam medis elektronik pasien: ringkasan klinis + seluruh episode kunjungan. */
-    public function pasien(Pasien $pasien)
+    public function pasien(Request $request, Pasien $pasien, ArsipLama $lama)
     {
+        if ($pasien->no_rm_lama && $request->tab === 'arsip') {
+            RmeAkses::catat($pasien->id, 'lihat_arsip');
+            $arsip = $lama->riwayat($pasien);
+            $nomorGanda = $lama->nomorGanda($pasien);
+        }
+        $tabArsip = isset($nomorGanda);
         $data = $this->kumpulkan($pasien);
         RmeAkses::catat($pasien->id, 'lihat');
         $akses = auth()->user()->hasRole('admin') ? $pasien->rmeAkses()->with('user', 'kunjungan')->limit(30)->get() : collect();
 
-        return view('rekam-medis.pasien', $data + compact('akses'));
+        return view('rekam-medis.pasien', $data + compact('akses', 'tabArsip') + ['arsip' => $arsip ?? null, 'nomorGanda' => $nomorGanda ?? false]);
     }
 
     /** Resume medis pasien (ringkasan seluruh riwayat) — versi cetak. */

@@ -18,7 +18,7 @@ class LookupController extends Controller
         return Pasien::with('penjamin')->cari($request->q)->orderBy('nama')->limit(10)->get()
             ->map(fn ($p) => [
                 'id' => $p->id, 'no_rm' => $p->no_rm, 'nama' => $p->nama, 'jk' => $p->jenis_kelamin,
-                'umur' => $p->umur, 'umur_tahun' => $p->tanggal_lahir->age, 'alamat' => $p->alamat, 'penjamin_id' => $p->penjamin_id,
+                'umur' => $p->umur, 'umur_tahun' => $p->tanggal_lahir?->age, 'perlu_dilengkapi' => $p->perluDilengkapi(), 'alamat' => $p->alamat, 'penjamin_id' => $p->penjamin_id,
                 'penjamin' => $p->penjamin?->nama, 'nik' => $p->nik, 'no_kartu' => $p->no_kartu,
             ]);
     }

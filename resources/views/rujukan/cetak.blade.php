@@ -28,7 +28,7 @@
             <tbody>
             @foreach([
                 'Nama' => $p->nama.' ('.($p->jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan').')',
-                'Tanggal lahir / umur' => $p->tanggal_lahir->translatedFormat('d F Y').' / '.$p->umur,
+                'Tanggal lahir / umur' => ($p->tanggal_lahir?->translatedFormat('d F Y') ?? 'Belum diisi').' / '.$p->umur,
                 'No. RM' => $p->no_rm,
                 'No. kartu BPJS' => $r->isBpjs() ? $p->no_kartu : null,
                 'Alamat' => $p->alamat,
