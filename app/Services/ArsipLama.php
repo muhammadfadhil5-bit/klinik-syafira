@@ -29,7 +29,10 @@ class ArsipLama
             return null;
         }
         try {
-            return $this->susun(DB::connection('arsip'), $pasien->no_rm_lama);
+            $arsip = DB::connection('arsip');
+
+            return collect($this->nomorLama($pasien))->flatMap(fn (string $rm) => $this->susun($arsip, $rm))
+                ->sortByDesc('tanggal')->values();
         } catch (Throwable $e) {
             report($e);
 
@@ -37,10 +40,22 @@ class ArsipLama
         }
     }
 
+    /** @return array<int, string> pasien hasil penggabungan punya lebih dari satu nomor lama */
+    private function nomorLama(Pasien $pasien): array
+    {
+        return array_values(array_unique(explode(',', $pasien->no_rm_lama)));
+    }
+
     /** Nomor RM lama yang dipakai lebih dari satu pasien: riwayatnya tidak bisa dipisahkan. */
     public function nomorGanda(Pasien $pasien): bool
     {
-        return DB::table('pasiens')->where('no_rm_lama', $pasien->no_rm_lama)->count() > 1;
+        foreach ($this->nomorLama($pasien) as $rm) {
+            if (DB::table('pasiens')->where('id', '!=', $pasien->id)->whereRaw('FIND_IN_SET(?, no_rm_lama)', [$rm])->exists()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function susun(ConnectionInterface $db, string $rm): Collection

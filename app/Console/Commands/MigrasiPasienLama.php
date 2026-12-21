@@ -70,7 +70,8 @@ class MigrasiPasienLama extends Command
         // Berapa baris per pasangan nomor lama yang sudah pernah masuk, supaya aman dijalankan ulang.
         // Nomor ganda di data lama tetap masuk semua.
         $sudah = DB::table('pasiens')->where('sumber_data', 'migrasi')->get(['no_rm_lama', 'no_keluarga_lama'])
-            ->countBy(fn ($p) => $this->kunci($p->no_rm_lama, $p->no_keluarga_lama))->all();
+            ->flatMap(fn ($p) => array_map(fn (string $rm) => $this->kunci($rm, $p->no_keluarga_lama), explode(',', (string) $p->no_rm_lama)))
+            ->countBy()->all();
 
         $kering = (bool) $this->option('dry-run');
         $hasil = ['mode' => $kering ? 'dry-run' : 'simpan', 'outlet' => $kode, 'dibaca' => 0, 'masuk' => 0, 'dilewati' => 0,

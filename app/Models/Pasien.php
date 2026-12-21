@@ -106,6 +106,7 @@ class Pasien extends Model
 
         return $q->where(fn ($w) => $w->where('nama', 'like', "%$s%")->orWhere('no_rm', 'like', "%$s%")->orWhere('no_rm', 'like', '%-'.ltrim($s, '0'))
             ->orWhere('nik', 'like', "%$s%")->orWhere('no_kk', 'like', "%$s%")->orWhere('no_kartu', 'like', "%$s%")
-            ->orWhere('no_rm_lama', $s));
+            // Pasien hasil penggabungan menyimpan beberapa nomor lama, dipisah koma
+            ->orWhereRaw('FIND_IN_SET(?, no_rm_lama)', [$s]));
     }
 }

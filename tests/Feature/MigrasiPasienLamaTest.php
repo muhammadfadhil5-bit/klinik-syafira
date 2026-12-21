@@ -138,6 +138,15 @@ class MigrasiPasienLamaTest extends TestCase
         $this->actingAs($loket)->get('/pendaftaran')->assertOk()->assertSee('perlu dilengkapi');
         \App\Models\Kunjungan::query()->delete();
 
+        // Pasien hasil penggabungan: dicari lewat kedua nomor, riwayat keduanya tampil, dan tidak dimigrasi lagi
+        $this->pasienLama('008');
+        $this->lama('rawat_jalan', ['no_daftar_jalan' => '2', 'no_medrec' => '008', 'no_dokter' => 'D1', 'tgl_masuk' => '2020-07-08']);
+        $p->update(['no_rm_lama' => '007,008', 'no_keluarga_lama' => 'K1']);
+        $this->migrasi();
+        $this->assertSame(1, Pasien::count());
+        $this->assertSame(1, Pasien::cari('008')->count());
+        $this->assertCount(2, app(\App\Services\ArsipLama::class)->riwayat($p->fresh()));
+
         $dr = $this->user('dokter');
         $this->actingAs($dr)->get("/rekam-medis/pasien/{$p->id}?tab=arsip")->assertOk()->assertSee('Amox Lama')->assertSee('Tidak diketahui');
         $this->assertTrue(RmeAkses::where('aksi', 'lihat_arsip')->exists());
