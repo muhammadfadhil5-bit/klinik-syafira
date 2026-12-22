@@ -63,9 +63,29 @@ class MigrasiPasienLamaTest extends TestCase
             'tmp_lahir' => 'Karawang', 'tgl_lahir' => '1980-05-02', 'goldar' => '-', 'telp' => '0', 'alamat' => '', 'desa' => '', 'kec' => '', 'kab' => '', 'tgl_daftar' => '2018-01-02']);
     }
 
-    private function migrasi(array $opsi = []): void
+    private function pertanyaan(int $baru): string
     {
-        $this->artisan('migrasi:pasien-lama', $opsi + ['--outlet' => Outlet::aktif()->kode])->assertSuccessful();
+        $outlet = Outlet::aktif();
+
+        return "Outlet tujuan: {$outlet->kode} — {$outlet->nama}. Akan menyimpan {$baru} pasien baru. Lanjutkan?";
+    }
+
+    /** Mode simpan bertanya dulu; $baru = jumlah pasien baru yang diharapkan di pertanyaan. */
+    private function migrasi(array $opsi = [], int $baru = 0): void
+    {
+        $perintah = $this->artisan('migrasi:pasien-lama', $opsi + ['--outlet' => Outlet::aktif()->kode]);
+        if ($baru > 0 && ! isset($opsi['--dry-run'])) {
+            $perintah->expectsConfirmation($this->pertanyaan($baru), 'yes');
+        }
+        $perintah->assertSuccessful();
+    }
+
+    /** Isi file laporan terbaru berdasarkan awalan nama (ditolak, berbeda, ringkasan). */
+    private function laporan(string $awalan): string
+    {
+        $file = collect(File::glob(storage_path("app/migrasi/{$awalan}_*")))->sort()->last();
+
+        return $file ? File::get($file) : '';
     }
 
     private function user(string $role): User
@@ -86,7 +106,7 @@ class MigrasiPasienLamaTest extends TestCase
         $this->migrasi(['--dry-run' => true]);
         $this->assertSame(0, Pasien::count());
 
-        $this->migrasi();
+        $this->migrasi([], 3);
         $this->migrasi();
         $this->assertSame(3, Pasien::count());
         $p = Pasien::where('no_rm_lama', '001')->firstOrFail();
@@ -122,7 +142,7 @@ class MigrasiPasienLamaTest extends TestCase
         $this->lama('rawat_jalan', ['no_daftar_jalan' => '1', 'no_medrec' => '007', 'no_dokter' => 'D1', 'tgl_masuk' => '2019-03-04']);
         $this->lama('obat', ['kd_obat' => 'O1', 'nama_obat' => 'Amox Lama']);
         $this->lama('penggunaan_obat', ['no_daftar' => '1', 'no_medrec' => '007', 'tgl_masuk' => '2019-03-04', 'kd_obat' => 'O1', 'jml_obat' => '10', 'no_dokter' => 'D1', 'ket' => 'Jalan']);
-        $this->migrasi();
+        $this->migrasi([], 1);
         $p = Pasien::firstOrFail();
         $data = ['pasien_id' => $p->id, 'poli_id' => $poli->id, 'dokter_id' => $dokter->id, 'penjamin_id' => $this->umum->id];
         $loket = $this->user('pendaftaran');
@@ -159,5 +179,76 @@ class MigrasiPasienLamaTest extends TestCase
         $this->actingAs($loket)->put("/pasien/{$p->id}", $form + ['tanggal_lahir' => '1980-05-02'])->assertSessionHasNoErrors();
         $this->assertFalse($p->fresh()->perluDilengkapi());
         $this->actingAs($loket)->post('/pendaftaran', $data)->assertSessionHasNoErrors();
+    }
+
+    public function test_u4_nomor_rm_lama_yang_nomor_keluarganya_berubah_ditolak_bukan_dimasukkan_dengan_akhiran(): void
+    {
+        $this->pasienLama('A00001-1', ['no_pasien' => 'Y']);
+        Pasien::create(['no_rm' => 'A00001-1', 'no_rm_lama' => 'A00001-1', 'no_keluarga_lama' => 'X', 'sumber_data' => 'migrasi',
+            'nama' => 'Sudah Ada', 'jenis_kelamin' => 'P', 'penjamin_id' => $this->umum->id, 'outlet_id' => Outlet::aktif()->id]);
+
+        $this->migrasi();
+        $this->assertSame(1, Pasien::count());
+        $this->assertStringContainsString('"A00001-1","nomor RM lama sudah ada dengan nomor keluarga berbeda"', $this->laporan('ditolak'));
+    }
+
+    public function test_u5_nomor_ganda_di_dump_yang_belum_pernah_dimigrasi_masuk_dua_dua(): void
+    {
+        $this->pasienLama('A00002-1', ['nama_pasien' => 'Satu']);
+        $this->pasienLama('A00002-1', ['nama_pasien' => 'Dua']);
+
+        $this->migrasi([], 2);
+        $this->assertEqualsCanonicalizing(['A00002-1', 'A00002-1/2'], Pasien::pluck('no_rm')->all());
+        $this->assertStringNotContainsString('nomor keluarga berbeda', $this->laporan('ditolak'));
+    }
+
+    public function test_u6_pasien_yang_sudah_ada_tidak_ditimpa_dan_perbedaan_dilaporkan_tanpa_nilai(): void
+    {
+        $this->pasienLama('A00005-1', ['nama_pasien' => 'Siti Lama', 'telp' => '081200000001']);
+        $this->migrasi([], 1);
+        Pasien::where('no_rm_lama', 'A00005-1')->update(['nik' => '3201000000009999', 'telepon' => '081300000002']);
+        $sebelum = Pasien::where('no_rm_lama', 'A00005-1')->firstOrFail()->only(['nama', 'telepon', 'nik']);
+
+        $this->migrasi();
+        $this->assertSame($sebelum, Pasien::where('no_rm_lama', 'A00005-1')->firstOrFail()->only(['nama', 'telepon', 'nik']));
+        $berbeda = $this->laporan('berbeda');
+        $this->assertStringContainsString('"A00005-1","telepon"', $berbeda);
+        $this->assertStringNotContainsString('0813', $berbeda);
+        $this->assertStringNotContainsString('0812', $berbeda);
+        $this->assertStringNotContainsString('Siti', $berbeda);
+        $this->assertStringContainsString('"berbeda": 1', $this->laporan('ringkasan'));
+    }
+
+    public function test_u7_jawaban_tidak_pada_konfirmasi_tidak_menyimpan_apa_pun(): void
+    {
+        $this->pasienLama('A00006-1');
+
+        $this->artisan('migrasi:pasien-lama', ['--outlet' => Outlet::aktif()->kode])
+            ->expectsConfirmation($this->pertanyaan(1), 'no')
+            ->expectsOutputToContain('Dibatalkan. Tidak ada yang disimpan.')
+            ->assertSuccessful();
+        $this->assertSame(0, Pasien::count());
+    }
+
+    public function test_u8_dry_run_tidak_bertanya(): void
+    {
+        $this->pasienLama('A00007-1');
+
+        $this->artisan('migrasi:pasien-lama', ['--outlet' => Outlet::aktif()->kode, '--dry-run' => true])->assertSuccessful();
+        $this->assertSame(0, Pasien::count());
+    }
+
+    public function test_u9_pasien_gabungan_dilewati_bukan_ditolak(): void
+    {
+        $this->pasienLama('A00003-1', ['no_pasien' => 'Z']);
+        $this->pasienLama('A00004-1', ['no_pasien' => 'Z']);
+        Pasien::create(['no_rm' => 'A00003-1', 'no_rm_lama' => 'A00003-1,A00004-1', 'no_keluarga_lama' => 'Z', 'sumber_data' => 'migrasi',
+            'nama' => 'Gabungan', 'jenis_kelamin' => 'P', 'penjamin_id' => $this->umum->id, 'outlet_id' => Outlet::aktif()->id]);
+
+        $this->migrasi();
+        $this->assertSame(1, Pasien::count());
+        $this->assertStringNotContainsString('A0000', $this->laporan('ditolak'));
+        $this->assertStringContainsString('"dilewati": 2', $this->laporan('ringkasan'));
+        $this->assertStringContainsString('"berbeda": 0', $this->laporan('ringkasan'));
     }
 }

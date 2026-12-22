@@ -24,6 +24,8 @@ class MigrasiPasienLama extends Command
 
     private const POTONGAN = 500;
 
+    private const ALASAN_NOMOR_KELUARGA = 'nomor RM lama sudah ada dengan nomor keluarga berbeda';
+
     public function handle(): int
     {
         if (! $kode = $this->option('outlet')) {
@@ -67,16 +69,31 @@ class MigrasiPasienLama extends Command
             return self::FAILURE;
         }
 
-        // Berapa baris per pasangan nomor lama yang sudah pernah masuk, supaya aman dijalankan ulang.
-        // Nomor ganda di data lama tetap masuk semua.
-        $sudah = DB::table('pasiens')->where('sumber_data', 'migrasi')->get(['no_rm_lama', 'no_keluarga_lama'])
-            ->flatMap(fn ($p) => array_map(fn (string $rm) => $this->kunci($rm, $p->no_keluarga_lama), explode(',', (string) $p->no_rm_lama)))
-            ->countBy()->all();
+        // Pasien yang sudah pernah dimigrasi: berapa baris per pasangan nomor lama (aman dijalankan ulang;
+        // nomor ganda di data lama tetap masuk semua), nomor keluarga per nomor RM lama, dan datanya untuk dibandingkan.
+        $sudah = [];
+        $nomorAda = [];
+        $ada = [];
+        $kolomBeda = ['nama', 'jenis_kelamin', 'tanggal_lahir', 'telepon', 'alamat', 'penjamin_id', 'no_kartu'];
+        foreach (DB::table('pasiens')->where('sumber_data', 'migrasi')->get(array_merge(['no_rm_lama', 'no_keluarga_lama'], $kolomBeda)) as $p) {
+            $gabungan = str_contains((string) $p->no_rm_lama, ',');
+            foreach (explode(',', (string) $p->no_rm_lama) as $rm) {
+                $kunci = $this->kunci($rm, $p->no_keluarga_lama);
+                $sudah[$kunci] = ($sudah[$kunci] ?? 0) + 1;
+                $nomorAda[mb_strtolower(trim($rm))][mb_strtolower(trim((string) $p->no_keluarga_lama))] = true;
+                if (! $gabungan) {
+                    $ada[$kunci] ??= $p;
+                }
+            }
+        }
+        $tunggal = array_filter($sudah, fn (int $n) => $n === 1);
 
         $kering = (bool) $this->option('dry-run');
         $hasil = ['mode' => $kering ? 'dry-run' : 'simpan', 'outlet' => $kode, 'dibaca' => 0, 'masuk' => 0, 'dilewati' => 0,
-            'ditolak' => [], 'tanggal_lahir_kosong' => 0, 'penjamin' => []];
+            'ditolak' => [], 'berbeda' => 0, 'tanggal_lahir_kosong' => 0, 'penjamin' => []];
         $ditolak = [];
+        $berbeda = [];
+        $antrian = [];
         $baris = $lama->table('pasien')->orderBy('no_medrec')->orderBy('no_pasien')->orderBy('nama_pasien')->orderBy('tgl_lahir')->cursor();
 
         foreach ($baris->chunk(self::POTONGAN) as $potongan) {
@@ -87,10 +104,20 @@ class MigrasiPasienLama extends Command
                 if (($sudah[$kunci] ?? 0) > 0) {
                     $sudah[$kunci]--;
                     $hasil['dilewati']++;
+                    if (isset($tunggal[$kunci], $ada[$kunci])) {
+                        $data = $this->petakan($p, $kk->get(trim($p->no_pasien)), $status->get($kunci, collect()), $penjamin->all(), $umum);
+                        foreach ($kolomBeda as $kolom) {
+                            if ($this->banding($kolom, $data[$kolom] ?? null) !== $this->banding($kolom, $ada[$kunci]->{$kolom})) {
+                                $berbeda[] = [trim($p->no_medrec), $kolom];
+                            }
+                        }
+                    }
 
                     continue;
                 }
+                $nomorLama = mb_strtolower(trim((string) $p->no_medrec));
                 $alasan = match (true) {
+                    isset($nomorAda[$nomorLama]) && ! isset($nomorAda[$nomorLama][mb_strtolower(trim((string) $p->no_pasien))]) => self::ALASAN_NOMOR_KELUARGA,
                     ! in_array($p->jenkel, ['L', 'P'], true) => 'jenis kelamin kosong',
                     trim($p->nama_pasien) === '' => 'nama kosong',
                     default => null,
@@ -102,9 +129,22 @@ class MigrasiPasienLama extends Command
                 }
                 $siap[] = $this->petakan($p, $kk->get(trim($p->no_pasien)), $status->get($kunci, collect()), $penjamin->all(), $umum);
             }
+            if ($siap) {
+                $antrian[] = $siap;
+            }
+        }
 
+        $baru = array_sum(array_map('count', $antrian));
+        if (! $kering && $baru > 0
+            && ! $this->confirm("Outlet tujuan: {$outlet->kode} — {$outlet->nama}. Akan menyimpan {$baru} pasien baru. Lanjutkan?")) {
+            $this->info('Dibatalkan. Tidak ada yang disimpan.');
+
+            return self::SUCCESS;
+        }
+
+        foreach ($antrian as $siap) {
             try {
-                if (! $kering && $siap) {
+                if (! $kering) {
                     DB::transaction(function () use ($siap, $outlet) {
                         foreach ($siap as $data) {
                             $pasien = new Pasien(Arr::except($data, 'terdaftar') + ['outlet_id' => $outlet->id, 'no_rm' => $this->nomorRm($data['no_rm_lama'])]);
@@ -128,15 +168,17 @@ class MigrasiPasienLama extends Command
             }
         }
 
+        $hasil['berbeda'] = count($berbeda);
         $hasil['ditolak'] = array_count_values(array_column($ditolak, 1));
         $folder = storage_path('app/migrasi');
         File::ensureDirectoryExists($folder);
         $waktu = now()->format('Ymd_His');
         File::put("{$folder}/ringkasan_{$waktu}.json", json_encode($hasil, JSON_PRETTY_PRINT));
+        File::put("{$folder}/berbeda_{$waktu}.csv", "no_rm_lama,kolom\n".implode('', array_map(fn ($d) => "\"{$d[0]}\",\"{$d[1]}\"\n", $berbeda)));
         File::put("{$folder}/ditolak_{$waktu}.csv", "no_medrec,alasan\n".implode('', array_map(fn ($d) => "\"{$d[0]}\",\"{$d[1]}\"\n", $ditolak)));
 
-        $this->table(['Di database lama', 'Dibaca', 'Masuk', 'Dilewati', 'Ditolak', 'Tanpa tanggal lahir'],
-            [[$total, $hasil['dibaca'], $hasil['masuk'], $hasil['dilewati'], count($ditolak), $hasil['tanggal_lahir_kosong']]]);
+        $this->table(['Di database lama', 'Dibaca', 'Masuk', 'Dilewati', 'Ditolak', 'Beda dari aplikasi lama', 'Tanpa tanggal lahir'],
+            [[$total, $hasil['dibaca'], $hasil['masuk'], $hasil['dilewati'], count($ditolak), $hasil['berbeda'], $hasil['tanggal_lahir_kosong']]]);
         $this->info(($kering ? 'Dry-run: tidak ada yang disimpan. ' : '')."Laporan: {$folder}/ringkasan_{$waktu}.json");
 
         return self::SUCCESS;
@@ -151,6 +193,17 @@ class MigrasiPasienLama extends Command
         }
 
         return $nomor;
+    }
+
+    /** Nilai disamakan bentuknya supaya "kosong" dan null tidak dianggap beda; tanggal dibandingkan tanpa jam. */
+    private function banding(string $kolom, mixed $nilai): ?string
+    {
+        $nilai = trim((string) $nilai);
+        if ($nilai === '') {
+            return null;
+        }
+
+        return $kolom === 'tanggal_lahir' ? substr($nilai, 0, 10) : $nilai;
     }
 
     private function kunci(?string $medrec, ?string $keluarga): string
