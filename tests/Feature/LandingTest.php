@@ -142,6 +142,7 @@ class LandingTest extends TestCase
             ->assertDontSee('data-pilih-klinik', false)
             ->assertDontSee('data-cek-tiket', false)
             ->assertDontSee('data-hero-klinik', false)
+            ->assertDontSee('data-hero-gradasi', false)
             ->assertSee('data-hero-3d', false)
             ->assertSee('data-bar-langkah', false)
             ->assertSee('data-filter-antrean', false);

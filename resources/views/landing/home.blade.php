@@ -18,7 +18,6 @@
             <li>Datang</li><li>Pendaftaran</li><li>Dokter</li><li>Laboratorium</li><li>Kasir &amp; farmasi</li>
         </ol>
     </div>
-    <div class="hidden {{ $isPharmacy ? '' : 'lg:block' }} absolute inset-y-0 left-0 w-[56%] bg-gradient-to-r from-[#f1f7f6] via-[#f1f7f6]/90 to-transparent pointer-events-none" aria-hidden="true" data-hero-gradasi></div>
 
     <div class="hidden" data-hero-apotek></div>
 

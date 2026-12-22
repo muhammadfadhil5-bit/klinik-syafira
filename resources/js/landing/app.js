@@ -21,7 +21,6 @@ if (heroEl && dataEl) {
     terpilih = kode;
     const apotek = data.apotek.includes(kode);
     ['[data-hero-3d]', '[data-hero-bar]'].forEach((s) => bagian(s).classList.toggle('hidden', apotek));
-    bagian('[data-hero-gradasi]').classList.toggle('lg:block', !apotek);
     bagian('[data-hero-apotek]').classList.toggle('hidden', !apotek);
     if (apotek) hero.jeda(true); else { hero.pilihKlinik(kode); hero.jeda(false); }
     const url = new URL(location.href);
