@@ -20,7 +20,9 @@ class AntreanFktpService
 
     public function aktif(): bool
     {
-        return (bool) config('bpjs.auto_sync', true) && \App\Models\Outlet::aktif()->modul('bpjs');
+        $outlet = \App\Models\Outlet::aktif();
+
+        return (bool) config('bpjs.auto_sync', true) && $outlet->modul('bpjs') && $outlet->modul('antrol');
     }
 
     /** Laporkan antrean yang dibuat di loket (pasien BPJS). */

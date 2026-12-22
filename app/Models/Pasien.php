@@ -12,6 +12,12 @@ class Pasien extends Model
 {
     use HasGlobalId, MilikOutlet;
 
+    public function __construct(array $attributes = [])
+    {
+        $this->mergeFillable(self::KOLOM_KEPESERTAAN);
+        parent::__construct($attributes);
+    }
+
     /** Alergi untuk ditampilkan ke petugas: teks bebas lama ditambah alergi berkode, tanpa dobel. */
     public function getAlergiLengkapAttribute(): ?string
     {
@@ -27,7 +33,34 @@ class Pasien extends Model
     protected $fillable = ['outlet_id', 'no_rm', 'nik', 'no_kk', 'nama_ayah', 'nama_kepala_keluarga', 'nama', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir', 'golongan_darah', 'rhesus',
         'agama', 'pekerjaan', 'status_nikah', 'alamat', 'telepon', 'penjamin_id', 'no_kartu', 'ihs_number', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga', 'no_rm_lama', 'no_keluarga_lama', 'sumber_data'];
 
-    protected $casts = ['tanggal_lahir' => 'date'];
+    /** Isian Kepesertaan (spec Kepesertaan T1) yang boleh diisi massal. */
+    public const KOLOM_KEPESERTAAN = ['rk_no', 'alamat_kk', 'nik_ibu', 'nama_ibu', 'nik_ayah', 'paspor', 'urutan_kelahiran', 'email', 'telepon_rumah',
+        'pendidikan', 'status_keluarga', 'kewarganegaraan', 'negara', 'etnis', 'alamat_rt', 'alamat_rw', 'kelurahan_kode', 'kode_pos',
+        'ktp_sama_domisili', 'ktp_alamat', 'ktp_rt', 'ktp_rw', 'ktp_kelurahan_kode', 'ktp_kode_pos', 'faskes_ini', 'status_bpjs',
+        'prolanis', 'prb', 'penyakit_menular', 'kepesertaan_lengkap_at'];
+
+    protected $casts = ['tanggal_lahir' => 'date', 'prolanis' => 'array', 'prb' => 'array', 'penyakit_menular' => 'array',
+        'ktp_sama_domisili' => 'boolean', 'faskes_ini' => 'boolean', 'kepesertaan_lengkap_at' => 'datetime'];
+
+    public function kontakDarurat()
+    {
+        return $this->hasOne(PasienKontakDarurat::class);
+    }
+
+    public function kontakPekerjaan()
+    {
+        return $this->hasOne(PasienPekerjaan::class);
+    }
+
+    public function asuransis()
+    {
+        return $this->hasMany(PasienAsuransi::class)->orderByDesc('utama')->orderBy('id');
+    }
+
+    public function dokumens()
+    {
+        return $this->hasMany(PasienDokumen::class);
+    }
 
     public function penjamin()
     {
@@ -65,11 +98,24 @@ class Pasien extends Model
         return $this->sumber_data === 'migrasi' && (! $this->nik || ! $this->tanggal_lahir);
     }
 
-    /** Pasien lama harus dilengkapi dulu sebelum didaftarkan rawat jalan (IGD tidak lewat sini). */
-    public static function pastikanLengkap(int $id): void
+    /** Pasien yang dibuat dari booking online / Mobile JKN dan Kepesertaannya belum dilengkapi petugas (spec Kepesertaan D12). */
+    public function kepesertaanBelumLengkap(): bool
     {
-        if (static::find($id)?->perluDilengkapi()) {
-            throw ValidationException::withMessages(['pasien_id' => 'Data pasien lama belum lengkap. Isi NIK dan tanggal lahir dulu.']);
+        return in_array($this->sumber_data, ['booking_online', 'mobile_jkn'], true) && $this->kepesertaan_lengkap_at === null;
+    }
+
+    /**
+     * Pasien lama harus dilengkapi dulu sebelum didaftarkan rawat jalan (IGD tidak lewat sini). Pasien baru dari
+     * booking online / Mobile JKN juga harus dilengkapi Kepesertaannya dulu. $kunci: nama field tempat pesan ditampilkan.
+     */
+    public static function pastikanLengkap(int $id, string $kunci = 'pasien_id'): void
+    {
+        $pasien = static::find($id);
+        if ($pasien?->perluDilengkapi()) {
+            throw ValidationException::withMessages([$kunci => 'Data pasien lama belum lengkap. Isi NIK dan tanggal lahir dulu.']);
+        }
+        if ($pasien?->kepesertaanBelumLengkap()) {
+            throw ValidationException::withMessages([$kunci => 'Data kepesertaan pasien baru belum lengkap. Klik tanda ✎ untuk melengkapi sebelum check-in.']);
         }
     }
 

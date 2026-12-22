@@ -58,7 +58,7 @@ class SkriningTest extends TestCase
 
     public function test_form_pendaftaran_menampilkan_tiga_pilihan_skrining_visual(): void
     {
-        $this->actingAs($this->petugas)->get('/pendaftaran')->assertOk()
+        $this->actingAs($this->petugas)->get('/pendaftaran?pasien_id='.$this->pasien('1990-01-01')->id)->assertOk()
             ->assertSee('Pilih Skrining Visual Pasien')
             ->assertSee('Pasien stabil')
             ->assertSee('korban tindak kekerasan dan pasien percobaan bunuh diri')

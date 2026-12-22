@@ -5,7 +5,7 @@
     <div class="card">
         <form class="flex flex-wrap gap-3 border-b border-slate-100 p-4">
             <input name="q" value="{{ request('q') }}" class="input max-w-xs" placeholder="Cari nama / username…">
-            <select name="role" class="input w-auto" onchange="this.form.submit()"><option value="">Semua peran</option>@foreach(\App\Models\User::ROLES as $k => $v)<option value="{{ $k }}" @selected(request('role')==$k)>{{ $v }}</option>@endforeach</select>
+            <select name="role" class="input w-auto" onchange="this.form.submit()"><option value="">Semua peran</option>@foreach($roles as $k => $v)<option value="{{ $k }}" @selected(request('role')==$k)>{{ $v }}</option>@endforeach</select>
             <select name="outlet_id" class="input w-auto" onchange="this.form.submit()"><option value="">Semua outlet</option>@foreach($outlets as $o)<option value="{{ $o->id }}" @selected(request('outlet_id')==$o->id)>{{ $o->kode }} — {{ $o->nama }}</option>@endforeach</select>
         </form>
         <div class="overflow-x-auto">
@@ -22,9 +22,11 @@
                         <td class="text-xs text-slate-500">{{ $u->last_login_at?->diffForHumans() ?? 'Belum pernah' }}</td>
                         <td class="text-right">
                             <div class="flex justify-end gap-1">
+                                @if(! auth()->user()->isAdminOutlet() || (in_array($u->role, \App\Models\User::PERAN_DIKELOLA_PIC, true) && $u->outlets->pluck('id')->diff($outlets->pluck('id'))->isEmpty()))
                                 <a href="{{ route('pengguna.edit', $u) }}" class="btn btn-ghost btn-sm"><x-icon name="edit" class="size-4" /></a>
                                 @if($u->is_active && ! $u->is(auth()->user()))
                                     <form method="POST" action="{{ route('pengguna.destroy', $u) }}" onsubmit="return confirm('Nonaktifkan akun {{ $u->username }}?')">@csrf @method('DELETE')<button class="btn btn-ghost btn-sm text-rose-600" title="Nonaktifkan"><x-icon name="x" class="size-4" /></button></form>
+                                @endif
                                 @endif
                             </div>
                         </td>

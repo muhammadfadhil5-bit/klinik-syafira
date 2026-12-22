@@ -26,9 +26,11 @@
                 : ['Dashboard', 'dashboard', 'home', 'dashboard', true],
         ]],
         ['Rawat Jalan', [
-            ['Pendaftaran', 'pendaftaran.index', 'user-plus', 'pendaftaran*', $op && $u->hasRole('pendaftaran')],
-            ['Antrean', 'antrean.index', 'ticket', 'antrean*', $op && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
-            ['Pemeriksaan', 'pemeriksaan.index', 'stethoscope', 'pemeriksaan*', $op && $u->hasRole('perawat', 'bidan', 'dokter')],
+            ['Kepesertaan', 'pasien.index', 'users', 'pasien*', $op && $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter', 'fisioterapis')],
+            ['Pendaftaran', 'pendaftaran.index', 'user-plus', 'pendaftaran*', $op && ! $oa->isApotek() && $u->hasRole('pendaftaran')],
+            ['Jadwal Dokter', 'jadwal-dokter.index', 'calendar', 'jadwal-dokter*', $op && ! $oa->isApotek() && $u->hasRole('pendaftaran')],
+            ['Antrean', 'antrean.index', 'ticket', 'antrean*', $op && ! $oa->isApotek() && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
+            ['Pemeriksaan', 'pemeriksaan.index', 'stethoscope', 'pemeriksaan*', $op && ! $oa->isApotek() && $u->hasRole('perawat', 'bidan', 'dokter')],
         ]],
         ['Gawat Darurat & Rawat Inap', [
             ['IGD', 'igd.index', 'alert', 'igd*', $op && $oa->punyaLayanan('igd') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
@@ -43,11 +45,12 @@
             ['Ambulans', 'ambulans.index', 'refresh', 'ambulans*', $op && $oa->punyaLayanan('ambulans') && $u->hasRole('pendaftaran', 'perawat', 'dokter')],
         ]],
         ['Data Pasien & Rekam Medis', [
-            ['Data Pasien', 'pasien.index', 'users', 'pasien*', $op && $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter', 'fisioterapis')],
             ['Rekam Medis', 'rekam-medis.index', 'file', 'rekam-medis*', $op && $u->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis')],
             ['Rujukan', 'rujukan.index', 'building', 'rujukan*', $op && $u->hasRole('pendaftaran', 'perawat', 'bidan', 'dokter')],
         ]],
         ['Farmasi', [
+            ['Kasir Apotek (POS)', 'pos.index', 'wallet', 'pos', $op && $oa->punyaLayanan('pos') && $u->hasRole('kasir', 'apoteker')],
+            ['Riwayat Penjualan', 'pos.riwayat', 'clipboard', 'pos/riwayat*', $op && $oa->punyaLayanan('pos') && $u->hasRole('kasir', 'apoteker')],
             ['Resep Masuk', 'farmasi.index', 'pill', 'farmasi*', $op && $oa->punyaLayanan('farmasi') && $u->hasRole('apoteker')],
             ['Stok Obat', 'obat.index', 'box', 'obat*', $op && $u->hasRole('apoteker', 'inventory')],
         ]],
@@ -64,6 +67,7 @@
                 ['Ringkasan Inventory', 'erp.inventory.index', 'erp/inventory', $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
                 ['Stok Opname', 'erp.inventory.opname.index', 'erp/inventory/opname*', $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
                 ['Transfer Antar-Outlet', 'erp.inventory.transfer.index', 'erp/inventory/transfer*', \App\Models\Outlet::active()->count() > 1 && $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
+                ['Pesanan ke Apotek', 'erp.pesanan.index', 'erp/pesanan*', \App\Models\Outlet::active()->where('jenis_klinik', 'apotek')->exists() && $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
             ], 'box'],
             ['Purchasing', [
                 ['Permintaan Beli (PR)', 'erp.pr.index', 'erp/pr*', $u->hasRole('inventory', 'purchasing', 'apoteker', 'keuangan', 'manajer')],
@@ -115,13 +119,16 @@
         $op && $oa->punyaLayanan('ambulans') ? ['ambulans', 'Armada Ambulans', 'refresh'] : null,
         ['supplier', 'Supplier', 'box'], ['akun', 'Bagan Akun (COA)', 'book'],
     ]));
+    if ($u->isAdminOutlet()) {
+        $masters = array_values(array_filter($masters, fn (array $m): bool => in_array($m[0], \App\Http\Controllers\MasterController::ENTITAS_OUTLET, true)));
+    }
 @endphp
 
 {{-- Sidebar --}}
 <div x-show="nav" x-transition.opacity class="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" @click="nav=false" x-cloak></div>
 <aside :class="nav ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
        class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200/80 bg-white transition-transform no-print">
-    <div class="flex h-16 items-center px-5"><a href="{{ route('dashboard') }}"><x-logo /></a></div>
+    <div class="flex h-16 items-center px-5"><a href="{{ route('dashboard') }}" class="min-w-0"><x-logo mode="sidebar" :pusat="$modePusat ?? false" /></a></div>
     <nav class="flex-1 overflow-y-auto px-3 pb-6">
         @foreach($menu as [$group, $items])
             @php
@@ -169,7 +176,7 @@
             @endif
         @endforeach
 
-        @if($u->hasRole('admin'))
+        @if($u->hasRole('admin_outlet') && ($u->hasRole('admin') || $op))
             <div class="nav-group">Administrasi</div>
             <div x-data="{ open: {{ request()->is('master*') ? 'true' : 'false' }} }">
                 <button type="button" @click="open=!open" @class(['nav-link w-full', 'text-slate-900' => request()->is('master*')])>
@@ -183,8 +190,10 @@
                 </div>
             </div>
             <a href="{{ route('pengguna.index') }}" @class(['nav-link', 'active' => request()->is('pengguna*')])><x-icon name="key" class="size-[18px]" /> Pengguna</a>
-            <a href="{{ route('organisasi') }}" @class(['nav-link', 'active' => request()->is('organisasi')])><x-icon name="building" class="size-[18px]" /> Organisasi</a>
-            <a href="{{ route('outlet.index') }}" @class(['nav-link', 'active' => request()->is('outlet') || request()->is('outlet/create')])><x-icon name="layers" class="size-[18px]" /> Outlet</a>
+            @if($u->hasRole('admin'))
+                <a href="{{ route('organisasi') }}" @class(['nav-link', 'active' => request()->is('organisasi')])><x-icon name="building" class="size-[18px]" /> Organisasi</a>
+                <a href="{{ route('outlet.index') }}" @class(['nav-link', 'active' => request()->is('outlet') || request()->is('outlet/create')])><x-icon name="layers" class="size-[18px]" /> Outlet</a>
+            @endif
             @if($op)
                 <a href="{{ route('pengaturan') }}" @class(['nav-link', 'active' => request()->is('outlet/*/edit')])><x-icon name="settings" class="size-[18px]" /> Setelan Outlet</a>
             @endif

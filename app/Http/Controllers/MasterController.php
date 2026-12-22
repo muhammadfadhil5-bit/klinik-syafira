@@ -25,8 +25,15 @@ use Illuminate\Validation\ValidationException;
  */
 class MasterController extends Controller
 {
+    /** Data master milik satu outlet: boleh dikelola Admin Outlet (PIC). Selebihnya master organisasi (admin pusat). */
+    public const ENTITAS_OUTLET = ['poli', 'dokter', 'ambulans'];
+
     private function config(string $entity, $id = null): array
     {
+        if (auth()->user()->isAdminOutlet()) {
+            abort_unless(in_array($entity, self::ENTITAS_OUTLET, true), 403, 'Data master ini dikelola administrator pusat.');
+        }
+
         $polis = Poli::orderBy('nama')->pluck('nama', 'id')->all();
         $active = ['name' => 'is_active', 'label' => 'Aktif', 'type' => 'toggle', 'rules' => 'boolean'];
 
@@ -70,15 +77,16 @@ class MasterController extends Controller
                     ['name' => 'sip', 'label' => 'No. SIP', 'rules' => 'nullable|string|max:50'],
                     ['name' => 'nik', 'label' => 'NIK', 'rules' => 'nullable|digits:16', 'list' => false, 'hint' => 'Wajib untuk SATUSEHAT (Practitioner)'],
                     ['name' => 'kd_dokter_bpjs', 'label' => 'Kode Dokter BPJS', 'rules' => 'nullable|string|max:20', 'list' => false],
-                    ['name' => 'jam_praktek', 'label' => 'Jam Praktek', 'rules' => ['nullable', 'regex:/^\d{2}:\d{2}-\d{2}:\d{2}$/'], 'hint' => 'Format 08:00-14:00 (untuk Mobile JKN)'],
-                    ...array_map(fn (string $k, string $hari) => ['name' => "jadwal_$k", 'label' => "Jadwal $hari", 'rules' => 'nullable|string|max:30', 'list' => false, 'hint' => 'Tampil di halaman depan, mis. 16:00-23:55'],
-                        array_keys(Dokter::HARI), Dokter::HARI),
-                    ['name' => 'kuota_harian', 'label' => 'Kuota / hari', 'type' => 'money', 'rules' => 'required|integer|min:1|max:500', 'list' => false],
                     ['name' => 'telepon', 'label' => 'Telepon', 'rules' => 'nullable|string|max:20'],
-                    ['name' => 'tarif_konsul', 'label' => 'Tarif Konsultasi', 'type' => 'money', 'rules' => 'required|numeric|min:0'],
-                    ['name' => 'jasa_konsul_persen', 'label' => 'Jasa medis konsul (%)', 'rules' => 'required|numeric|min:0|max:100', 'list' => false, 'hint' => 'Bagian dokter dari tarif konsultasi'],
-                    ['name' => 'jasa_tindakan_persen', 'label' => 'Jasa medis tindakan (%)', 'rules' => 'required|numeric|min:0|max:100', 'list' => false, 'hint' => 'Default; fee per tindakan diatur lewat tombol "Fee tindakan"'],
-                    ['name' => 'user_id', 'label' => 'Akun Login', 'type' => 'select', 'options' => ['' => '— Tidak ada —'] + User::where('role', 'dokter')->whereHas('outlets', fn ($q) => $q->whereKey(Outlet::aktif()->id))->pluck('name', 'id')->all(), 'rules' => 'nullable|exists:users,id', 'display' => 'user.username', 'list' => false],
+                    ['name' => 'tarif_konsul', 'label' => 'Tarif Konsultasi', 'type' => 'money', 'rules' => 'required|numeric|min:0', 'default' => 0, 'bagian' => 'Tarif & jasa medis'],
+                    ['name' => 'kuota_harian', 'label' => 'Kuota pasien / hari', 'type' => 'number', 'rules' => 'required|integer|min:1|max:500', 'list' => false, 'default' => 30],
+                    ['name' => 'jasa_konsul_persen', 'label' => 'Jasa medis konsul (%)', 'type' => 'number', 'rules' => 'required|numeric|min:0|max:100', 'list' => false, 'default' => 0, 'hint' => 'Bagian dokter dari tarif konsultasi'],
+                    ['name' => 'jasa_tindakan_persen', 'label' => 'Jasa medis tindakan (%)', 'type' => 'number', 'rules' => 'required|numeric|min:0|max:100', 'list' => false, 'default' => 0, 'hint' => 'Fee per tindakan diatur lewat tombol "Fee tindakan"'],
+                    ['name' => 'jam_praktek', 'label' => 'Jam Praktek', 'rules' => ['nullable', 'regex:/^\d{2}:\d{2}-\d{2}:\d{2}$/'], 'placeholder' => '08:00-14:00', 'hint' => 'Untuk Mobile JKN',
+                        'bagian' => 'Jadwal praktik', 'keterangan' => 'Jadwal per hari tampil di halaman depan. Kosongkan hari libur.'],
+                    ...array_map(fn (string $k, string $hari) => ['name' => "jadwal_$k", 'label' => $hari, 'rules' => 'nullable|string|max:30', 'list' => false, 'placeholder' => '16:00-21:00'],
+                        array_keys(Dokter::HARI), Dokter::HARI),
+                    ['name' => 'user_id', 'bagian' => 'Akun', 'label' => 'Akun Login', 'type' => 'select', 'options' => ['' => '— Tidak ada —'] + User::where('role', 'dokter')->whereHas('outlets', fn ($q) => $q->whereKey(Outlet::aktif()->id))->pluck('name', 'id')->all(), 'rules' => 'nullable|exists:users,id', 'display' => 'user.username', 'list' => false],
                     $active,
                 ],
             ],
@@ -177,6 +185,11 @@ class MasterController extends Controller
             ],
             default => abort(404),
         };
+
+        // Tarif tindakan / fee dokter / parameter lab = master organisasi
+        if (auth()->user()->isAdminOutlet()) {
+            unset($cfg['aksi']);
+        }
 
         return $cfg + ['entity' => $entity];
     }

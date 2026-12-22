@@ -12,6 +12,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Tests\Support\DataKepesertaan;
 use Tests\TestCase;
 
 /** Migrasi pasien aplikasi lama. Database lama ditiru dengan SQLite di memori. */
@@ -174,9 +175,9 @@ class MigrasiPasienLamaTest extends TestCase
         $this->actingAs($dr)->get("/rekam-medis/pasien/{$p->id}?tab=arsip")->assertOk()->assertSee('Arsip tidak tersedia di server ini');
 
         // Form pasien tetap mewajibkan tanggal lahir
-        $form = ['nama' => $p->nama, 'jenis_kelamin' => 'P', 'penjamin_id' => $this->umum->id, 'nik' => '3201000000000123'];
+        $form = DataKepesertaan::lengkap($this->umum, ['nama' => $p->nama, 'jenis_kelamin' => 'P', 'nik' => '3201000000000123', 'tanggal_lahir' => '']);
         $this->actingAs($loket)->put("/pasien/{$p->id}", $form)->assertSessionHasErrors('tanggal_lahir');
-        $this->actingAs($loket)->put("/pasien/{$p->id}", $form + ['tanggal_lahir' => '1980-05-02'])->assertSessionHasNoErrors();
+        $this->actingAs($loket)->put("/pasien/{$p->id}", array_replace($form, ['tanggal_lahir' => '1980-05-02']))->assertSessionHasNoErrors();
         $this->assertFalse($p->fresh()->perluDilengkapi());
         $this->actingAs($loket)->post('/pendaftaran', $data)->assertSessionHasNoErrors();
     }

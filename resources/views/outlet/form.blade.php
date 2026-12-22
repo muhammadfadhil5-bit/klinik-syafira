@@ -30,7 +30,7 @@
             <x-field name="nama" label="Nama outlet / klinik" :value="$outlet->nama" required />
             <x-field name="jenis_klinik" label="Jenis klinik" type="select" :options="\App\Models\Outlet::JENIS" :value="$outlet->jenis_klinik" required
                      @change="if (confirm('Terapkan paket layanan bawaan ' + $event.target.selectedOptions[0].text + '? Centang layanan dapat diubah lagi.')) layanan = [...paket[$event.target.value]]"
-                     hint="Pratama: pelayanan medik dasar. Utama: pelayanan medik spesialistik. Memilih jenis mencentang paket layanan bawaannya." />
+                     hint="Pratama: pelayanan medik dasar. Utama: pelayanan medik spesialistik. Apotek: penjualan bebas (POS) & memasok obat ke outlet klinik. Memilih jenis mencentang paket layanan bawaannya." />
             <div x-show="ri" x-cloak><x-field name="kapasitas_tt" label="Kapasitas tempat tidur" type="number" min="1" :value="$outlet->kapasitas_tt" /></div>
             <div class="sm:col-span-2">
                 <div class="flex items-center justify-between gap-2">
@@ -91,6 +91,10 @@
                 <x-field name="setelan[jam_tutup]" label="Jam tutup" type="time" :value="$set('jam_tutup')" />
             </div>
             <x-field name="setelan[catatan_invoice]" label="Catatan di kwitansi" :value="$set('catatan_invoice')" class="sm:col-span-2" />
+            @if($outlet->isApotek())
+                <x-field name="setelan[markup_apotek]" label="Markup harga ke outlet klinik (%)" type="number" min="0" max="100" step="0.01" :value="$set('markup_apotek')" class="sm:col-span-2"
+                         hint="Harga obat yang dipesan outlet klinik = HPP apotek + markup ini. Isi 0 bila obat dipindahkan seharga HPP. Ditetapkan manajemen pusat." />
+            @endif
             <label class="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm sm:col-span-2"><input type="hidden" name="setelan[asesmen_wajib]" value="0">
                 <input type="checkbox" name="setelan[asesmen_wajib]" value="1" class="mt-0.5 size-4 rounded border-slate-300 text-brand-600" @checked(old('setelan.asesmen_wajib', $outlet->exists ? (bool) $outlet->setelan('asesmen_wajib') : true))>
                 <span><span class="font-semibold">Asesmen awal wajib lengkap</span><span class="block text-xs text-slate-500">Pemeriksaan tidak dapat diselesaikan sebelum item wajib asesmen awal terisi (disarankan untuk akreditasi).</span></span></label>
@@ -106,8 +110,8 @@
             </div>
             <div class="sm:col-span-2">
                 <span class="label">Modul aktif di outlet ini</span>
-                <div class="mt-2 grid gap-2 sm:grid-cols-3">
-                    @foreach(['bpjs' => ['Bridging PCare BPJS', 'Pendaftaran & kunjungan ke PCare'], 'jkn' => ['Antrean Online Mobile JKN', 'WS antrean dipanggil Mobile JKN'], 'satusehat' => ['SATUSEHAT', 'Kirim data FHIR ke Kemenkes']] as $m => [$l, $d])
+                <div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    @foreach(['bpjs' => ['P-Care aktif (Bridging PCare BPJS)', 'Pendaftaran & kunjungan ke PCare'], 'antrol' => ['Antrol aktif', 'Laporkan antrean loket ke BPJS'], 'jkn' => ['Antrean Online Mobile JKN', 'WS antrean dipanggil Mobile JKN'], 'satusehat' => ['SATUSEHAT', 'Kirim data FHIR ke Kemenkes']] as $m => [$l, $d])
                         <label class="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm"><input type="hidden" name="setelan[modul_{{ $m }}]" value="0">
                             <input type="checkbox" name="setelan[modul_{{ $m }}]" value="1" class="mt-0.5 size-4 rounded border-slate-300 text-brand-600" @checked(old('setelan.modul_'.$m, $outlet->exists ? $outlet->modul($m) : true))>
                             <span><span class="block font-semibold text-slate-800">{{ $l }}</span><span class="text-xs text-slate-500">{{ $d }}</span></span></label>
@@ -124,16 +128,27 @@
                     @if($outlet->exists && $outlet->isBawaan()) Outlet bawaan ini juga memakai kredensial dari <code>.env</code> bila kolom di bawah kosong.@endif</div>
             </div>
             <fieldset class="grid gap-4 sm:grid-cols-2">
-                <legend class="mb-2 text-sm font-bold text-slate-800">BPJS Kesehatan — PCare & Antrean</legend>
-                <x-field name="kode_faskes_bpjs" label="Kode faskes BPJS" :value="$outlet->kode_faskes_bpjs" />
+                <legend class="mb-2 text-sm font-bold text-slate-800">BPJS Kesehatan — P-Care</legend>
+                <x-field name="kode_faskes_bpjs" label="Provider ID" hint="Kode faskes BPJS" :value="$outlet->kode_faskes_bpjs" />
+                <div><span class="label">Versi P-Care</span><input readonly value="4.0" class="input bg-slate-50"><p class="hint">Tetap. SIKLINIK memakai endpoint pcare-rest.</p></div>
+                <x-field name="kredensial[bpjs][pcare_username]" label="Username" hint="Username PCare" :value="$kr('bpjs', 'pcare_username')" autocomplete="off" />
+                <x-field name="kredensial[bpjs][pcare_password]" label="Password" hint="Password PCare" type="password" autocomplete="new-password" :placeholder="$kr('bpjs', 'pcare_password') ? '•••••• tersimpan' : 'belum diisi'" />
+                <x-field name="kredensial[bpjs][cons_id]" label="Consumer ID" hint="Cons ID" :value="$kr('bpjs', 'cons_id')" autocomplete="off" />
+                <x-field name="kredensial[bpjs][secret_key]" label="Consumer Secret" hint="Secret key" type="password" autocomplete="new-password" :placeholder="$kr('bpjs', 'secret_key') ? '•••••• tersimpan' : 'belum diisi'" />
+                <x-field name="kredensial[bpjs][user_key]" label="PCare User Key" hint="User key" type="password" autocomplete="new-password" :placeholder="$kr('bpjs', 'user_key') ? '•••••• tersimpan' : 'belum diisi'" />
+                <x-field name="kredensial[bpjs][pcare_url]" label="PCare API URL" hint="Kosongkan untuk memakai URL bawaan sesuai Mode" :value="$kr('bpjs', 'pcare_url')" placeholder="https://" autocomplete="off" />
+                <p class="sm:col-span-2 text-xs text-slate-500">Centang <b>P-Care aktif</b> ada di tab Operasional → Modul aktif (Bridging PCare BPJS).</p>
+            </fieldset>
+            <fieldset class="grid gap-4 sm:grid-cols-2">
+                <legend class="mb-2 text-sm font-bold text-slate-800">BPJS Kesehatan — Antrol (WS Antrean FKTP, klinik melapor ke BPJS)</legend>
+                <x-field name="kredensial[bpjs][antrol_user_key]" label="Antrol User Key" hint="Berbeda dengan PCare User Key. Kosong = memakai PCare User Key." type="password" autocomplete="new-password" :placeholder="$kr('bpjs', 'antrol_user_key') ? '•••••• tersimpan' : 'belum diisi'" />
+                <x-field name="kredensial[bpjs][antrol_url]" label="Antrol API URL" hint="Kosongkan untuk memakai URL bawaan sesuai Mode" :value="$kr('bpjs', 'antrol_url')" placeholder="https://" autocomplete="off" />
+                <p class="sm:col-span-2 text-xs text-slate-500">Centang <b>Antrol aktif</b> (laporkan antrean loket ke BPJS) ada di tab Operasional → Modul aktif.</p>
+            </fieldset>
+            <fieldset class="grid gap-4 sm:grid-cols-2">
+                <legend class="mb-2 text-sm font-bold text-slate-800">BPJS Kesehatan — Pengaturan SIKLINIK</legend>
                 <x-field name="kredensial[bpjs][mode]" label="Mode" type="select" :options="['' => '— ikuti bawaan —', 'simulasi' => 'Simulasi', 'dev' => 'Development', 'prod' => 'Produksi']" :value="$kr('bpjs', 'mode')" />
-                <x-field name="kredensial[bpjs][cons_id]" label="Cons ID" :value="$kr('bpjs', 'cons_id')" autocomplete="off" />
                 <x-field name="kredensial[bpjs][kd_aplikasi]" label="Kode aplikasi" :value="$kr('bpjs', 'kd_aplikasi')" placeholder="095" />
-                @foreach(['secret_key' => 'Secret key', 'user_key' => 'User key'] as $k => $l)
-                    <x-field :name="'kredensial[bpjs]['.$k.']'" :label="$l" type="password" autocomplete="new-password" :placeholder="$kr('bpjs', $k) ? '•••••• tersimpan' : 'belum diisi'" />
-                @endforeach
-                <x-field name="kredensial[bpjs][pcare_username]" label="Username PCare" :value="$kr('bpjs', 'pcare_username')" autocomplete="off" />
-                <x-field name="kredensial[bpjs][pcare_password]" label="Password PCare" type="password" autocomplete="new-password" :placeholder="$kr('bpjs', 'pcare_password') ? '•••••• tersimpan' : 'belum diisi'" />
                 <x-field name="kredensial[bpjs][jkn_username]" label="Username WS Antrean (Mobile JKN)" :value="$kr('bpjs', 'jkn_username')" autocomplete="off" />
                 <x-field name="kredensial[bpjs][jkn_password]" label="Password WS Antrean" type="password" autocomplete="new-password" :placeholder="$kr('bpjs', 'jkn_password') ? '•••••• tersimpan' : 'belum diisi'" />
                 @if($outlet->exists)

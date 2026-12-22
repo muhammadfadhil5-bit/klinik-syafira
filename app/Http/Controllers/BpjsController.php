@@ -97,7 +97,8 @@ class BpjsController extends Controller
     public function sinkronSemua(Request $request)
     {
         $tanggal = $request->date('tanggal') ?? today();
-        $gagal = Kunjungan::whereDate('tanggal', $tanggal)->whereIn('bpjs_status', ['belum', 'gagal_daftar', 'gagal_kirim'])->get();
+        // Booking yang belum check-in dilewati: pasiennya belum datang, jangan didaftarkan ke PCare dulu
+        $gagal = Kunjungan::whereDate('tanggal', $tanggal)->where('status', '!=', 'booking')->whereIn('bpjs_status', ['belum', 'gagal_daftar', 'gagal_kirim'])->get();
         $ok = 0;
         $err = 0;
         foreach ($gagal as $k) {

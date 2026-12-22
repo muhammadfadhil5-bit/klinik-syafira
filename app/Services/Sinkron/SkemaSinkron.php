@@ -18,10 +18,10 @@ class SkemaSinkron
 
     /**
      * Urutan penarikan pusat → outlet (induk lebih dulu). Selain MASTER, ikut data referensi milik outlet
-     * yang biasanya disiapkan admin di pusat (poli, ruang, bed, dokter, obat), serta setelan umum.
+     * yang biasanya disiapkan admin di pusat (poli, ruang, bed, dokter + jadwal khususnya, obat), serta setelan umum.
      */
     public const TARIK = ['organisasis', 'outlets', 'users', 'akuns', 'kelompok_tarifs', 'penjamins', 'icd10s', 'vaksins', 'tindakans',
-        'penunjang_parameters', 'suppliers', 'polis', 'ruangs', 'beds', 'dokters', 'obats', 'tarif_khusus', 'fee_dokter_tindakans', 'settings'];
+        'penunjang_parameters', 'suppliers', 'polis', 'ruangs', 'beds', 'dokters', 'jadwal_khusus_dokters', 'obats', 'tarif_khusus', 'fee_dokter_tindakans', 'settings'];
 
     /** Kolom polimorfik: [tabel => [kolom id => kolom tipe (nama kelas model)]]. */
     public const MORPH = ['audit_logs' => ['objek_id' => 'objek_tipe'], 'jurnals' => ['referensi_id' => 'referensi_type'],

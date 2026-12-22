@@ -8,7 +8,7 @@
             <x-field name="name" label="Nama lengkap" :value="$user->name" required class="sm:col-span-2" />
             <x-field name="username" label="Username" :value="$user->username" required hint="Huruf, angka, - dan _" />
             <x-field name="email" label="Email" type="email" :value="$user->email" required />
-            <x-field name="role" label="Peran" type="select" :value="$user->role" :options="\App\Models\User::ROLES" required class="sm:col-span-2" />
+            <x-field name="role" label="Peran" type="select" :value="$user->role" :options="$roles" required class="sm:col-span-2" />
             <div class="sm:col-span-2">
                 <span class="label">Outlet tempat bertugas</span>
                 <div class="mt-1 grid gap-2 sm:grid-cols-2">
@@ -25,7 +25,7 @@
             <label class="flex items-center gap-2 text-sm font-medium"><input type="hidden" name="is_active" value="0"><input type="checkbox" name="is_active" value="1" class="size-4 rounded border-slate-300 text-brand-600" @checked(old('is_active', $user->is_active))> Akun aktif</label>
         </div>
         <div class="rounded-b-2xl border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs text-slate-500">
-            <b>Hak akses:</b> Pendaftaran → pasien, pendaftaran, antrean · Perawat/Dokter → antrean, pemeriksaan, pasien · Apoteker → farmasi &amp; stok · Kasir → kasir &amp; laporan · Administrator → semua menu.
+            <b>Hak akses:</b> Pendaftaran → pasien, pendaftaran, antrean · Perawat/Dokter → antrean, pemeriksaan, pasien · Apoteker → farmasi &amp; stok · Kasir → kasir &amp; laporan · Admin Outlet (PIC) → data master, petugas, setelan operasional & menu non-klinis di outletnya · Administrator → semua menu.
         </div>
         <div class="flex justify-end border-t border-slate-100 px-5 py-4"><button class="btn btn-primary">Simpan</button></div>
     </form>

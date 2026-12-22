@@ -35,20 +35,37 @@ class PcareClient
         return $this->mode() === 'simulasi';
     }
 
+    /** URL PCare: isian outlet (bila Mode bukan simulasi), selain itu bawaan config sesuai Mode. */
     public function baseUrl(): string
     {
+        if (! $this->simulasi() && filled($this->cfg['pcare_url'] ?? null)) {
+            return rtrim((string) $this->cfg['pcare_url'], '/');
+        }
+
         return rtrim($this->mode() === 'prod' ? $this->cfg['url_prod'] : $this->cfg['url_dev'], '/');
     }
 
+    /** URL WS Antrean FKTP (Antrol): isian outlet (bila Mode bukan simulasi), selain itu bawaan config sesuai Mode. */
+    public function antrolUrl(): string
+    {
+        if (! $this->simulasi() && filled($this->cfg['antrol_url'] ?? null)) {
+            return rtrim((string) $this->cfg['antrol_url'], '/');
+        }
+
+        return rtrim($this->mode() === 'prod' ? $this->cfg['antrean_url_prod'] : $this->cfg['antrean_url_dev'], '/');
+    }
+
     /** Endpoint "antrean/..." menuju WS Antrean FKTP; selainnya ke PCare. */
+    public static function untukAntrol(string $path): bool
+    {
+        return str_starts_with(ltrim($path, '/'), 'antrean/');
+    }
+
     public function urlFor(string $path): string
     {
         $path = ltrim($path, '/');
-        if (str_starts_with($path, 'antrean/')) {
-            $base = $this->mode() === 'prod' ? $this->cfg['antrean_url_prod'] : $this->cfg['antrean_url_dev'];
-            return rtrim($base, '/').'/'.$path;
-        }
-        return $this->baseUrl().'/'.$path;
+
+        return (self::untukAntrol($path) ? $this->antrolUrl() : $this->baseUrl()).'/'.$path;
     }
 
     public function configured(): bool
@@ -65,7 +82,7 @@ class PcareClient
     public function request(string $method, string $path, ?array $body = null, ?int $kunjunganId = null): PcareResponse
     {
         if (! $this->configured()) {
-            throw new PcareException('Kredensial BPJS belum lengkap. Isi BPJS_CONS_ID, BPJS_SECRET_KEY, BPJS_USER_KEY, BPJS_PCARE_USERNAME, dan BPJS_PCARE_PASSWORD di file .env.');
+            throw new PcareException('Kredensial BPJS PCare outlet ini belum lengkap. Isi Consumer ID, Consumer Secret, PCare User Key, Username, dan Password di menu Outlet → Integrasi.');
         }
 
         $timestamp = (string) time();
@@ -74,7 +91,7 @@ class PcareClient
         $start = microtime(true);
 
         try {
-            [$status, $raw] = ($this->transport)($method, $url, $this->headers($timestamp), $payload);
+            [$status, $raw] = ($this->transport)($method, $url, $this->headers($timestamp, $path), $payload);
         } catch (ConnectionException $e) {
             $this->log($method, $path, $body, null, null, 'Koneksi gagal: '.$e->getMessage(), null, $start, $kunjunganId);
             throw new PcareException('Tidak dapat terhubung ke server BPJS. Periksa koneksi internet atau coba lagi nanti.', 0, $e);
@@ -100,15 +117,18 @@ class PcareClient
         return $res;
     }
 
-    public function headers(string $timestamp): array
+    /** Path "antrean/..." memakai Antrol User Key bila terisi; selain itu (dan path PCare) memakai PCare User Key. */
+    public function headers(string $timestamp, string $path = ''): array
     {
         $c = $this->cfg;
+        $userKey = self::untukAntrol($path) && filled($c['antrol_user_key'] ?? null) ? $c['antrol_user_key'] : $c['user_key'];
+
         return [
             'X-cons-id' => (string) $c['cons_id'],
             'X-timestamp' => $timestamp,
             'X-signature' => self::signature((string) $c['cons_id'], (string) $c['secret_key'], $timestamp),
             'X-authorization' => 'Basic '.base64_encode("{$c['pcare_username']}:{$c['pcare_password']}:{$c['kd_aplikasi']}"),
-            'user_key' => (string) $c['user_key'],
+            'user_key' => (string) $userKey,
             'Accept' => 'application/json',
         ];
     }

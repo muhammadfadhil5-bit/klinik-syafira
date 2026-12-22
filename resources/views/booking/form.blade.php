@@ -82,8 +82,8 @@
                             <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm ring-1 ring-slate-200 has-checked:bg-brand-50 has-checked:ring-2 has-checked:ring-brand-500"
                                    :class="d.sisa < 1 && 'cursor-not-allowed opacity-50'">
                                 <span class="flex items-center gap-2"><input type="radio" name="dokter_id" :value="d.id" x-model="dokter" :disabled="d.sisa < 1" class="text-brand-600">
-                                    <span><span class="font-semibold" x-text="d.nama"></span><span class="block text-xs text-slate-500" x-text="d.jam ? 'Praktek ' + d.jam : ''"></span></span></span>
-                                <span class="text-xs font-semibold" :class="d.sisa > 0 ? 'text-emerald-700' : 'text-rose-600'" x-text="d.sisa > 0 ? 'Sisa ' + d.sisa : 'Penuh'"></span>
+                                    <span><span class="font-semibold" x-text="d.nama"></span><span class="block text-xs text-slate-500" x-text="d.jam ? 'Praktek ' + d.jam : ''"></span><span x-show="d.ket" class="block text-xs font-medium text-amber-700" x-text="d.ket"></span></span></span>
+                                <span class="text-xs font-semibold" :class="d.sisa > 0 ? 'text-emerald-700' : 'text-rose-600'" x-text="d.sisa > 0 ? 'Sisa ' + d.sisa : (d.ket && d.ket.startsWith('Tidak hadir') ? 'Tidak praktik' : 'Penuh')"></span>
                             </label>
                         </template>
                         <p x-show="!memuat && !dokters.length" class="text-sm text-slate-500">Belum ada dokter di poli ini.</p>

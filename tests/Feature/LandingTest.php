@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Http\Controllers\LandingController;
 use App\Models\Dokter;
 use App\Models\Kunjungan;
 use App\Models\Outlet;
@@ -88,6 +87,7 @@ class LandingTest extends TestCase
 
     public function test_klinik_dengan_booking_dimatikan_tidak_tampil_dan_antreannya_tidak_terbuka(): void
     {
+        \App\Models\Organisasi::utama()->update(['nama' => 'Grup Uji']); // footer memuat nama PT; samakan dengan nama outlet menyesatkan asersi
         $this->outlet->update(['pengaturan' => ['modul_booking' => false]]);
 
         $this->get('/')->assertOk()->assertDontSee($this->outlet->nama);
@@ -132,7 +132,22 @@ class LandingTest extends TestCase
         $this->assertStringNotContainsString('Rahasia', $respons->getContent());
     }
 
-    public function test_booking_online_menyimpan_kode_booking_di_perangkat_sampai_akhir_hari_kunjungan(): void
+    public function test_u1_hero_tanpa_kolom_kiri_tapi_tur_3d_dan_bar_langkah_tetap(): void
+    {
+        $this->get('/')->assertOk()
+            ->assertDontSee('Berobat Tenang')
+            ->assertDontSee('id="cari-saya"', false)
+            ->assertDontSee('data-kartu aria-live', false)
+            ->assertSee('data-kartu-antrean', false)
+            ->assertDontSee('data-pilih-klinik', false)
+            ->assertDontSee('data-cek-tiket', false)
+            ->assertDontSee('data-hero-klinik', false)
+            ->assertSee('data-hero-3d', false)
+            ->assertSee('data-bar-langkah', false)
+            ->assertSee('data-filter-antrean', false);
+    }
+
+    public function test_u2_booking_online_tidak_menyimpan_cookie_di_perangkat(): void
     {
         $pasien = $this->pasien('Pasien Pemesan', '3201010101900017');
 
@@ -141,41 +156,22 @@ class LandingTest extends TestCase
             'tanggal' => '2026-12-10', 'poli_id' => $this->poli->id, 'dokter_id' => $this->dokter->id, 'penjamin_id' => $this->umum->id, 'setuju' => 1,
         ])->assertSessionHasNoErrors();
 
-        $kunjungan = Kunjungan::latest('id')->firstOrFail();
-        $respons->assertCookie(LandingController::COOKIE_TIKET, $kunjungan->kode_booking);
-        $this->assertEqualsWithDelta(
-            Carbon::parse('2026-12-10')->endOfDay()->timestamp,
-            $respons->getCookie(LandingController::COOKIE_TIKET)->getExpiresTime(),
-            90,
-        );
+        $respons->assertRedirect()->assertSessionHas('success');
+        $respons->assertCookieMissing('tiket_booking');
     }
 
-    public function test_nama_pemilik_tiket_hanya_tampil_di_perangkat_yang_menyimpan_kodenya(): void
+    public function test_u3_cookie_tiket_lama_tidak_lagi_memunculkan_nama_pasien(): void
     {
         $milik = $this->kunjungan($this->pasien('Muhammad Pemilik Tiket', '3201010101900018'), '2026-12-10', 'booking');
-        $this->kunjungan($this->pasien('Orang Lain Sekali', '3201010101900019'), '2026-12-10', 'booking');
 
-        // Perangkat tanpa cookie tidak melihat nama siapa pun (diperiksa lebih dulu: cookie uji bertahan di permintaan berikutnya).
-        $this->get('/')->assertOk()->assertDontSee('Muhammad Pemilik Tiket')->assertDontSee('Orang Lain Sekali');
-
-        $this->withCookie(LandingController::COOKIE_TIKET, $milik->kode_booking)->get('/')
-            ->assertOk()->assertViewHas('namaPasien', 'Muhammad Pemilik Tiket')->assertSee('Muhammad Pemilik Tiket')->assertSee('Bukan saya')->assertDontSee('Orang Lain Sekali');
+        $this->withCookie('tiket_booking', $milik->kode_booking)->get('/')->assertOk()
+            ->assertDontSee('Muhammad Pemilik Tiket')->assertDontSee('Bukan saya')->assertDontSee('Halo,');
     }
 
-    public function test_nama_tidak_tampil_untuk_tiket_batal_kedaluwarsa_atau_kode_asal(): void
+    public function test_u4_rute_bukan_saya_sudah_tidak_ada(): void
     {
-        $batal = $this->kunjungan($this->pasien('Pasien Batal Tiket', '3201010101900020'), '2026-12-10', 'batal');
-        $lewat = $this->kunjungan($this->pasien('Pasien Hari Lalu', '3201010101900021'), '2026-12-09', 'selesai');
-        $lewat->update(['tanggal' => '2026-12-08']);
-
-        foreach ([[$batal->kode_booking, 'Pasien Batal Tiket'], [$lewat->kode_booking, 'Pasien Hari Lalu'], ['KODEASAL', 'Halo,']] as [$kode, $tidakBoleh]) {
-            $this->withCookie(LandingController::COOKIE_TIKET, $kode)->get('/')->assertOk()->assertDontSee($tidakBoleh);
-        }
-    }
-
-    public function test_bukan_saya_menghapus_kode_booking_dari_perangkat(): void
-    {
-        $this->post(route('landing.lupakan'))->assertRedirect(route('landing'))->assertCookieExpired(LandingController::COOKIE_TIKET);
+        $this->assertContains($this->post('/landing/lupakan-saya')->getStatusCode(), [404, 405]);
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('landing.lupakan'));
     }
 
     public function test_form_booking_menerima_poli_dan_tanggal_dari_halaman_depan(): void

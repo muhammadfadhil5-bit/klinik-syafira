@@ -15,7 +15,7 @@
         <div class="absolute -bottom-40 -left-20 size-[30rem] rounded-full bg-brand-600/30 blur-3xl"></div>
         <svg class="absolute inset-0 h-full w-full opacity-[0.06]" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="p" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M14 10h4v4h4v4h-4v4h-4v-4h-4v-4h4z" fill="white"/></pattern></defs><rect width="100%" height="100%" fill="url(#p)"/></svg>
 
-        <div class="relative"><x-logo dark /></div>
+        <div class="relative"><x-logo dark mode="organisasi" /></div>
         <div class="relative my-auto max-w-md">
             <span class="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-100 ring-1 ring-white/15">
                 <span class="size-1.5 rounded-full bg-amber-400"></span> Sistem Informasi Manajemen Klinik
@@ -31,13 +31,13 @@
                 @endforeach
             </div>
         </div>
-        <div class="relative text-xs text-brand-200/70">© {{ date('Y') }} {{ \App\Models\Outlet::aktif()->nama }}</div>
+        <div class="relative text-xs text-brand-200/70">© {{ date('Y') }} {{ \App\Models\Organisasi::utama()->nama }}</div>
     </div>
 
     {{-- Panel kanan: form --}}
     <div class="flex items-center justify-center p-6 sm:p-12">
         <div class="w-full max-w-sm">
-            <div class="mb-8 lg:hidden"><x-logo /></div>
+            <div class="mb-8 lg:hidden"><x-logo mode="organisasi" /></div>
             <h2 class="text-2xl font-extrabold tracking-tight text-slate-800">Selamat datang</h2>
             <p class="mt-1.5 text-sm text-slate-500">Masuk dengan akun yang telah terdaftar.</p>
 

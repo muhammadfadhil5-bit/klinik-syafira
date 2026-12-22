@@ -3,7 +3,8 @@
 /*
 | Bridging BPJS Kesehatan — PCare (FKTP / klinik pratama).
 | Kredensial diperoleh dari BPJS Kesehatan setelah registrasi bridging (consid, secret key, user key)
-| dan akun PCare faskes. Simpan HANYA di file .env, jangan di database atau repositori.
+| dan akun PCare faskes. Kredensial tiap outlet diisi lewat menu Outlet → Integrasi (tersimpan terenkripsi).
+| Nilai di .env hanya cadangan untuk outlet bawaan; jangan menaruh kredensial di repositori.
 |
 | BPJS_MODE:
 |   simulasi — tidak menghubungi BPJS; respons dibuat lokal (untuk demo & pelatihan)
@@ -17,6 +18,8 @@ return [
     'cons_id' => env('BPJS_CONS_ID', ''),
     'secret_key' => env('BPJS_SECRET_KEY', ''),
     'user_key' => env('BPJS_USER_KEY', ''),
+    // User Key khusus WS Antrean FKTP (Antrol). Kosong = memakai user_key di atas.
+    'antrol_user_key' => env('BPJS_ANTROL_USER_KEY', ''),
 
     'pcare_username' => env('BPJS_PCARE_USERNAME', ''),
     'pcare_password' => env('BPJS_PCARE_PASSWORD', ''),

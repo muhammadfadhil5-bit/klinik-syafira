@@ -9,6 +9,7 @@ use App\Models\PembelianItem;
 use App\Models\StokOpname;
 use App\Models\TransferStok;
 use App\Services\Erp\Akuntansi;
+use App\Services\Erp\TransferAntarOutlet;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -198,56 +199,13 @@ class InventoryController extends ErpController
             'items.*.qty' => 'required|integer|min:1|max:100000',
         ], ['items.required' => 'Tambahkan minimal satu item obat.', 'items.*.obat_id.distinct' => 'Obat yang sama tidak boleh dipilih dua kali.'], ['outlet_tujuan_id' => 'outlet tujuan']);
 
-        $transfer = DB::transaction(function () use ($data, $asal): TransferStok {
-            $tujuan = Outlet::findOrFail($data['outlet_tujuan_id']);
-            $awal = $asal->awalan('TRF').now()->format('ym');
-            $seq = TransferStok::where('no_transfer', 'like', $awal.'%')->lockForUpdate()->count() + 1;
-            $noTransfer = $awal.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
-
-            $obats = Obat::whereIn('id', collect($data['items'])->pluck('obat_id'))->lockForUpdate()->get()->keyBy('id');
-            foreach ($data['items'] as $row) {
-                $obat = $obats[$row['obat_id']];
-                if ($obat->stok < (int) $row['qty']) {
-                    throw ValidationException::withMessages(['items' => "Stok {$obat->nama} tidak cukup (sisa {$obat->stok})."]);
-                }
-            }
-
-            $transfer = TransferStok::create([
-                'no_transfer' => $noTransfer,
-                'outlet_asal_id' => $asal->id,
-                'outlet_tujuan_id' => $tujuan->id,
-                'tanggal' => $data['tanggal'],
-                'status' => 'dikirim',
-                'catatan' => $data['catatan'] ?? null,
-                'dikirim_oleh' => auth()->id(),
-            ]);
-
-            $totalNilai = 0.0;
-            foreach ($data['items'] as $row) {
-                $obat = $obats[$row['obat_id']];
-                $qty = (int) $row['qty'];
-                $harga = (float) $obat->harga_beli;
-                $subtotal = round($qty * $harga, 2);
-                $totalNilai += $subtotal;
-
-                $transfer->items()->create([
-                    'obat_asal_id' => $obat->id,
-                    'kode_obat' => $obat->kode,
-                    'nama_obat' => $obat->nama,
-                    'satuan' => $obat->satuan,
-                    'qty' => $qty,
-                    'harga_beli' => $harga,
-                    'subtotal' => $subtotal,
-                    'expired_at' => $obat->expired_at,
-                ]);
-
-                $obat->mutasi(-$qty, 'transfer', "Transfer keluar ke Outlet {$tujuan->kode}", $noTransfer);
-            }
-
-            Akuntansi::transferKeluar($transfer->load(['outletAsal', 'outletTujuan']), round($totalNilai, 2));
-
-            return $transfer;
-        });
+        $transfer = TransferAntarOutlet::kirim(
+            $asal,
+            Outlet::findOrFail($data['outlet_tujuan_id']),
+            array_map(fn (array $row): array => ['obat_id' => (int) $row['obat_id'], 'qty' => (int) $row['qty']], $data['items']),
+            $data['tanggal'],
+            $data['catatan'] ?? null,
+        );
 
         return redirect()->route('erp.inventory.transfer.show', $transfer)->with('success', "Transfer {$transfer->no_transfer} dikirim ke Outlet {$transfer->outletTujuan->kode}.");
     }
@@ -320,6 +278,7 @@ class InventoryController extends ErpController
                     'diterima_oleh' => auth()->id(),
                     'diterima_at' => now(),
                 ]);
+                $t->pesanan?->update(['status' => 'diterima']);
 
                 Akuntansi::transferMasuk($t, round($totalNilai, 2));
             } finally {
@@ -348,6 +307,9 @@ class InventoryController extends ErpController
                     $totalNilai += (float) $item->subtotal;
                 }
                 $t->update(['status' => 'batal']);
+                // Pesanan apotek kembali ke status disetujui agar bisa dikirim ulang
+                $t->pesanan?->update(['status' => 'disetujui', 'transfer_stok_id' => null]);
+                $t->pesanan?->items()->update(['qty_kirim' => null]);
                 Akuntansi::batalTransfer($t, round($totalNilai, 2));
             } finally {
                 Outlet::pakai($aktif);

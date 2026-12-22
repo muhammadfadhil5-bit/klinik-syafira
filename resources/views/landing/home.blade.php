@@ -3,7 +3,6 @@
 
 @php
     $isPharmacy = false;
-    $klinikTerpilih = $klinik->firstWhere('kode', $terpilih);
 @endphp
 
 @section('content')
@@ -20,40 +19,6 @@
         </ol>
     </div>
     <div class="hidden {{ $isPharmacy ? '' : 'lg:block' }} absolute inset-y-0 left-0 w-[56%] bg-gradient-to-r from-[#f1f7f6] via-[#f1f7f6]/90 to-transparent pointer-events-none" aria-hidden="true" data-hero-gradasi></div>
-
-    {{-- Kolom klinik --}}
-    <div class="order-3 relative lg:absolute lg:inset-y-0 lg:left-0 lg:w-[calc(max(1.5rem,calc((100vw-80rem)/2+1.5rem))+min(35rem,calc(38vw+2rem)))]
-                px-4 sm:px-6 lg:pl-[max(1.5rem,calc((100vw-80rem)/2+1.5rem))] lg:pr-0 flex flex-col justify-center pt-5 lg:pt-20 pb-6 lg:pb-20 {{ $isPharmacy ? 'hidden' : '' }}" data-hero-klinik>
-        <p class="text-[10px] font-bold uppercase tracking-[0.3em] text-base-content/60" data-kicker>{{ $klinikTerpilih['nama'] ?? '' }}</p>
-        <h1 class="text-[clamp(1.75rem,8.4vw,2.5rem)] lg:text-[clamp(2rem,3.6vw,3.25rem)] leading-[1.06] font-extrabold tracking-[-0.03em] mt-3">
-            <span class="block whitespace-nowrap" data-judul>Berobat Tenang.</span>
-            <span class="block whitespace-nowrap text-primary" data-aksen>Antrean Terpantau.</span>
-        </h1>
-        <p class="text-sm xl:text-[15px] leading-relaxed text-base-content/75 mt-4 max-w-[26rem] text-pretty lg:[@media(max-height:820px)]:hidden" data-teks>Ikuti perjalanan pasien dari datang sampai pulang, ruang demi ruang.</p>
-        @if($klinik->count() > 1)
-            <div class="mt-4 max-w-[26rem] flex gap-1 rounded-full bg-base-100/95 p-1 shadow-lg shadow-black/5" role="group" aria-label="Pilih klinik">
-                @foreach($klinik as $c)
-                    <button type="button" class="flex-1 min-w-0 truncate rounded-full px-3 py-1.5 text-xs font-bold text-base-content/70 transition-colors aria-pressed:bg-primary aria-pressed:text-primary-content" data-pilih-klinik="{{ $c['kode'] }}" aria-pressed="false" title="{{ $c['nama'] }}">{{ \Illuminate\Support\Str::afterLast($c['nama'], ' ') }}</button>
-                @endforeach
-            </div>
-        @endif
-        <div class="mt-2 max-w-[26rem] bg-base-100/95 rounded-3xl shadow-xl shadow-black/5 p-4 sm:p-5" data-kartu aria-live="polite"></div>
-        <form class="max-w-[26rem] mt-2 rounded-3xl bg-base-100/95 shadow-lg shadow-black/5 p-2.5" data-cari-saya id="cari-saya">
-            <label for="kode-tiket" class="block text-xs font-bold text-base-content/70 px-1">Sudah punya kode booking?</label>
-            <div class="flex items-center gap-1.5 mt-1.5 rounded-full bg-base-200 p-1 pl-3.5 focus-within:ring-2 focus-within:ring-primary/40">
-                <x-icon name="search" class="size-4 shrink-0 text-base-content/45" />
-                <input id="kode-tiket" class="flex-1 min-w-0 bg-transparent text-sm font-semibold uppercase outline-none placeholder:normal-case placeholder:font-normal placeholder:text-base-content/45" name="tiket" placeholder="Contoh: AB12CD34" autocomplete="off">
-                <button type="submit" class="btn btn-sm h-9 btn-primary rounded-full px-4">Cari saya</button>
-            </div>
-        </form>
-        <p class="text-xs text-base-content/75 mt-1.5 max-w-[26rem] hidden" aria-live="polite" data-pesan-tiket></p>
-        @if($namaPasien)
-            <form method="POST" action="{{ route('landing.lupakan') }}" class="text-xs text-base-content/75 mt-2 max-w-[26rem]">
-                @csrf
-                Halo, <b>{{ $namaPasien }}</b>. Nama ini hanya tampil di perangkat Anda. <button type="submit" class="link">Bukan saya</button>
-            </form>
-        @endif
-    </div>
 
     <div class="hidden" data-hero-apotek></div>
 
@@ -78,7 +43,6 @@
             </div>
             <div class="flex items-center justify-between gap-3">
                 <span class="inline-flex items-center gap-2 rounded-full bg-base-100 px-3 py-1.5 text-xs font-bold text-success"><span class="size-2 rounded-full bg-success denyut" aria-hidden="true"></span> Diperbarui otomatis</span>
-                <a href="#cari-saya" class="btn btn-sm rounded-full btn-primary" data-cek-tiket><x-icon name="search" class="size-4" /> Cek booking</a>
             </div>
         </div>
         {{-- Di ponsel tombol berbagi lebar sama rata dengan nama pendek. --}}
@@ -146,6 +110,7 @@
                                     <th scope="row" class="sticky left-0 z-10 bg-base-100 group-even:bg-base-200 px-4 py-4 text-left font-bold">
                                         <a href="{{ route('booking.form', $d['kode']) }}?poli_id={{ $d['poli_id'] }}" class="link link-hover">{{ $d['name'] }}</a>
                                         @if($klinik->count() > 1)<span class="block text-xs font-normal text-base-content/60">{{ $d['klinik'] }}</span>@endif
+                                        @if($d['hari_ini'] ?? null)<span class="mt-1 block text-xs font-semibold text-warning">Hari ini: {{ $d['hari_ini'] }}</span>@endif
                                     </th>
                                     @if(array_filter($d['jadwal']))
                                         @foreach($d['jadwal'] as $isi)<td class="px-2 py-4 text-center text-base-content/80">{{ $isi ?: '—' }}</td>@endforeach
@@ -243,8 +208,6 @@
                 ['Apakah menerima BPJS?', 'Booking online di halaman ini untuk pasien umum dan asuransi atau perusahaan. Peserta BPJS mendaftar lewat aplikasi Mobile JKN atau langsung di loket.', []],
                 ['Apakah data saya tampil di halaman ini?', 'Nama pasien lain tidak pernah ditampilkan.', [
                     'Halaman publik hanya menampilkan nomor antrean dan ruangan.',
-                    'Nama Anda hanya tampil di perangkat yang dipakai untuk booking.',
-                    'Bila perangkat dipakai bersama, hapus lewat tautan "Bukan saya".',
                 ]],
             ],
         ] as $kelompok => $daftar)

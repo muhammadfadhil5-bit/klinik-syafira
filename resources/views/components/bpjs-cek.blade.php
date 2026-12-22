@@ -1,5 +1,5 @@
-{{-- Tombol + hasil cek kepesertaan BPJS. $model: ekspresi Alpine yang berisi nomor kartu; $onFill: aksi Alpine opsional dengan variabel `r` --}}
-@props(['model' => 'noKartu', 'jenis' => 'kartu', 'onFill' => null, 'compact' => false])
+{{-- Tombol + hasil cek kepesertaan BPJS. $model: ekspresi Alpine yang berisi nomor (kartu atau NIK); $onFill: aksi Alpine saat tombol "Isi data" diklik; $onResult: aksi Alpine yang jalan otomatis begitu peserta ditemukan; keduanya memakai variabel `r` --}}
+@props(['model' => 'noKartu', 'jenis' => 'kartu', 'onFill' => null, 'onResult' => null, 'compact' => false])
 <div x-data="{
         cek: { loading: false, r: null, err: null },
         async jalankanCek(nomor) {
@@ -7,7 +7,7 @@
             try {
                 const res = await fetch('{{ route('bpjs.peserta') }}?jenis={{ $jenis }}&nomor=' + encodeURIComponent(nomor || ''), { headers: { Accept: 'application/json' } });
                 const j = await res.json();
-                if (j.error) this.cek.err = j.error; else if (!j.ditemukan) this.cek.err = j.pesan || 'Peserta tidak ditemukan.'; else this.cek.r = j;
+                if (j.error) this.cek.err = j.error; else if (!j.ditemukan) this.cek.err = j.pesan || 'Peserta tidak ditemukan.'; else { this.cek.r = j;@if($onResult) ((r) => { {{ $onResult }} })(j);@endif }
             } catch (e) { this.cek.err = 'Gagal menghubungi server.'; }
             this.cek.loading = false;
         }

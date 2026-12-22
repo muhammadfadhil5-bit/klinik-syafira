@@ -30,7 +30,7 @@
       x-init="load(); setInterval(() => load(), 4000)">
     <div class="flex h-screen flex-col p-6 lg:p-10">
         <header class="flex items-center justify-between">
-            <x-logo dark />
+            <x-logo dark mode="outlet" />
             <div class="flex items-center gap-4">
                 <button @click="sound = !sound; sound && speechSynthesis.speak(new SpeechSynthesisUtterance(''))" class="rounded-xl bg-white/10 px-4 py-2 text-sm font-semibold ring-1 ring-white/15" x-text="sound ? '🔊 Suara aktif' : '🔇 Aktifkan suara'"></button>
                 <div class="text-right"><div class="font-mono text-4xl font-black" x-text="time"></div><div class="text-sm text-brand-200">{{ now()->translatedFormat('l, d F Y') }}</div></div>

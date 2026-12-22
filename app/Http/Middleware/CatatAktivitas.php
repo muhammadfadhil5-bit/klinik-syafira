@@ -17,7 +17,7 @@ class CatatAktivitas
     private const RAHASIA = ['password', 'password_confirmation', 'password_lama', 'current_password', '_token', '_method', 'kredensial', 'captcha'];
 
     /** Endpoint latar (polling, lookup, aset) yang tidak bermakna sebagai aktivitas. */
-    private const ABAIKAN = ['lookup/*', 'antrean/layar/data', 'outlet-logo/*', 'up', 'notifikasi*', 'broadcasting/*'];
+    private const ABAIKAN = ['lookup/*', 'antrean/layar/data', 'outlet-logo/*', 'organisasi-logo', 'up', 'notifikasi*', 'broadcasting/*'];
 
     public function handle(Request $request, Closure $next): Response
     {

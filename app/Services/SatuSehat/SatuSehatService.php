@@ -21,6 +21,8 @@ class SatuSehatService
 {
     public const NIK = 'https://fhir.kemkes.go.id/id/nik';
 
+    public const NIK_IBU = 'https://fhir.kemkes.go.id/id/nik-ibu';
+
     public const KFA = 'http://sys-ids.kemkes.go.id/kfa';
 
     public const ICD9 = 'http://hl7.org/fhir/sid/icd-9-cm';
@@ -85,6 +87,45 @@ class SatuSehatService
         $pasien->update(['ihs_number' => $id]);
 
         return $id;
+    }
+
+    /**
+     * Cari pasien di SATUSEHAT (Master Patient Index): per NIK, per NIK ibu (bayi), atau per nama + tanggal lahir + jenis kelamin.
+     * Tidak menyimpan apa pun; hasilnya dipilih petugas.
+     *
+     * @param  'nik'|'nik_ibu'|'nama'  $mode
+     * @param  array{nik?: ?string, nik_ibu?: ?string, nama?: ?string, tanggal_lahir?: ?string, jenis_kelamin?: ?string}  $k
+     * @return list<array{ihs: string, nama: ?string, lahir: ?string}>
+     *
+     * @throws SatuSehatException
+     */
+    public function cariPasien(string $mode, array $k): array
+    {
+        if ($mode === 'nama') {
+            $nama = trim((string) ($k['nama'] ?? ''));
+            if (mb_strlen(preg_replace('/[^\pL]/u', '', $nama)) < 3) {
+                throw new SatuSehatException('Nama minimal 3 huruf untuk mencari IHS ID.');
+            }
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($k['tanggal_lahir'] ?? '')) || ! in_array($k['jenis_kelamin'] ?? null, ['L', 'P'], true)) {
+                throw new SatuSehatException('Isi tanggal lahir dan jenis kelamin dulu untuk mencari berdasarkan nama.');
+            }
+            $path = 'Patient?name='.rawurlencode($nama).'&birthdate='.$k['tanggal_lahir'].'&gender='.($k['jenis_kelamin'] === 'L' ? 'male' : 'female');
+        } else {
+            $nik = (string) ($k[$mode === 'nik_ibu' ? 'nik_ibu' : 'nik'] ?? '');
+            if (! preg_match('/^\d{16}$/', $nik)) {
+                throw new SatuSehatException(($mode === 'nik_ibu' ? 'NIK ibu' : 'NIK').' harus 16 digit.');
+            }
+            $path = 'Patient?identifier='.($mode === 'nik_ibu' ? self::NIK_IBU : self::NIK).'|'.$nik;
+        }
+
+        $res = $this->client->get($path);
+        if (! $res->ok()) {
+            throw new SatuSehatException('Cari pasien gagal: '.$res->error());
+        }
+
+        return collect($res->entries())->filter(fn ($r) => ! empty($r['id']))->map(fn ($r) => [
+            'ihs' => (string) $r['id'], 'nama' => $r['name'][0]['text'] ?? null, 'lahir' => $r['birthDate'] ?? null,
+        ])->values()->all();
     }
 
     /** IHS Number dokter/tenaga kesehatan berdasarkan NIK. */

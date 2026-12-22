@@ -51,6 +51,10 @@ class OutletController extends Controller
 
     public function edit(Request $request, Outlet $outlet)
     {
+        abort_unless($request->user()->bisaKelolaOutlet($outlet), 403, 'Anda bukan PIC outlet ini.');
+        if ($request->user()->isAdminOutlet()) {
+            return view('outlet.setelan-pic', ['outlet' => $outlet]);
+        }
         $sinkron = [
             'tertunda' => SinkronAntrean::tertunda()->where('outlet_id', $outlet->id)->count(),
             'terakhir' => SinkronAntrean::where('outlet_id', $outlet->id)->max('terkirim_at'),
@@ -65,6 +69,10 @@ class OutletController extends Controller
 
     public function update(Request $request, Outlet $outlet)
     {
+        abort_unless($request->user()->bisaKelolaOutlet($outlet), 403, 'Anda bukan PIC outlet ini.');
+        if ($request->user()->isAdminOutlet()) {
+            return $this->updateOlehPic($request, $outlet);
+        }
         $data = $this->validated($request, $outlet);
         if ($outlet->id === Outlet::aktif()->id && ! $data['is_active']) {
             return back()->with('error', 'Outlet yang sedang Anda buka tidak dapat dinonaktifkan. Pindah ke outlet lain terlebih dahulu.');
@@ -78,6 +86,41 @@ class OutletController extends Controller
 
         return redirect()->route('outlet.edit', [$outlet, 'tab' => $token ? 'hibrid' : $request->input('tab', 'profil')])
             ->with('token_sinkron', $token)->with('success', 'Outlet diperbarui.');
+    }
+
+    /**
+     * Admin Outlet (PIC): hanya kontak, logo, dan setelan operasional. Kode, nama, jenis, layanan, status, kredensial integrasi,
+     * hibrid, markup apotek, dan kewajiban asesmen tetap ditetapkan administrator pusat.
+     */
+    private function updateOlehPic(Request $request, Outlet $outlet)
+    {
+        $data = $request->validate([
+            'alamat' => 'nullable|string|max:255',
+            'telepon' => 'nullable|string|max:30',
+            'email' => 'nullable|email',
+            'logo' => 'nullable|image|mimes:png,jpg,jpeg,webp|max:1024|dimensions:max_width=2000,max_height=2000',
+            'hapus_logo' => 'boolean',
+            'setelan.biaya_admin' => 'required|numeric|min:0',
+            'setelan.catatan_invoice' => 'nullable|string|max:255',
+            'setelan.jam_buka' => 'nullable|date_format:H:i',
+            'setelan.jam_tutup' => 'nullable|date_format:H:i|after:setelan.jam_buka',
+            'setelan.booking_maks_hari' => 'nullable|integer|min:1|max:90',
+        ], [], ['setelan.biaya_admin' => 'biaya administrasi', 'setelan.jam_tutup' => 'jam tutup', 'setelan.booking_maks_hari' => 'booking maksimal']);
+
+        $in = $data['setelan'];
+        $outlet->fill(collect($data)->only(['alamat', 'telepon', 'email'])->all());
+        $outlet->pengaturan = array_merge($outlet->pengaturan ?? [], [
+            'biaya_admin' => (float) $in['biaya_admin'],
+            'catatan_invoice' => $in['catatan_invoice'] ?? null,
+            'jam_buka' => $in['jam_buka'] ?? null,
+            'jam_tutup' => $in['jam_tutup'] ?? null,
+            'modul_booking' => $request->boolean('setelan.modul_booking'),
+            'booking_maks_hari' => (int) ($in['booking_maks_hari'] ?? 14) ?: 14,
+        ]);
+        $outlet->save();
+        $this->simpanLogo($request, $outlet);
+
+        return redirect()->route('outlet.edit', $outlet)->with('success', 'Setelan outlet diperbarui.');
     }
 
     /** Ganti outlet yang sedang dibuka pengguna (switcher di topbar). */
@@ -119,14 +162,23 @@ class OutletController extends Controller
             'setelan.catatan_invoice' => 'nullable|string|max:255',
             'setelan.jam_buka' => 'nullable|date_format:H:i',
             'setelan.booking_maks_hari' => 'nullable|integer|min:1|max:90',
+            'setelan.markup_apotek' => 'nullable|numeric|min:0|max:100',
             'setelan.jam_tutup' => 'nullable|date_format:H:i|after:setelan.jam_buka',
             'kredensial.bpjs.mode' => 'nullable|in:simulasi,dev,prod',
             'kredensial.bpjs.*' => 'nullable|string|max:255',
+            'kredensial.bpjs.pcare_url' => ['nullable', 'url:https', 'max:255', 'regex:/pcare-rest/i'],
+            'kredensial.bpjs.antrol_url' => ['nullable', 'url:https', 'max:255', 'regex:/antreanfktp/i'],
             'kredensial.satusehat.mode' => 'nullable|in:simulasi,staging,prod',
             'kredensial.satusehat.*' => 'nullable|string|max:255',
-        ], [], [
+        ], [
+            'kredensial.bpjs.pcare_url.url' => 'API URL harus diawali https://.',
+            'kredensial.bpjs.antrol_url.url' => 'API URL harus diawali https://.',
+            'kredensial.bpjs.antrol_url.regex' => "Antrol API URL tidak dikenali. Periksa ejaan: harus memuat 'antreanfktp'. Kosongkan untuk memakai URL bawaan.",
+            'kredensial.bpjs.pcare_url.regex' => 'PCare API URL tidak dikenali. Kosongkan untuk memakai URL bawaan.',
+        ], [
             'nama' => 'nama outlet', 'kode' => 'kode outlet', 'kapasitas_tt' => 'kapasitas TT',
-            'setelan.biaya_admin' => 'biaya administrasi', 'setelan.jam_tutup' => 'jam tutup',
+            'kredensial.bpjs.pcare_url' => 'PCare API URL', 'kredensial.bpjs.antrol_url' => 'Antrol API URL',
+            'setelan.biaya_admin' => 'biaya administrasi', 'setelan.jam_tutup' => 'jam tutup', 'setelan.markup_apotek' => 'markup apotek',
         ]);
 
         // Centang layanan (form baru) menentukan rawat inap; klien lama tetap boleh mengirim rawat_inap saja
@@ -199,12 +251,14 @@ class OutletController extends Controller
             'jam_buka' => $in['jam_buka'] ?? null,
             'jam_tutup' => $in['jam_tutup'] ?? null,
             'modul_bpjs' => $request->boolean('setelan.modul_bpjs'),
+            'modul_antrol' => $request->boolean('setelan.modul_antrol'),
             'modul_satusehat' => $request->boolean('setelan.modul_satusehat'),
             'modul_jkn' => $request->boolean('setelan.modul_jkn'),
             'modul_booking' => $request->boolean('setelan.modul_booking'),
             'asesmen_wajib' => $request->boolean('setelan.asesmen_wajib'),
             'booking_maks_hari' => (int) ($in['booking_maks_hari'] ?? 14) ?: 14,
             'hibrid' => $request->boolean('setelan.hibrid'),
+            'markup_apotek' => round((float) ($in['markup_apotek'] ?? 0), 2),
         ];
     }
 }

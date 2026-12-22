@@ -13,25 +13,22 @@ if (heroEl && dataEl) {
   const bagian = (s) => heroEl.querySelector(s);
   let terpilih = data.terpilih;
 
-  const hero = mulaiHero(heroEl, data, { saatPilihApotek: () => pilih(data.apotek[0], true) });
+  const hero = mulaiHero(heroEl, data);
 
   // Pilihan cabang (§5): mengganti hero dan disimpan di alamat `/?cabang=`.
   function pilih(kode, keHero = false) {
     if (!kode) return;
     terpilih = kode;
     const apotek = data.apotek.includes(kode);
-    ['[data-hero-3d]', '[data-hero-klinik]', '[data-hero-bar]'].forEach((s) => bagian(s).classList.toggle('hidden', apotek));
+    ['[data-hero-3d]', '[data-hero-bar]'].forEach((s) => bagian(s).classList.toggle('hidden', apotek));
     bagian('[data-hero-gradasi]').classList.toggle('lg:block', !apotek);
     bagian('[data-hero-apotek]').classList.toggle('hidden', !apotek);
     if (apotek) hero.jeda(true); else { hero.pilihKlinik(kode); hero.jeda(false); }
-    document.querySelectorAll('[data-pilih-klinik]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pilihKlinik === kode)));
     const url = new URL(location.href);
     url.searchParams.set('cabang', kode);
     history.replaceState(null, '', url);
     if (keHero) gulir(heroEl);
   }
-
-  document.querySelectorAll('[data-pilih-klinik]').forEach((b) => b.addEventListener('click', () => pilih(b.dataset.pilihKlinik)));
 
   // Antrean hari ini: kartu per klinik + filter (filter klinik juga mengganti hero; "Semua" = klinik utama).
   document.querySelectorAll('[data-kartu-antrean]').forEach((el) => {
@@ -74,13 +71,6 @@ if (heroEl && dataEl) {
   };
   document.querySelectorAll('[data-filter-dokter]').forEach((b) => b.addEventListener('click', () => saringDokter(b.dataset.filterDokter)));
   saringDokter('');
-
-  document.querySelector('[data-cek-tiket]')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    if (data.apotek.includes(terpilih)) pilih(data.utama);
-    gulir(heroEl);
-    setTimeout(() => document.querySelector('#cari-saya [name=tiket]')?.focus({ preventScroll: true }), 400);
-  });
 
   pilih(terpilih);
   mulaiPolling();

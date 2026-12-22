@@ -12,6 +12,7 @@ use App\Models\Pembayaran;
 use App\Models\PembayaranHutang;
 use App\Models\Pembelian;
 use App\Models\Penggajian;
+use App\Models\PenjualanBebas;
 use App\Models\RanapDeposit;
 use App\Models\RawatInap;
 use App\Models\ReturPembelian;
@@ -142,7 +143,7 @@ class Akuntansi
         }
         $nilai = round(abs($m->qty) * (float) $m->obat->harga_beli, 2);
         $lawan = match (true) {
-            (bool) preg_match('/^(RSP|RI)-/', (string) $m->referensi) => 'hpp', // keluar = HPP, retur ke stok = pembalik HPP
+            (bool) preg_match('/^(RSP|RI|POS)-/', (string) $m->referensi) => 'hpp', // keluar = HPP (resep, rawat inap, penjualan bebas), retur ke stok = pembalik HPP
             $m->qty > 0 && $m->keterangan === 'Stok awal' => 'modal',
             default => 'selisih_persediaan',
         };
@@ -163,12 +164,18 @@ class Akuntansi
         ], $r);
     }
 
-    /** Transfer stok keluar antar-outlet: persediaan berpindah ke akun transit antar-outlet. */
+    /**
+     * Transfer stok keluar antar-outlet: persediaan (HPP pengirim) berpindah ke akun transit senilai harga transfer.
+     * Pesanan ke apotek bermarkup: selisih harga transfer dan HPP menjadi pendapatan antar-outlet apotek.
+     */
     public static function transferKeluar(TransferStok $t, float $nilai): ?Jurnal
     {
+        $hpp = $t->loadMissing('items')->totalHppAsal();
+
         return self::catat($t->tanggal, "Transfer keluar {$t->no_transfer} ke Outlet {$t->outletTujuan->kode}", 'persediaan', [
             ['transfer_persediaan', $nilai, 0, $t->outletTujuan->nama],
-            ['persediaan', 0, $nilai],
+            ['persediaan', 0, $hpp],
+            ['pend_antar_outlet', 0, round($nilai - $hpp, 2), 'Markup apotek'],
         ], $t);
     }
 
@@ -181,13 +188,36 @@ class Akuntansi
         ], $t);
     }
 
-    /** Pembatalan transfer stok sebelum diterima di outlet tujuan. */
+    /** Pembatalan transfer stok sebelum diterima di outlet tujuan (membalik jurnal transfer keluar). */
     public static function batalTransfer(TransferStok $t, float $nilai): ?Jurnal
     {
+        $hpp = $t->loadMissing('items')->totalHppAsal();
+
         return self::catat(today(), "Batal transfer {$t->no_transfer}", 'persediaan', [
-            ['persediaan', $nilai, 0],
+            ['persediaan', $hpp, 0],
+            ['pend_antar_outlet', round($nilai - $hpp, 2), 0, 'Markup apotek'],
             ['transfer_persediaan', 0, $nilai],
         ], $t);
+    }
+
+    /** Penjualan bebas apotek (POS): kas/bank bertambah, pendapatan obat diakui. HPP dijurnal dari mutasi stok. */
+    public static function penjualanBebas(PenjualanBebas $p): ?Jurnal
+    {
+        return self::catat($p->tanggal, "Penjualan bebas {$p->no_nota}".($p->pembeli_nama ? " — {$p->pembeli_nama}" : ''), 'kasir', [
+            [self::akunKas($p->metode), (float) $p->total, 0, PenjualanBebas::METODE[$p->metode] ?? $p->metode],
+            ['diskon', (float) $p->diskon, 0],
+            ['pend_obat', 0, (float) $p->subtotal],
+        ], $p);
+    }
+
+    /** Pembatalan penjualan bebas: membalik jurnal penjualan. Pengembalian stok dijurnal dari mutasi stok. */
+    public static function batalPenjualanBebas(PenjualanBebas $p): ?Jurnal
+    {
+        return self::catat(now(), "Batal penjualan bebas {$p->no_nota}".($p->alasan_batal ? " ({$p->alasan_batal})" : ''), 'kasir', [
+            ['pend_obat', (float) $p->subtotal, 0],
+            [self::akunKas($p->metode), 0, (float) $p->total],
+            ['diskon', 0, (float) $p->diskon],
+        ], $p);
     }
 
     public static function penerimaanBarang(Pembelian $po): ?Jurnal

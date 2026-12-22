@@ -15,6 +15,7 @@ use App\Models\Setting;
 use App\Models\Tindakan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\DataKepesertaan;
 use Tests\TestCase;
 
 class AlurPelayananTest extends TestCase
@@ -236,12 +237,12 @@ class AlurPelayananTest extends TestCase
 
     public function test_pasien_baru_dapat_no_rm_otomatis(): void
     {
-        $this->actingAs($this->user('pendaftaran'))->post('/pasien', [
-            'nama' => 'Baru Sekali', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1995-05-05', 'penjamin_id' => $this->umum->id, 'nik' => '3201234567890123',
-        ])->assertRedirect();
+        $this->actingAs($this->user('pendaftaran'))->post('/pasien', DataKepesertaan::lengkap($this->umum, [
+            'nama' => 'Baru Sekali', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1995-05-05', 'nik' => '3201234567890123',
+        ]))->assertRedirect();
         $this->assertSame('A-000001', Pasien::where('nama', 'Baru Sekali')->value('no_rm'), 'Nomor RM per outlet; pasien uji lama tanpa awalan tidak dihitung');
 
-        $this->post('/pasien', ['nama' => 'X', 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1995-05-05', 'penjamin_id' => $this->umum->id, 'nik' => '3201234567890123'])
+        $this->post('/pasien', DataKepesertaan::lengkap($this->umum, ['nama' => 'X', 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1995-05-05', 'nik' => '3201234567890123']))
             ->assertSessionHasErrors('nik');
     }
 

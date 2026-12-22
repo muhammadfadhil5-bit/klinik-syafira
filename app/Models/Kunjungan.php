@@ -12,11 +12,11 @@ class Kunjungan extends Model
     use HasGlobalId, MilikOutlet;
 
     protected $fillable = ['outlet_id', 'no_registrasi', 'kode_booking', 'checkin_at', 'pasien_id', 'poli_id', 'dokter_id', 'penjamin_id', 'tanggal', 'no_antrian',
-        'jenis', 'keluhan', 'status', 'dipanggil_at', 'selesai_periksa_at', 'created_by',
+        'jenis', 'keluhan', 'status', 'dipanggil_at', 'dipanggil_loket_at', 'selesai_periksa_at', 'created_by',
         'bpjs_status', 'bpjs_no_urut', 'bpjs_no_kunjungan', 'bpjs_error', 'bpjs_synced_at',
         'sumber', 'jam_praktek', 'bpjs_antrean', 'bpjs_antrean_error', 'ss_status', 'ss_encounter_id', 'ss_resources', 'ss_error', 'ss_synced_at'];
 
-    protected $casts = ['tanggal' => 'date', 'dipanggil_at' => 'datetime', 'checkin_at' => 'datetime', 'selesai_periksa_at' => 'datetime', 'bpjs_synced_at' => 'datetime', 'ss_synced_at' => 'datetime', 'ss_resources' => 'array'];
+    protected $casts = ['tanggal' => 'date', 'dipanggil_at' => 'datetime', 'checkin_at' => 'datetime', 'dipanggil_loket_at' => 'datetime', 'selesai_periksa_at' => 'datetime', 'bpjs_synced_at' => 'datetime', 'ss_synced_at' => 'datetime', 'ss_resources' => 'array'];
 
     public const STATUS = [
         'booking' => ['Booking', 'indigo'],

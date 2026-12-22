@@ -11,22 +11,17 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cookie;
 use Illuminate\View\View;
 
 /**
  * Halaman publik klinik di "/": tur alur pelayanan 3D, antrean hari ini, cabang, dokter, dan tautan booking.
  *
- * Privasi: halaman ini dan datanya tidak pernah memuat nama pasien lain. Satu-satunya nama yang muncul adalah
- * nama pemilik tiket booking yang tersimpan di cookie perangkat itu sendiri (lihat namaPasienDariCookie).
+ * Privasi: halaman ini dan datanya tidak pernah memuat nama pasien.
  */
 class LandingController extends Controller
 {
     /** Nama merek pada papan nama gedung dan judul halaman. */
     public const MEREK = 'Klinik Syafira';
-
-    /** Cookie berisi kode booking terakhir di perangkat ini; berlaku sampai akhir hari kunjungan. */
-    public const COOKIE_TIKET = 'tiket_booking';
 
     /** Warna poli di tur 3D (urutan sama dengan WARNA_POLI di resources/js/landing/alur.js). */
     private const WARNA_POLI = ['#2f7fbf', '#d98a1c', '#c2477a', '#3f9a5c', '#7a59c2'];
@@ -46,7 +41,6 @@ class LandingController extends Controller
 
         $dataJs = [
             'merek' => self::MEREK,
-            'namaPasien' => $this->namaPasienDariCookie($request),
             'utama' => $utama,
             'terpilih' => $terpilih,
             'klinik' => $klinik->map(fn (array $k) => [
@@ -66,7 +60,6 @@ class LandingController extends Controller
             'dokter' => $klinik->flatMap(fn (array $k) => collect($k['dokter'])->map(fn (array $d) => $d + ['klinik' => $k['nama'], 'kode' => $k['kode']])),
             'dataJs' => $dataJs,
             'terpilih' => $terpilih,
-            'namaPasien' => $dataJs['namaPasien'],
         ]);
     }
 
@@ -76,26 +69,6 @@ class LandingController extends Controller
         abort_unless($outlet->is_active && $outlet->modul('booking'), 404);
 
         return response()->json($this->snapshotAntrean($outlet, strtoupper(trim($request->string('tiket')->toString()))));
-    }
-
-    /** "Bukan saya": hapus kode booking yang tersimpan di perangkat ini. */
-    public function lupakanSaya(): RedirectResponse
-    {
-        return redirect()->route('landing')->withCookie(Cookie::forget(self::COOKIE_TIKET));
-    }
-
-    /** Nama pemilik tiket di cookie perangkat ini; kosong bila tiket tidak ada, batal, atau hari kunjungannya sudah lewat. */
-    private function namaPasienDariCookie(Request $request): ?string
-    {
-        $kode = strtoupper(trim((string) $request->cookie(self::COOKIE_TIKET)));
-        if ($kode === '') {
-            return null;
-        }
-
-        $kunjungan = Kunjungan::semuaOutlet()->with('pasien')->where('kode_booking', $kode)
-            ->where('status', '!=', 'batal')->whereDate('tanggal', '>=', today())->first();
-
-        return $kunjungan?->pasien?->nama ? mb_strimwidth($kunjungan->pasien->nama, 0, 32, '…') : null;
     }
 
     /** @return Collection<int, Outlet> */
@@ -116,6 +89,7 @@ class LandingController extends Controller
                 'initials' => $this->inisial($d->nama), 'poli_id' => $d->poli_id,
                 'kelompok' => $this->kelompokDokter($d),
                 'jadwal' => collect(Dokter::HARI)->map(fn (string $label, string $hari) => (string) $d->{"jadwal_$hari"})->all(),
+                'hari_ini' => $d->keteranganJadwalPada(today()),
             ])->values();
             $jam = 'Buka '.$outlet->setelan('jam_buka', '08:00').'–'.$outlet->setelan('jam_tutup', '21:00');
 

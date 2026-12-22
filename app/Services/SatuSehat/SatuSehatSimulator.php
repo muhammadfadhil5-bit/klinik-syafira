@@ -41,6 +41,15 @@ class SatuSehatSimulator
 
         if ($method === 'GET' && in_array($resource, ['Patient', 'Practitioner'], true)) {
             parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
+            if ($resource === 'Patient' && isset($q['name'])) {
+                // Cari per nama + tanggal lahir + jenis kelamin: satu pasien tiruan, kecuali nama berawalan "Tidak"
+                $hasil = str_starts_with(Str::lower($q['name']), 'tidak') ? [] : [[
+                    'resource' => ['resourceType' => 'Patient', 'id' => 'P'.str_pad((string) (crc32($q['name'].($q['birthdate'] ?? '')) % 100000000000), 11, '0', STR_PAD_LEFT),
+                        'name' => [['text' => $q['name']]], 'birthDate' => $q['birthdate'] ?? null],
+                ]];
+
+                return [200, json_encode(['resourceType' => 'Bundle', 'type' => 'searchset', 'total' => count($hasil), 'entry' => $hasil])];
+            }
             $nik = Str::afterLast($q['identifier'] ?? '', '|');
             if (! preg_match('/^\d{16}$/', $nik) || str_ends_with($nik, '0000')) {
                 return [200, json_encode(['resourceType' => 'Bundle', 'type' => 'searchset', 'total' => 0, 'entry' => []])];

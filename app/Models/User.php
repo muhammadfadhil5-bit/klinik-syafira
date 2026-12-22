@@ -20,6 +20,7 @@ class User extends Authenticatable
 
     public const ROLES = [
         'admin' => 'Administrator',
+        'admin_outlet' => 'Admin Outlet (PIC)',
         'pendaftaran' => 'Pendaftaran',
         'perawat' => 'Perawat',
         'bidan' => 'Bidan',
@@ -35,6 +36,15 @@ class User extends Authenticatable
         'manajer' => 'Manajer / Owner',
         'auditor' => 'Owner / Auditor',
     ];
+
+    /**
+     * Admin Outlet (PIC) ikut lolos di menu operasional non-klinis ini (pendaftaran, antrean, kasir, POS, stok, inventory,
+     * purchasing, laporan kasir) untuk outlet yang ditugaskan. Menu klinis, keuangan, dan pusat tetap milik peran masing-masing.
+     */
+    public const PERAN_OPERASIONAL_PIC = ['pendaftaran', 'kasir', 'inventory', 'purchasing'];
+
+    /** Peran yang boleh dibuat / diubah Admin Outlet (PIC) untuk petugas di outletnya. */
+    public const PERAN_DIKELOLA_PIC = ['pendaftaran', 'perawat', 'bidan', 'dokter', 'apoteker', 'analis', 'radiografer', 'fisioterapis', 'kasir', 'inventory', 'purchasing'];
 
     protected function casts(): array
     {
@@ -88,7 +98,32 @@ class User extends Authenticatable
 
     public function hasRole(string ...$roles): bool
     {
-        return $this->role === 'admin' || in_array($this->role, $roles, true);
+        if ($this->role === 'admin' || in_array($this->role, $roles, true)) {
+            return true;
+        }
+
+        return $this->role === 'admin_outlet' && array_intersect($roles, self::PERAN_OPERASIONAL_PIC) !== [];
+    }
+
+    public function isAdminOutlet(): bool
+    {
+        return $this->role === 'admin_outlet';
+    }
+
+    /** Boleh mengelola setelan, data master, dan petugas outlet ini: administrator pusat atau PIC yang ditugaskan di sana. */
+    public function bisaKelolaOutlet(Outlet $outlet): bool
+    {
+        return $this->role === 'admin' || ($this->isAdminOutlet() && $this->outlets()->whereKey($outlet->id)->exists());
+    }
+
+    /**
+     * Peran yang boleh diberikan pengguna ini saat mengelola akun.
+     *
+     * @return array<string, string>
+     */
+    public function peranYangBolehDikelola(): array
+    {
+        return $this->role === 'admin' ? self::ROLES : array_intersect_key(self::ROLES, array_flip(self::PERAN_DIKELOLA_PIC));
     }
 
     public function roleLabel(): string

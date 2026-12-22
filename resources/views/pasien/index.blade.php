@@ -1,6 +1,6 @@
-<x-layouts.app title="Data Pasien">
-    <x-page-header title="Data Pasien" subtitle="Seluruh pasien yang pernah terdaftar di klinik.">
-        <x-slot:actions><a href="{{ route('pasien.create') }}" class="btn btn-primary"><x-icon name="plus" class="size-4" /> Pasien Baru</a></x-slot:actions>
+<x-layouts.app title="Kepesertaan">
+    <x-page-header title="Kepesertaan" subtitle="Tambah dan ubah data peserta. Semua pasien yang pernah terdaftar di klinik.">
+        <x-slot:actions><a href="{{ route('pasien.create') }}" class="btn btn-primary"><x-icon name="plus" class="size-4" /> Peserta Baru</a></x-slot:actions>
     </x-page-header>
 
     <div class="card">

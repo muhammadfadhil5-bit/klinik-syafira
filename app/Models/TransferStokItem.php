@@ -21,6 +21,7 @@ class TransferStokItem extends Model
         'satuan',
         'qty',
         'harga_beli',
+        'hpp_asal',
         'subtotal',
         'expired_at',
     ];
@@ -30,6 +31,7 @@ class TransferStokItem extends Model
         return [
             'qty' => 'integer',
             'harga_beli' => 'decimal:2',
+            'hpp_asal' => 'decimal:2',
             'subtotal' => 'decimal:2',
             'expired_at' => 'date',
         ];

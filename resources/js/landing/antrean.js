@@ -5,7 +5,6 @@ const JEDA = 5000;
 const pendengar = new Map(); // kode -> Set(fn)
 const cache = new Map(); // kode -> data
 let urlDasar = '/antrean';
-let tiket = { kode: null, nomor: '' };
 
 export const pesanOffline = (nama) => `Antrean ${nama} sedang tidak tersedia. Data akan muncul lagi saat klinik terhubung.`;
 export const ambilCache = (kode) => cache.get(kode);
@@ -24,10 +23,9 @@ export function dengar(kode, fn) {
 }
 
 export async function ambil(kode) {
-  const q = tiket.kode === kode && tiket.nomor ? `?tiket=${encodeURIComponent(tiket.nomor)}` : '';
   let d;
   try {
-    const r = await fetch(`${urlDasar}/${encodeURIComponent(kode)}${q}`, { headers: { Accept: 'application/json' } });
+    const r = await fetch(`${urlDasar}/${encodeURIComponent(kode)}`, { headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error(String(r.status));
     d = await r.json();
   } catch {
@@ -36,11 +34,6 @@ export async function ambil(kode) {
   cache.set(kode, d);
   pendengar.get(kode)?.forEach((fn) => fn(d));
   return d;
-}
-
-export function cariTiket(kode, nomor) {
-  tiket = { kode, nomor: nomor.trim().toUpperCase() };
-  return ambil(kode);
 }
 
 export function mulaiPolling() {

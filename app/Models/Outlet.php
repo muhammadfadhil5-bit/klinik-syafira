@@ -16,7 +16,7 @@ class Outlet extends Model
 {
     use HasGlobalId;
 
-    public const JENIS = ['pratama' => 'Klinik Pratama', 'utama' => 'Klinik Utama'];
+    public const JENIS = ['pratama' => 'Klinik Pratama', 'utama' => 'Klinik Utama', 'apotek' => 'Apotek'];
 
     /**
      * Katalog layanan outlet: [label, keterangan, grup].
@@ -35,6 +35,7 @@ class Outlet extends Model
         'persalinan' => ['Persalinan / VK', 'Ruang bersalin & partus normal', 'Gawat darurat & rawat inap'],
         'tindakan_bedah' => ['Bedah minor / OK', 'Tindakan operasi kecil', 'Gawat darurat & rawat inap'],
         'farmasi' => ['Farmasi / apotek', 'Resep, stok & penyerahan obat', 'Penunjang'],
+        'pos' => ['Penjualan bebas (POS)', 'Kasir apotek untuk pembeli umum tanpa resep', 'Penunjang'],
         'laboratorium' => ['Laboratorium', 'Pemeriksaan laboratorium klinik', 'Penunjang'],
         'radiologi' => ['Radiologi', 'Rontgen / USG', 'Penunjang'],
         'fisioterapi' => ['Fisioterapi', 'Rehabilitasi medik', 'Penunjang'],
@@ -48,6 +49,7 @@ class Outlet extends Model
     public const PAKET_LAYANAN = [
         'pratama' => ['rawat_jalan', 'gigi', 'kia', 'imunisasi', 'farmasi', 'laboratorium'],
         'utama' => ['rawat_jalan', 'poli_eksekutif', 'spesialis', 'gigi', 'kia', 'imunisasi', 'igd', 'rawat_inap', 'farmasi', 'laboratorium', 'radiologi', 'fisioterapi', 'mcu'],
+        'apotek' => ['farmasi', 'pos'],
     ];
 
     /** Setelan operasional per outlet beserta nilai bawaan. */
@@ -57,21 +59,23 @@ class Outlet extends Model
         'jam_buka' => '08:00',
         'jam_tutup' => '21:00',
         'modul_bpjs' => true,
+        'modul_antrol' => true,
         'modul_satusehat' => true,
         'modul_jkn' => true,
         'modul_booking' => true,
         'asesmen_wajib' => true,
         'booking_maks_hari' => 14,
         'hibrid' => false,
+        'markup_apotek' => 0,
     ];
 
     /** Kunci kredensial integrasi yang boleh disimpan per outlet (terenkripsi). */
     public const KREDENSIAL = [
-        'bpjs' => ['mode', 'cons_id', 'secret_key', 'user_key', 'pcare_username', 'pcare_password', 'kd_aplikasi', 'jkn_username', 'jkn_password'],
+        'bpjs' => ['mode', 'cons_id', 'secret_key', 'user_key', 'antrol_user_key', 'pcare_username', 'pcare_password', 'kd_aplikasi', 'jkn_username', 'jkn_password', 'pcare_url', 'antrol_url'],
         'satusehat' => ['mode', 'client_id', 'client_secret'],
     ];
 
-    public const RAHASIA = ['secret_key', 'user_key', 'pcare_password', 'jkn_password', 'client_secret'];
+    public const RAHASIA = ['secret_key', 'user_key', 'antrol_user_key', 'pcare_password', 'jkn_password', 'client_secret'];
 
     protected $fillable = ['organisasi_id', 'kode', 'nama', 'jenis_klinik', 'rawat_inap', 'kapasitas_tt', 'layanan', 'alamat', 'telepon', 'email',
         'kode_faskes_bpjs', 'ss_org_id', 'logo_path', 'pengaturan', 'kredensial', 'is_active'];
@@ -85,7 +89,7 @@ class Outlet extends Model
         static::saving(function (self $c) {
             $c->kode = strtoupper(trim((string) $c->kode));
             $c->organisasi_id ??= Organisasi::utama()->id;
-            if ($c->jenis_klinik !== 'utama') {
+            if (! array_key_exists((string) $c->jenis_klinik, static::JENIS)) {
                 $c->jenis_klinik = 'pratama';
             }
             // Layanan "rawat_inap" & kolom rawat_inap selalu sinkron (kolom dipakai banyak modul lama)
@@ -275,6 +279,18 @@ class Outlet extends Model
     public function awalan(string $jenis): string
     {
         return "$jenis-{$this->kode}-";
+    }
+
+    /** Outlet apotek: menjual obat bebas (POS) dan memasok obat ke outlet klinik. */
+    public function isApotek(): bool
+    {
+        return $this->jenis_klinik === 'apotek';
+    }
+
+    /** Markup harga obat dari apotek ke outlet klinik (persen dari HPP), ditetapkan pusat di setelan outlet apotek. */
+    public function markupApotek(): float
+    {
+        return max(0, (float) $this->setelan('markup_apotek', 0));
     }
 
     public function profilLayanan(): string

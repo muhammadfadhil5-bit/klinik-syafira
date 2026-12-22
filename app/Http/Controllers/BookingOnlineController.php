@@ -74,7 +74,8 @@ class BookingOnlineController extends Controller
         $tanggal = Carbon::parse($request->string('tanggal')->toString() ?: today()->toDateString())->startOfDay();
 
         return response()->json(Dokter::active()->where('poli_id', $request->integer('poli_id'))->orderBy('nama')->get()
-            ->map(fn (Dokter $d) => ['id' => $d->id, 'nama' => $d->nama, 'jam' => $d->jam_praktek, 'sisa' => Booking::sisaKuota($d, $tanggal)]));
+            ->map(fn (Dokter $d) => ['id' => $d->id, 'nama' => $d->nama, 'jam' => $d->jamPraktekPada($tanggal), 'sisa' => Booking::sisaKuota($d, $tanggal),
+                'ket' => $d->keteranganJadwalPada($tanggal)]));
     }
 
     public function store(Request $request, Outlet $outlet): RedirectResponse
@@ -116,11 +117,7 @@ class BookingOnlineController extends Controller
             ], Carbon::parse($data['tanggal']), 'online');
         });
 
-        // Kode booking disimpan di perangkat ini sampai akhir hari kunjungan, supaya halaman depan bisa menyapa pemiliknya.
-        $menitBerlaku = max(1, (int) now()->diffInMinutes(Carbon::parse($data['tanggal'])->endOfDay()));
-
         return redirect()->route('booking.tiket', [$outlet->kode, $kunjungan->kode_booking])
-            ->withCookie(cookie(LandingController::COOKIE_TIKET, $kunjungan->kode_booking, $menitBerlaku))
             ->with('success', 'Booking berhasil. Simpan kode booking Anda.');
     }
 
@@ -188,7 +185,7 @@ class BookingOnlineController extends Controller
         return Pasien::create([
             'no_rm' => Pasien::nextNoRm(), 'nik' => $data['nik'], 'nama' => $data['nama'], 'jenis_kelamin' => $data['jenis_kelamin'],
             'tanggal_lahir' => $data['tanggal_lahir'], 'telepon' => $data['telepon'], 'alamat' => $data['alamat'] ?? null,
-            'penjamin_id' => $data['penjamin_id'],
+            'penjamin_id' => $data['penjamin_id'], 'sumber_data' => 'booking_online',
         ]);
     }
 

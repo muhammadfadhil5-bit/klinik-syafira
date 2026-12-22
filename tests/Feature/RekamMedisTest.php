@@ -12,6 +12,7 @@ use App\Models\RmeAkses;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\DataKepesertaan;
 use Tests\TestCase;
 
 class RekamMedisTest extends TestCase
@@ -175,10 +176,10 @@ class RekamMedisTest extends TestCase
         $this->assertSame('Ibu hipertensi', $pasien->riwayat_keluarga);
 
         // Edit identitas di pendaftaran tidak menghapus info medis
-        $this->actingAs($this->user('pendaftaran'))->put("/pasien/{$this->pasien->id}", [
-            'nama' => 'Rina Kartika', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1975-05-05', 'penjamin_id' => $this->umum->id,
+        $this->actingAs($this->user('pendaftaran'))->put("/pasien/{$this->pasien->id}", DataKepesertaan::lengkap($this->umum, [
+            'nama' => 'Rina Kartika', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1975-05-05',
             'alergi' => '', 'riwayat_penyakit' => '',
-        ])->assertSessionHasNoErrors();
+        ]))->assertSessionHasNoErrors();
         $pasien = $this->pasien->fresh();
         $this->assertSame('Amoxicillin, udang', $pasien->alergi);
         $this->assertSame('DM tipe 2', $pasien->riwayat_penyakit);
@@ -188,8 +189,8 @@ class RekamMedisTest extends TestCase
     {
         $petugas = $this->user('pendaftaran');
         $this->actingAs($petugas)->get('/pasien/create')->assertOk()->assertSee('Nama kepala keluarga')
-            ->assertDontSee('No. KK')->assertDontSee('Nama ayah');
-        $data = ['nama' => 'Rina Kartika', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1975-05-05', 'penjamin_id' => $this->umum->id];
+            ->assertSee('No. KK')->assertSee('Nama ayah');
+        $data = DataKepesertaan::lengkap($this->umum, ['nama' => 'Rina Kartika', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1975-05-05']);
 
         $this->actingAs($petugas)->put("/pasien/{$this->pasien->id}", $data + ['nama_kepala_keluarga' => str_repeat('a', 101)])
             ->assertSessionHasErrors('nama_kepala_keluarga');

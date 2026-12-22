@@ -1,5 +1,5 @@
 {{-- Check-in pasien booking: nomor antrean tetap, skrining diisi sekarang. --}}
-<form method="POST" action="{{ route('pendaftaran.checkin', $k) }}" class="card sticky top-24"
+<form method="POST" action="{{ route('pendaftaran.checkin', $k) }}" class="card"
       x-data="{
         pasien: @js(['id' => $k->pasien->id, 'no_rm' => $k->pasien->no_rm, 'nama' => $k->pasien->nama, 'jk' => $k->pasien->jenis_kelamin, 'umur' => $k->pasien->umur, 'umur_tahun' => $k->pasien->tanggal_lahir?->age]),
         skriningDiisi: {{ old('skrining_visual') ? 'true' : 'false' }},
@@ -8,7 +8,7 @@
     @csrf
     <div class="card-head">
         <div class="card-title">Check-in booking</div>
-        <a href="{{ route('pendaftaran.index') }}" class="text-xs font-semibold text-slate-500 hover:text-slate-700">Batal</a>
+        <a href="{{ $urlTutup ?? route('pendaftaran.index') }}" class="text-xs font-semibold text-slate-500 hover:text-slate-700">Batal</a>
     </div>
     <div class="card-body space-y-4">
         @error('checkin')<p class="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ $message }}</p>@enderror

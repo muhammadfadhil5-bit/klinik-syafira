@@ -7,6 +7,7 @@ use App\Models\Icd10;
 use App\Models\Obat;
 use App\Models\Pasien;
 use App\Models\Tindakan;
+use App\Models\Wilayah;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatService;
 use Illuminate\Http\Request;
@@ -21,6 +22,45 @@ class LookupController extends Controller
                 'umur' => $p->umur, 'umur_tahun' => $p->tanggal_lahir?->age, 'perlu_dilengkapi' => $p->perluDilengkapi(), 'alamat' => $p->alamat, 'penjamin_id' => $p->penjamin_id,
                 'penjamin' => $p->penjamin?->nama, 'nik' => $p->nik, 'no_kartu' => $p->no_kartu,
             ]);
+    }
+
+    /** Tombol "Cari IHS ID" di form Kepesertaan: hasil pencarian SATUSEHAT (MPI), dipilih petugas, belum disimpan. */
+    public function ihs(Request $request)
+    {
+        $data = $request->validate([
+            'mode' => 'required|in:nik,nik_ibu,nama',
+            'nik' => 'nullable|string|max:16', 'nik_ibu' => 'nullable|string|max:16', 'nama' => 'nullable|string|max:150',
+            'tanggal_lahir' => 'nullable|date_format:Y-m-d', 'jenis_kelamin' => 'nullable|in:L,P',
+        ]);
+        try {
+            $hasil = app(SatuSehatService::class)->cariPasien($data['mode'], $data);
+        } catch (SatuSehatException $e) {
+            return response()->json(['ok' => false, 'pesan' => $e->getMessage(), 'hasil' => []]);
+        }
+
+        return response()->json(['ok' => true, 'hasil' => $hasil, 'pesan' => $hasil ? '' : 'Tidak ditemukan di SATUSEHAT.']);
+    }
+
+    /** Kelurahan/desa untuk dropdown Kepesertaan: minimal 3 huruf, tampil "Kelurahan, Kec. …, Kab/Kota …, Prov. …". */
+    public function wilayah(Request $request)
+    {
+        $q = trim((string) $request->q);
+        if (mb_strlen($q) < 3) {
+            return [];
+        }
+        $kel = Wilayah::where('tingkat', 'kelurahan')->where('nama', 'like', "%{$q}%")->orderBy('nama')->limit(15)->get();
+        $induk = Wilayah::whereIn('kode', $kel->pluck('induk_kode')->unique())->get()->keyBy('kode');
+        $kakek = Wilayah::whereIn('kode', $induk->pluck('induk_kode')->unique())->get()->keyBy('kode');
+        $buyut = Wilayah::whereIn('kode', $kakek->pluck('induk_kode')->unique())->get()->keyBy('kode');
+
+        return $kel->map(function (Wilayah $k) use ($induk, $kakek, $buyut) {
+            $kec = $induk[$k->induk_kode] ?? null;
+            $kab = $kec ? ($kakek[$kec->induk_kode] ?? null) : null;
+            $prov = $kab ? ($buyut[$kab->induk_kode] ?? null) : null;
+
+            return ['kode' => $k->kode, 'label' => implode(', ', array_filter([
+                $k->nama, $kec ? 'Kec. '.$kec->nama : null, $kab?->nama, $prov ? 'Prov. '.$prov->nama : null]))];
+        })->values();
     }
 
     public function icd10(Request $request)

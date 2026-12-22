@@ -1,7 +1,7 @@
 <x-layouts.app title="Rawat Inap">
     <x-page-header title="Rawat Inap" :subtitle="\App\Models\Outlet::aktif()->layananLabel()">
         <x-slot:actions>
-            @if(auth()->user()->hasRole('admin'))<a href="{{ route('rawat-inap.ruang') }}" class="btn btn-secondary"><x-icon name="settings" class="size-4" /> Ruang & Bed</a>@endif
+            @if(auth()->user()->hasRole('admin_outlet'))<a href="{{ route('rawat-inap.ruang') }}" class="btn btn-secondary"><x-icon name="settings" class="size-4" /> Ruang & Bed</a>@endif
             @if(auth()->user()->hasRole('pendaftaran', 'perawat', 'dokter'))<a href="{{ route('rawat-inap.create') }}" class="btn btn-primary"><x-icon name="user-plus" class="size-4" /> Admisi Pasien</a>@endif
         </x-slot:actions>
     </x-page-header>

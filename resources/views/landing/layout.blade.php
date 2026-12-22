@@ -16,8 +16,8 @@
 @php $home = route('landing'); $onHome = request()->routeIs('landing'); $links = ['antrean' => 'Antrean', 'dokter' => 'Dokter', 'faq' => 'Bantuan']; @endphp
 <header class="fixed top-3 inset-x-0 z-40 px-3 sm:px-6">
     <div class="max-w-6xl mx-auto h-16 pl-3 sm:pl-4 pr-2 sm:pr-3 bg-base-100/95 backdrop-blur border border-brand-100 rounded-2xl shadow-lg shadow-brand-900/10 flex items-center gap-4">
-        @php $utama = \App\Models\Outlet::bawaan(); @endphp
-        <a href="{{ $home }}" class="flex items-center gap-2.5 shrink-0" aria-label="Klinik Syafira, ke beranda">
+        @php $utama = \App\Models\Outlet::bawaan(); $namaPt = \App\Models\Organisasi::utama()->nama; @endphp
+        <a href="{{ $home }}" class="flex items-center gap-2.5 min-w-0" aria-label="{{ $namaPt }}, ke beranda">
             @if($utama?->logoMelebar())
                 <img src="{{ $utama->logoUrl() }}" alt="{{ $utama->nama }}" class="h-11 w-auto object-contain">
             @else
@@ -27,7 +27,7 @@
                 <span class="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-amber-400 ring-2 ring-white"></span>
             </span>
             <span class="leading-tight">
-                <span class="block text-base font-extrabold tracking-tight">Klinik <span class="text-primary">Syafira</span></span>
+                <span class="block max-w-52 truncate text-base font-extrabold tracking-tight text-primary sm:max-w-72" title="{{ $namaPt }}">{{ $namaPt }}</span>
                 <span class="hidden sm:block text-[11px] font-medium text-base-content/55">Layanan klinik &amp; booking</span>
             </span>
             @endif
@@ -61,7 +61,7 @@
 <footer class="bg-neutral text-neutral-content">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 pt-10 sm:pt-14 pb-8 grid gap-8 lg:grid-cols-3">
         <div>
-            <p class="text-xl font-extrabold">Klinik <span class="text-secondary">Syafira</span></p>
+            <p class="text-xl font-extrabold text-secondary">{{ $namaPt ?? \App\Models\Organisasi::utama()->nama }}</p>
             <p class="text-sm text-neutral-content/75 mt-2 max-w-xs leading-relaxed">Booking kunjungan tanpa perlu membuat akun, dan pantau antrean dari rumah.</p>
             <nav class="flex flex-wrap gap-2 mt-5" aria-label="Tautan bawah">
                 <a href="{{ route('booking.pilih') }}" class="rounded-full bg-secondary/20 border border-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/10 transition-colors">Booking</a>
@@ -83,7 +83,7 @@
     </div>
     <div class="border-t border-white/10">
         <div class="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-20 sm:pb-5 sm:pr-20 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-neutral-content/60">
-            <p>© {{ now()->year }} Klinik Syafira</p>
+            <p>© {{ now()->year }} {{ \App\Models\Organisasi::utama()->nama }}</p>
             <a href="{{ route('login') }}" class="link link-hover">Masuk (petugas)</a>
         </div>
     </div>

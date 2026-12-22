@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Tests\Support\DataKepesertaan;
 use Tests\TestCase;
 
 class MultiOutletTest extends TestCase
@@ -56,9 +57,9 @@ class MultiOutletTest extends TestCase
 
     private function pasienBaru(string $nama): Pasien
     {
-        $this->actingAs($this->user('pendaftaran'))->post('/pasien', [
-            'nama' => $nama, 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1990-01-01', 'penjamin_id' => $this->umum->id,
-        ])->assertSessionHasNoErrors();
+        $this->actingAs($this->user('pendaftaran'))->post('/pasien', DataKepesertaan::lengkap($this->umum, [
+            'nama' => $nama, 'jenis_kelamin' => 'L', 'tanggal_lahir' => '1990-01-01',
+        ]))->assertSessionHasNoErrors();
 
         return Pasien::where('nama', $nama)->firstOrFail();
     }

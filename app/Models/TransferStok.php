@@ -6,6 +6,7 @@ use App\Models\Concerns\HasGlobalId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /** Transfer stok obat/BHP antar-outlet dalam satu organisasi. */
 class TransferStok extends Model
@@ -66,5 +67,16 @@ class TransferStok extends Model
     public function totalNilai(): float
     {
         return (float) $this->items->sum('subtotal');
+    }
+
+    /** Nilai HPP di outlet pengirim. Sama dengan totalNilai() kecuali transfer dari pesanan apotek bermarkup. */
+    public function totalHppAsal(): float
+    {
+        return round((float) $this->items->sum(fn (TransferStokItem $i): float => $i->qty * (float) ($i->hpp_asal ?? $i->harga_beli)), 2);
+    }
+
+    public function pesanan(): HasOne
+    {
+        return $this->hasOne(PesananInternal::class);
     }
 }

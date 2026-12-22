@@ -31,14 +31,95 @@ class PendaftaranController extends Controller
             ->orderBy('poli_id')->orderBy('no_antrian')->get();
 
         return view('pendaftaran.index', [
+            'hasilCari' => $this->cariPeserta($request),
+            'panggilan' => $this->panggilanLoket(),
+            'belumUpPcare' => Kunjungan::whereDate('tanggal', $request->date('tanggal') ?? today())->where('status', '!=', 'batal')
+                ->whereIn('bpjs_status', ['belum', 'gagal_daftar', 'gagal_kirim'])->count(),
             'kunjungans' => $kunjungans,
             'polis' => Poli::tersedia()->get(),
             'dokters' => Dokter::active()->with('poli')->get(),
+            'jadwalHariIni' => Dokter::active()->get()->mapWithKeys(fn (Dokter $d) => [$d->id => [
+                'ket' => $d->keteranganJadwalPada(today()), 'hadir' => $d->hadirPada(today()), 'pengganti' => $d->penggantiPada(today())?->id,
+            ]])->filter(fn (array $j) => $j['ket'] !== null),
             'penjamins' => Penjamin::active()->get(),
             'pasien' => $request->pasien_id ? Pasien::with('penjamin')->find($request->pasien_id) : null,
             'checkin' => $request->checkin ? Kunjungan::with(['pasien.penjamin', 'poli', 'dokter'])->where('status', 'booking')->find($request->checkin) : null,
             'maksBooking' => Booking::maksHari(),
         ]);
+    }
+
+    /** Pencarian peserta di halaman Pendaftaran: jenis nomor + nama + tanggal lahir. Kosong bila tidak ada kriteria. */
+    private function cariPeserta(Request $request)
+    {
+        if (! $request->filled('nomor') && ! $request->filled('nama') && ! $request->filled('tgl_lahir')) {
+            return null;
+        }
+
+        return Pasien::with(['penjamin', 'kontakPekerjaan'])
+            ->when($request->filled('nomor'), function ($q) use ($request) {
+                $n = trim((string) $request->nomor);
+                match ($request->jenis) {
+                    'rm' => $q->where(fn ($w) => $w->where('no_rm', 'like', "%{$n}%")->orWhere('no_rm', 'like', '%-'.ltrim($n, '0'))->orWhereRaw('FIND_IN_SET(?, no_rm_lama)', [$n])),
+                    'nik' => $q->where('nik', 'like', "%{$n}%"),
+                    'hp' => $q->where('telepon', 'like', "%{$n}%"),
+                    'karyawan' => $q->whereHas('kontakPekerjaan', fn ($w) => $w->where('nomor_karyawan', 'like', "%{$n}%")),
+                    'identitas' => $q->where('paspor', 'like', "%{$n}%"),
+                    default => $q->where('no_kartu', 'like', "%{$n}%"),
+                };
+            })
+            ->when($request->filled('nama'), fn ($q) => $q->where('nama', 'like', '%'.trim((string) $request->nama).'%'))
+            ->when($request->filled('tgl_lahir'), fn ($q) => $q->whereDate('tanggal_lahir', $request->tgl_lahir))
+            ->orderBy('nama')->limit(20)->get();
+    }
+
+    /** @return array{sekarang: ?string, sisa: int} Panggilan Antrean Daftar: booking hari ini yang menunggu dipanggil ke loket. */
+    private function panggilanLoket(): array
+    {
+        $sekarang = Kunjungan::with('poli')->whereDate('tanggal', today())->whereNotNull('dipanggil_loket_at')->where('status', '!=', 'batal')
+            ->orderByDesc('dipanggil_loket_at')->first();
+
+        return [
+            'sekarang' => $sekarang?->kode_antrian,
+            'sisa' => Kunjungan::whereDate('tanggal', today())->where('status', 'booking')->whereNull('dipanggil_loket_at')->count(),
+        ];
+    }
+
+    /** Waktu panggilan loket selalu lebih besar dari panggilan sebelumnya agar urutannya tidak kembar dalam satu detik. */
+    private function waktuPanggil(): Carbon
+    {
+        $terakhir = Kunjungan::whereDate('tanggal', today())->max('dipanggil_loket_at');
+        $t = now();
+
+        return $terakhir && $t->lessThanOrEqualTo(Carbon::parse($terakhir)) ? Carbon::parse($terakhir)->addSecond() : $t;
+    }
+
+    public function panggilBerikutnya()
+    {
+        $k = DB::transaction(function (): ?Kunjungan {
+            $k = Kunjungan::with('pasien')->whereDate('tanggal', today())->where('status', 'booking')->whereNull('dipanggil_loket_at')
+                ->orderBy('no_antrian')->orderBy('poli_id')->orderBy('id')->lockForUpdate()->first();
+            $k?->update(['dipanggil_loket_at' => $this->waktuPanggil()]);
+
+            return $k;
+        });
+        if (! $k) {
+            return back()->with('error', 'Tidak ada antrean daftar yang menunggu.');
+        }
+
+        return back()->with('success', "Memanggil antrean daftar {$k->load('poli')->kode_antrian}: {$k->pasien->nama}.");
+    }
+
+    /** Tombol "Panggil": memanggil lagi antrean daftar yang sedang dipanggil. */
+    public function panggilUlang()
+    {
+        $k = Kunjungan::with(['pasien', 'poli'])->whereDate('tanggal', today())->whereNotNull('dipanggil_loket_at')->where('status', '!=', 'batal')
+            ->orderByDesc('dipanggil_loket_at')->first();
+        if (! $k) {
+            return back()->with('error', 'Tidak ada antrean daftar yang menunggu.');
+        }
+        $k->update(['dipanggil_loket_at' => $this->waktuPanggil()]);
+
+        return back()->with('success', "Memanggil ulang antrean daftar {$k->kode_antrian}: {$k->pasien->nama}.");
     }
 
     public function store(Request $request, BpjsService $bpjs, AntreanFktpService $antrean)
@@ -56,10 +137,12 @@ class PendaftaranController extends Controller
             'keluhan' => 'nullable|string|max:500',
         ] + self::aturanSkrining(), ['pasien_id.required' => 'Pilih pasien terlebih dahulu.'], self::namaFieldSkrining());
 
-        $dokter = Dokter::findOrFail($data['dokter_id']);
-        if ($dokter->poli_id != $data['poli_id']) {
+        $dipilih = Dokter::findOrFail($data['dokter_id']);
+        if ($dipilih->poli_id != $data['poli_id']) {
             throw ValidationException::withMessages(['dokter_id' => 'Dokter tidak bertugas di poli yang dipilih.']);
         }
+        $dokter = Booking::dokterBertugas($dipilih, today());
+        $data['dokter_id'] = $dokter->id;
 
         Pasien::pastikanLengkap((int) $data['pasien_id']);
         Booking::pastikanPoliBolehDipakai($data['poli_id'], $data['penjamin_id']);
@@ -78,7 +161,7 @@ class PendaftaranController extends Controller
 
             $kunjungan = Kunjungan::daftarkan(collect($data)->only(['pasien_id', 'poli_id', 'dokter_id', 'penjamin_id', 'keluhan'])->all() + [
                 'sumber' => 'loket',
-                'jam_praktek' => $dokter->jam_praktek,
+                'jam_praktek' => $dokter->jamPraktekPada(today()),
                 'bpjs_status' => $isBpjs ? 'belum' : null,
                 'bpjs_antrean' => $isBpjs ? 'belum' : null,
             ], today());
@@ -93,9 +176,10 @@ class PendaftaranController extends Controller
         if ($peringatan = $this->peringatanSkrining($kunjungan->skrining)) {
             session()->flash('warning', $peringatan);
         }
+        $pesanPengganti = $dokter->isNot($dipilih) ? " {$dipilih->nama} tidak hadir hari ini, pasien dialihkan ke dokter pengganti {$dokter->nama}." : '';
 
         return redirect()->route('pendaftaran.index')
-            ->with('success', "Pendaftaran berhasil. No. antrean {$kunjungan->load('poli')->kode_antrian}.".$pesanBpjs)
+            ->with('success', "Pendaftaran berhasil. No. antrean {$kunjungan->load('poli')->kode_antrian}.".$pesanPengganti.$pesanBpjs)
             ->with('print_tiket', route('pendaftaran.tiket', $kunjungan));
     }
 
@@ -113,10 +197,11 @@ class PendaftaranController extends Controller
 
         Pasien::pastikanLengkap((int) $data['pasien_id']);
         $kunjungan = Booking::buat($data, $tanggal, 'booking');
-        $kunjungan->load('poli');
+        $kunjungan->load('poli', 'dokter');
+        $pesanPengganti = $kunjungan->dokter_id != $data['dokter_id'] ? ' Dokter yang dipilih tidak hadir pada tanggal tersebut, booking dialihkan ke dokter pengganti '.$kunjungan->dokter->nama.'.' : '';
 
         return redirect()->route('pendaftaran.index', ['tanggal' => $tanggal->toDateString()])
-            ->with('success', "Booking tersimpan untuk {$tanggal->translatedFormat('l, d M Y')}. No. antrean {$kunjungan->kode_antrian}, kode booking {$kunjungan->kode_booking}.")
+            ->with('success', "Booking tersimpan untuk {$tanggal->translatedFormat('l, d M Y')}. No. antrean {$kunjungan->kode_antrian}, kode booking {$kunjungan->kode_booking}.".$pesanPengganti)
             ->with('print_tiket', route('pendaftaran.tiket', $kunjungan));
     }
 
@@ -136,13 +221,15 @@ class PendaftaranController extends Controller
             if (! $k->tanggal->isToday()) {
                 throw ValidationException::withMessages(['checkin' => 'Check-in hanya pada tanggal kunjungan ('.$k->tanggal->translatedFormat('d M Y').').']);
             }
-            Pasien::pastikanLengkap($k->pasien_id);
+            Pasien::pastikanLengkap($k->pasien_id, 'checkin');
             Booking::pastikanPoliBolehDipakai($k->poli_id, $data['penjamin_id']);
             $isBpjs = Penjamin::find($data['penjamin_id'])?->jenis === 'bpjs';
+            // Antrean Mobile JKN sudah tercatat di BPJS saat pasien mengambilnya: statusnya dipertahankan
             $k->update([
                 'status' => 'menunggu', 'checkin_at' => now(), 'penjamin_id' => $data['penjamin_id'],
                 'keluhan' => $data['keluhan'] ?? $k->keluhan,
-                'bpjs_status' => $isBpjs ? 'belum' : null, 'bpjs_antrean' => $isBpjs ? 'belum' : null,
+                'bpjs_status' => $isBpjs ? 'belum' : null,
+                'bpjs_antrean' => $k->sumber === 'mobile_jkn' ? $k->bpjs_antrean : ($isBpjs ? 'belum' : null),
             ]);
             $this->simpanSkrining($k, $request);
 
@@ -174,10 +261,14 @@ class PendaftaranController extends Controller
         } catch (PcareException $e) {
             session()->flash('error', 'Pendaftaran lokal berhasil, tetapi bridging BPJS gagal: '.$e->getMessage().' Kirim ulang dari menu Bridging BPJS.');
         }
-        try {
-            $antrean->tambah($kunjungan);
-        } catch (PcareException $e) {
-            // ditampilkan & dapat dikirim ulang dari menu Antrean Online
+        // Antrol dimatikan di outlet ini: pendaftaran PCare tetap jalan, antrean tidak dilaporkan.
+        // Kunjungan Mobile JKN juga tidak dilaporkan lagi: antreannya sudah tercatat di BPJS saat pasien mengambilnya.
+        if ($antrean->aktif() && $kunjungan->sumber !== 'mobile_jkn') {
+            try {
+                $antrean->tambah($kunjungan);
+            } catch (PcareException $e) {
+                // ditampilkan & dapat dikirim ulang dari menu Antrean Online
+            }
         }
 
         return $pesan;

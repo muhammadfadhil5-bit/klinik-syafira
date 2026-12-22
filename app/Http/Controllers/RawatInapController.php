@@ -21,8 +21,8 @@ use App\Services\Erp\Akuntansi;
 use App\Services\RevisiPelayanan;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatRawatInap;
-use App\Services\Tarif;
 use App\Services\SatuSehat\SatuSehatService;
+use App\Services\Tarif;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -56,7 +56,7 @@ class RawatInapController extends Controller
 
             return;
         }
-        if (in_array($role, ['kasir', 'admin'], true)) {
+        if (in_array($role, ['kasir', 'admin', 'admin_outlet'], true)) {
             abort_unless(in_array($ri->status, ['dirawat', 'pulang'], true), 422, 'Tagihan rawat inap sudah selesai.');
 
             return;

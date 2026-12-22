@@ -47,7 +47,7 @@
         </div>
 
         <div class="card">
-            <div class="card-head"><div class="card-title">Armada</div>@if(auth()->user()->hasRole('admin'))<a href="{{ route('master.index', 'ambulans') }}" class="text-xs font-semibold text-brand-600">Kelola</a>@endif</div>
+            <div class="card-head"><div class="card-title">Armada</div>@if(auth()->user()->hasRole('admin_outlet'))<a href="{{ route('master.index', 'ambulans') }}" class="text-xs font-semibold text-brand-600">Kelola</a>@endif</div>
             <div class="divide-y divide-slate-100">
                 @forelse($armada as $a)
                     <div class="flex items-center gap-3 px-5 py-3">

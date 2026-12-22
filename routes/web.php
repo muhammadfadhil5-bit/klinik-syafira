@@ -6,10 +6,11 @@ use Illuminate\Support\Facades\Route;
 // Halaman publik klinik (staf yang sudah masuk diarahkan ke dashboard). Antrean publik hanya memuat nomor, ruang, dan warna poli.
 Route::get('/', [Controllers\LandingController::class, 'beranda'])->middleware('throttle:60,1')->name('landing');
 Route::get('landing/antrean/{outlet:kode}', [Controllers\LandingController::class, 'antrean'])->middleware('throttle:120,1')->name('landing.antrean');
-Route::post('landing/lupakan-saya', [Controllers\LandingController::class, 'lupakanSaya'])->middleware('throttle:30,1')->name('landing.lupakan');
 
 // Logo outlet: publik (dipakai di halaman login & layar antrean), dicari dengan ULID outlet
 Route::get('/outlet-logo/{outlet:uuid}', [Controllers\OutletController::class, 'logo'])->name('outlet.logo');
+// Logo organisasi: publik (halaman login & tampilan server pusat)
+Route::get('/organisasi-logo', [Controllers\OrganisasiController::class, 'logo'])->name('organisasi.logo');
 
 // Booking online pasien: pilih cabang dulu, lalu formulir per outlet.
 Route::get('booking', [Controllers\BookingOnlineController::class, 'pilih'])->middleware('throttle:60,1')->name('booking.pilih');
@@ -48,6 +49,8 @@ Route::middleware('auth')->group(function () {
         Route::get('alergi', [Controllers\LookupController::class, 'alergi'])->middleware(['role:pendaftaran,perawat,bidan,dokter,fisioterapis', 'throttle:60,1'])->name('alergi');
         Route::get('riwayat', [Controllers\LookupController::class, 'riwayat'])->middleware(['role:pendaftaran,perawat,bidan,dokter,fisioterapis', 'throttle:60,1'])->name('riwayat');
         Route::get('pasien', [Controllers\LookupController::class, 'pasien'])->middleware('role:pendaftaran,perawat,bidan,dokter,fisioterapis')->name('pasien');
+        Route::get('wilayah', [Controllers\LookupController::class, 'wilayah'])->middleware(['role:pendaftaran,perawat,bidan,dokter,fisioterapis', 'throttle:60,1'])->name('wilayah');
+        Route::post('ihs', [Controllers\LookupController::class, 'ihs'])->middleware(['role:pendaftaran,perawat,bidan,dokter,fisioterapis', 'throttle:20,1'])->name('ihs');
         Route::get('icd10', [Controllers\LookupController::class, 'icd10'])->name('icd10');
         Route::get('obat', [Controllers\LookupController::class, 'obat'])->name('obat');
         Route::get('tindakan', [Controllers\LookupController::class, 'tindakan'])->name('tindakan');
@@ -95,15 +98,21 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:pendaftaran,perawat,bidan,dokter,fisioterapis')->group(function () {
         Route::resource('pasien', Controllers\PasienController::class)->except('destroy');
         Route::get('pasien/{pasien}/kartu', [Controllers\PasienController::class, 'kartu'])->name('pasien.kartu');
+        Route::get('pasien/{pasien}/dokumen/{jenis}', [Controllers\PasienController::class, 'dokumen'])->where('jenis', 'ktp|kis|kk|foto')->name('pasien.dokumen');
         Route::post('pasien/{pasien}/alergi', [Controllers\PasienController::class, 'tambahAlergi'])->name('pasien.alergi.store');
         Route::delete('pasien/{pasien}/alergi/{alergi}', [Controllers\PasienController::class, 'hapusAlergi'])->name('pasien.alergi.destroy');
     });
     Route::middleware('role:pendaftaran')->group(function () {
         Route::get('pendaftaran', [Controllers\PendaftaranController::class, 'index'])->name('pendaftaran.index');
         Route::post('pendaftaran', [Controllers\PendaftaranController::class, 'store'])->name('pendaftaran.store');
+        Route::post('pendaftaran/panggil', [Controllers\PendaftaranController::class, 'panggilBerikutnya'])->name('pendaftaran.panggil');
+        Route::post('pendaftaran/panggil-ulang', [Controllers\PendaftaranController::class, 'panggilUlang'])->name('pendaftaran.panggil-ulang');
         Route::patch('pendaftaran/{kunjungan}/batal', [Controllers\PendaftaranController::class, 'batal'])->name('pendaftaran.batal');
         Route::post('pendaftaran/{kunjungan}/checkin', [Controllers\PendaftaranController::class, 'checkin'])->name('pendaftaran.checkin');
         Route::get('pendaftaran/{kunjungan}/tiket', [Controllers\PendaftaranController::class, 'tiket'])->name('pendaftaran.tiket');
+        Route::get('jadwal-dokter', [Controllers\JadwalDokterController::class, 'index'])->name('jadwal-dokter.index');
+        Route::post('jadwal-dokter', [Controllers\JadwalDokterController::class, 'store'])->name('jadwal-dokter.store');
+        Route::delete('jadwal-dokter/{jadwal}', [Controllers\JadwalDokterController::class, 'destroy'])->name('jadwal-dokter.destroy');
     });
 
     // Antrean
@@ -146,6 +155,14 @@ Route::middleware('auth')->group(function () {
         Route::patch('farmasi/{resep}/siapkan', [Controllers\FarmasiController::class, 'siapkan'])->name('farmasi.siapkan');
         Route::patch('farmasi/{resep}/serahkan', [Controllers\FarmasiController::class, 'serahkan'])->name('farmasi.serahkan');
         Route::get('farmasi/{resep}/etiket', [Controllers\FarmasiController::class, 'etiket'])->name('farmasi.etiket');
+    });
+    // Kasir apotek (POS): penjualan bebas ke pembeli umum
+    Route::middleware(['role:kasir,apoteker', 'layanan:pos'])->prefix('pos')->name('pos.')->group(function () {
+        Route::get('/', [Controllers\PosController::class, 'index'])->name('index');
+        Route::post('/', [Controllers\PosController::class, 'store'])->name('store');
+        Route::get('riwayat', [Controllers\PosController::class, 'riwayat'])->name('riwayat');
+        Route::get('{penjualan}/struk', [Controllers\PosController::class, 'struk'])->whereNumber('penjualan')->name('struk');
+        Route::post('{penjualan}/batal', [Controllers\PosController::class, 'batal'])->whereNumber('penjualan')->name('batal');
     });
     // Master obat & mutasi stok: apoteker + inventory/gudang
     Route::middleware('role:apoteker,inventory')->group(function () {
@@ -307,7 +324,7 @@ Route::middleware('auth')->group(function () {
             Route::post('{rawatInap}/lunasi', [Controllers\RawatInapController::class, 'lunasi'])->name('lunasi');
             Route::get('{rawatInap}/invoice', [Controllers\RawatInapController::class, 'invoice'])->name('invoice');
         });
-        Route::middleware('role:admin')->group(function () {
+        Route::middleware('role:admin_outlet')->group(function () {
             Route::get('ruang', [Controllers\RawatInapController::class, 'ruang'])->name('ruang');
             Route::post('ruang', [Controllers\RawatInapController::class, 'simpanRuang'])->name('ruang.store');
             Route::put('ruang/{ruang}', [Controllers\RawatInapController::class, 'simpanRuang'])->name('ruang.update');
@@ -371,6 +388,22 @@ Route::middleware('auth')->group(function () {
             });
         });
 
+        // Pesanan obat outlet klinik ke outlet apotek (disetujui manajemen pusat, dikirim lewat transfer stok)
+        Route::middleware('role:inventory,purchasing,apoteker,keuangan,manajer')->group(function () {
+            Route::get('pesanan', [Controllers\Erp\PesananInternalController::class, 'index'])->name('pesanan.index');
+            Route::get('pesanan/{pesanan}', [Controllers\Erp\PesananInternalController::class, 'show'])->whereNumber('pesanan')->name('pesanan.show');
+        });
+        Route::middleware('role:inventory,purchasing,apoteker')->group(function () {
+            Route::get('pesanan/baru', [Controllers\Erp\PesananInternalController::class, 'create'])->name('pesanan.create');
+            Route::post('pesanan', [Controllers\Erp\PesananInternalController::class, 'store'])->name('pesanan.store');
+        });
+        Route::post('pesanan/{pesanan}/batal', [Controllers\Erp\PesananInternalController::class, 'batal'])->middleware('role:inventory,purchasing,apoteker,manajer')->name('pesanan.batal');
+        Route::post('pesanan/{pesanan}/kirim', [Controllers\Erp\PesananInternalController::class, 'kirim'])->middleware('role:inventory,apoteker')->name('pesanan.kirim');
+        Route::middleware('role:manajer')->group(function () {
+            Route::post('pesanan/{pesanan}/setujui', [Controllers\Erp\PesananInternalController::class, 'setujui'])->name('pesanan.setujui');
+            Route::post('pesanan/{pesanan}/tolak', [Controllers\Erp\PesananInternalController::class, 'tolak'])->name('pesanan.tolak');
+        });
+
         // Purchasing: PR, PO, Retur Pembelian, Supplier
         Route::middleware('role:inventory,purchasing,apoteker,keuangan,manajer')->group(function () {
             Route::get('pr', [Controllers\Erp\PurchasingController::class, 'prIndex'])->name('pr.index');
@@ -421,12 +454,19 @@ Route::middleware('auth')->group(function () {
         Route::post('sinkron/tarik', [Controllers\SinkronStatusController::class, 'tarik'])->name('sinkron.tarik');
     });
 
-    // Admin: master data, pengguna, pengaturan
-    Route::middleware('role:admin')->group(function () {
+    // Admin pusat & Admin Outlet (PIC): data master milik outlet, petugas, dan setelan operasional outlet yang ditugaskan
+    Route::middleware('role:admin_outlet')->group(function () {
         Route::get('master/{entity}', [Controllers\MasterController::class, 'index'])->name('master.index');
         Route::post('master/{entity}', [Controllers\MasterController::class, 'store'])->name('master.store');
         Route::put('master/{entity}/{id}', [Controllers\MasterController::class, 'update'])->name('master.update');
         Route::delete('master/{entity}/{id}', [Controllers\MasterController::class, 'destroy'])->name('master.destroy');
+        Route::resource('pengguna', Controllers\UserController::class)->except('show')->parameters(['pengguna' => 'user']);
+        Route::get('pengaturan', [Controllers\SettingController::class, 'edit'])->name('pengaturan');
+        Route::resource('outlet', Controllers\OutletController::class)->only(['edit', 'update']);
+    });
+
+    // Admin pusat: master organisasi (tarif, penjamin, fee), organisasi & daftar outlet
+    Route::middleware('role:admin')->group(function () {
         Route::get('penunjang/parameter/{tindakan}', [Controllers\PenunjangMasterController::class, 'parameter'])->name('penunjang.parameter');
         Route::put('penunjang/parameter/{tindakan}', [Controllers\PenunjangMasterController::class, 'simpanParameter'])->name('penunjang.parameter.simpan');
         Route::get('penjamin/{penjamin}/tarif', [Controllers\KelompokTarifController::class, 'penjamin'])->name('penjamin.tarif');
@@ -435,12 +475,9 @@ Route::middleware('auth')->group(function () {
         Route::get('dokter/{dokter}/fee', [Controllers\FeeDokterController::class, 'index'])->name('fee-dokter.index');
         Route::put('dokter/{dokter}/fee', [Controllers\FeeDokterController::class, 'simpan'])->name('fee-dokter.simpan');
 
-        Route::resource('pengguna', Controllers\UserController::class)->except('show')->parameters(['pengguna' => 'user']);
-        Route::get('pengaturan', [Controllers\SettingController::class, 'edit'])->name('pengaturan');
-
         // Organisasi → outlet → setelan per outlet
         Route::get('organisasi', [Controllers\OrganisasiController::class, 'edit'])->name('organisasi');
         Route::put('organisasi', [Controllers\OrganisasiController::class, 'update']);
-        Route::resource('outlet', Controllers\OutletController::class)->except(['show', 'destroy']);
+        Route::resource('outlet', Controllers\OutletController::class)->only(['index', 'create', 'store']);
     });
 });

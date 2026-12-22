@@ -60,6 +60,13 @@ class AppServiceProvider extends ServiceProvider
         // Halaman booking online publik: batasi pengiriman form per IP agar tidak dipakai menebak data pasien / membanjiri kuota
         RateLimiter::for('booking-kirim', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
 
+        // API sinkron hibrid: jatah terpisah untuk kirim / tarik / pulih, dihitung per koneksi outlet (token) agar
+        // penarikan master atau pemulihan yang banyak halamannya tidak menghabiskan jatah pengiriman antrean
+        foreach (['sinkron-kirim' => 120, 'sinkron-tarik' => 600, 'sinkron-pulih' => 1200] as $nama => $perMenit) {
+            RateLimiter::for($nama, fn (Request $request) => Limit::perMinute($perMenit)
+                ->by($request->bearerToken() ? hash('sha256', $request->bearerToken()) : $request->ip()));
+        }
+
         // Jejak audit: semua perubahan model & peristiwa login dicatat (lihat App\Services\Audit)
         foreach (['created' => 'dibuat', 'updated' => 'diubah', 'deleted' => 'dihapus'] as $event => $aksi) {
             Event::listen("eloquent.$event: *", function (string $nama, array $data) use ($aksi): void {

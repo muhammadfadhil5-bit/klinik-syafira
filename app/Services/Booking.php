@@ -39,14 +39,15 @@ class Booking
 
         return DB::transaction(function () use ($data, $tanggal, $sumber): Kunjungan {
             // Urutan kunci sama dengan loket & WS Mobile JKN (dokter → pasien)
-            $dokter = Dokter::whereKey($data['dokter_id'])->lockForUpdate()->firstOrFail();
+            $dokter = self::dokterBertugas(Dokter::findOrFail($data['dokter_id']), $tanggal);
+            $dokter = Dokter::whereKey($dokter->id)->lockForUpdate()->firstOrFail();
             Pasien::whereKey($data['pasien_id'])->lockForUpdate()->firstOrFail();
 
             if ((int) $dokter->poli_id !== (int) $data['poli_id']) {
                 throw ValidationException::withMessages(['dokter_id' => 'Dokter tidak bertugas di poli yang dipilih.']);
             }
             self::pastikanPoliBolehDipakai($data['poli_id'], $data['penjamin_id']);
-            if ($tanggal->isToday() && preg_match('/-(\d{2}:\d{2})$/', (string) $dokter->jam_praktek, $m) && now()->format('H:i') >= $m[1]) {
+            if ($tanggal->isToday() && preg_match('/-(\d{2}:\d{2})$/', (string) $dokter->jamPraktekPada($tanggal), $m) && now()->format('H:i') >= $m[1]) {
                 throw ValidationException::withMessages(['tanggal' => 'Jam praktek dokter hari ini sudah berakhir.']);
             }
 
@@ -64,7 +65,7 @@ class Booking
             $kunjungan = Kunjungan::daftarkan([
                 'pasien_id' => $data['pasien_id'], 'poli_id' => $data['poli_id'], 'dokter_id' => $dokter->id,
                 'penjamin_id' => $data['penjamin_id'], 'keluhan' => $data['keluhan'] ?? null,
-                'sumber' => $sumber, 'jam_praktek' => $dokter->jam_praktek,
+                'sumber' => $sumber, 'jam_praktek' => $dokter->jamPraktekPada($tanggal),
             ], $tanggal);
             $kunjungan->update(['status' => 'booking', 'kode_booking' => Kunjungan::kodeBookingBaru()]);
 
@@ -72,9 +73,31 @@ class Booking
         });
     }
 
-    /** Sisa kuota dokter pada tanggal tertentu. */
+    /**
+     * Dokter yang benar-benar bertugas pada tanggal tersebut: dokter yang dipilih, atau dokter penggantinya
+     * bila dokter yang dipilih tidak hadir. Tanpa pengganti, pendaftaran ditolak.
+     */
+    public static function dokterBertugas(Dokter $dokter, Carbon $tanggal): Dokter
+    {
+        if ($dokter->hadirPada($tanggal)) {
+            return $dokter;
+        }
+        $pengganti = $dokter->penggantiPada($tanggal);
+        if (! $pengganti) {
+            $khusus = $dokter->jadwalKhususPada($tanggal);
+            throw ValidationException::withMessages(['dokter_id' => "{$dokter->nama} tidak praktik pada {$tanggal->translatedFormat('d M Y')}"
+                .($khusus?->keterangan ? " ({$khusus->keterangan})" : '').'. Pilih dokter lain.']);
+        }
+
+        return $pengganti;
+    }
+
+    /** Sisa kuota dokter pada tanggal tertentu (0 bila dokter tidak hadir). */
     public static function sisaKuota(Dokter $dokter, Carbon $tanggal): int
     {
+        if (! $dokter->hadirPada($tanggal)) {
+            return 0;
+        }
         $terisi = Kunjungan::where('dokter_id', $dokter->id)->whereDate('tanggal', $tanggal)->where('status', '!=', 'batal')->count();
 
         return max(0, (int) $dokter->kuota_harian - $terisi);

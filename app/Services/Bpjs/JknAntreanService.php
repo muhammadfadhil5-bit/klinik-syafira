@@ -40,7 +40,8 @@ class JknAntreanService
         }
 
         $dokters = Dokter::with('poli')->active()
-            ->whereHas('poli', fn ($q) => $q->active()->where('kd_poli_bpjs', $kodepoli))->orderBy('nama')->get();
+            ->whereHas('poli', fn ($q) => $q->active()->where('kd_poli_bpjs', $kodepoli))->orderBy('nama')->get()
+            ->filter(fn (Dokter $d) => $d->hadirPada($tgl));
         if ($dokters->isEmpty()) {
             return self::fail('Poli tidak ditemukan atau tidak memiliki jadwal dokter.');
         }
@@ -51,12 +52,12 @@ class JknAntreanService
             return [
                 'namapoli' => $d->poli->nama,
                 'totalantrean' => (clone $base)->count(),
-                'sisaantrean' => (clone $base)->where('status', 'menunggu')->count(),
+                'sisaantrean' => (clone $base)->whereIn('status', ['booking', 'menunggu'])->count(),
                 'antreanpanggil' => $this->sedangDipanggil($d->poli_id, $tgl),
                 'keterangan' => '',
                 'kodedokter' => self::kodeDokter($d),
                 'namadokter' => $d->nama,
-                'jampraktek' => (string) $d->jam_praktek,
+                'jampraktek' => (string) $d->jamPraktekPada($tgl),
             ];
         })->values()->all());
     }
@@ -92,7 +93,12 @@ class JknAntreanService
         if (! $dokter || ! $dokter->poli?->is_active || $dokter->poli->eksekutif || $dokter->poli->igd || $dokter->poli->vk || $dokter->poli->fisio || $dokter->poli->mcu || $dokter->poli->ambulans || $dokter->poli->kd_poli_bpjs !== (string) $in['kodepoli']) {
             return self::fail('Jadwal dokter tidak ditemukan pada poli tersebut.');
         }
-        if ($tgl->isToday() && preg_match('/-(\d{2}:\d{2})$/', (string) $dokter->jam_praktek, $m) && now()->format('H:i') >= $m[1]) {
+        if (! $dokter->hadirPada($tgl)) {
+            $pengganti = $dokter->penggantiPada($tgl);
+
+            return self::fail('Dokter tidak praktik pada tanggal tersebut.'.($pengganti ? ' Silakan pilih '.$pengganti->nama.'.' : ''));
+        }
+        if ($tgl->isToday() && preg_match('/-(\d{2}:\d{2})$/', (string) $dokter->jamPraktekPada($tgl), $m) && now()->format('H:i') >= $m[1]) {
             return self::fail('Jam praktek dokter hari ini sudah berakhir.');
         }
 
@@ -131,7 +137,9 @@ class JknAntreanService
                 return Kunjungan::daftarkan([
                     'pasien_id' => $pasien->id, 'poli_id' => $dokter->poli_id, 'dokter_id' => $dokter->id,
                     'penjamin_id' => $penjamin->id, 'keluhan' => $in['keluhan'] ?? null,
-                    'sumber' => 'mobile_jkn', 'jam_praktek' => $in['jampraktek'] ?? $dokter->jam_praktek,
+                    'sumber' => 'mobile_jkn', 'jam_praktek' => $in['jampraktek'] ?? $dokter->jamPraktekPada($tgl),
+                    // Seperti booking lain: wajib check-in di Pendaftaran dulu sebelum masuk antrean poli (spec Kepesertaan D14)
+                    'status' => 'booking', 'kode_booking' => Kunjungan::kodeBookingBaru(),
                     'bpjs_status' => 'belum', 'bpjs_antrean' => 'terkirim',
                 ], $tgl);
             });
@@ -167,9 +175,9 @@ class JknAntreanService
         return self::ok([
             'nomorantrean' => $k->kode_antrian,
             'namapoli' => $k->poli->nama,
-            'sisaantrean' => $k->status === 'menunggu' ? $this->sisaSebelum($k) : 0,
+            'sisaantrean' => in_array($k->status, ['booking', 'menunggu'], true) ? $this->sisaSebelum($k) : 0,
             'antreanpanggil' => $this->sedangDipanggil($k->poli_id, $tgl),
-            'keterangan' => $k->status === 'menunggu' ? self::KETERANGAN : 'Status antrean: '.$k->statusLabel(),
+            'keterangan' => in_array($k->status, ['booking', 'menunggu'], true) ? self::KETERANGAN : 'Status antrean: '.$k->statusLabel(),
         ]);
     }
 
@@ -193,7 +201,7 @@ class JknAntreanService
         if (! $k) {
             return self::fail('Antrean tidak ditemukan atau sudah dibatalkan.');
         }
-        if (! in_array($k->status, ['menunggu', 'dipanggil'], true)) {
+        if (! in_array($k->status, ['booking', 'menunggu', 'dipanggil'], true)) {
             return self::fail('Pasien sudah dilayani, antrean tidak dapat dibatalkan.');
         }
 
@@ -241,7 +249,7 @@ class JknAntreanService
         $p = DB::transaction(fn () => Pasien::create([
             'no_rm' => Pasien::nextNoRm(), 'nik' => $in['nik'], 'nama' => mb_convert_case($in['nama'], MB_CASE_TITLE),
             'jenis_kelamin' => $in['jeniskelamin'], 'tanggal_lahir' => $lahir, 'telepon' => $in['nohp'] ?? null,
-            'alamat' => $alamat ?: null, 'penjamin_id' => $penjamin->id, 'no_kartu' => $in['nomorkartu'],
+            'alamat' => $alamat ?: null, 'penjamin_id' => $penjamin->id, 'no_kartu' => $in['nomorkartu'], 'sumber_data' => 'mobile_jkn',
         ]));
 
         return self::ok(['norm' => $p->no_rm], 'Harap datang ke loket pendaftaran untuk melengkapi data rekam medis.');
@@ -263,7 +271,7 @@ class JknAntreanService
     private function sisaSebelum(Kunjungan $k): int
     {
         return Kunjungan::where('poli_id', $k->poli_id)->whereDate('tanggal', $k->tanggal)
-            ->where('status', 'menunggu')->where('no_antrian', '<', $k->no_antrian)->count();
+            ->whereIn('status', ['booking', 'menunggu'])->where('no_antrian', '<', $k->no_antrian)->count();
     }
 
     private function sedangDipanggil(int $poliId, Carbon $tgl): string
