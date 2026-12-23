@@ -223,6 +223,7 @@ class Peta3D {
     // Pengolahan warna sama dengan render Blender (AgX); bahan hasil panggang mematikannya sendiri.
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1;
+    this.siapkanMsaa(penuh);
     canvas.addEventListener("webglcontextlost", this.kontekHilang);
     canvas.addEventListener("click", this.klik);
     this.bangunGedung();
@@ -236,6 +237,10 @@ class Peta3D {
      }
   canvas;
   kualitas;
+  /** Target gambar MSAA 8x di desktop; null = langsung ke kanvas (MSAA 4x bawaan). */
+  sasaranMsaa = null;
+  adeganSalin = null;
+  kameraSalin = null;
   /** Nama pada label di atas kepala pemandu; kosong = tanpa label. Diisi pemanggil sebelum model dimuat. */
   namaPemandu = "";
   /** Mobil dan motor yang berjalan di jalan depan gedung. */
@@ -497,6 +502,7 @@ class Peta3D {
       }
     });
     this.scene.environment?.dispose();
+    this.sasaranMsaa?.dispose();
     this.renderer.dispose();
   }
   // ------------------------------------------------------------------ gedung dan perabot
@@ -1101,7 +1107,7 @@ class Peta3D {
           }
           if (m.material.name === "daun_kartu") {
             // Kartu daun: potong lewat alpha gambar, dua sisi; tepi dihaluskan oleh MSAA
-            Object.assign(m.material, { alphaTest: 0.5, transparent: false, depthWrite: true, side: THREE.DoubleSide, alphaToCoverage: this.kualitas === "penuh" });
+            Object.assign(m.material, { alphaTest: 0.5, transparent: false, depthWrite: true, side: THREE.DoubleSide, alphaToCoverage: false });
             m.material.color.setScalar(1.5);
             m.material.emissive.set(0xffffff);
             m.material.emissiveMap = m.material.map;
@@ -1209,7 +1215,7 @@ class Peta3D {
       this.gerakkan(k, jalan, berhenti, dt);
     }
     this.gerakkanPintu(dt);
-    this.renderer.render(this.scene, this.kamera);
+    this.gambar();
   };
   /** Cari daun pintu geser di model: tiap pasangan kiri/kanan bergeser menjauhi tengahnya sejauh lebar daunnya. */
   siapkanPintu(model) {
@@ -1285,6 +1291,58 @@ class Peta3D {
     if (kanan) kanan.rotation.x = -ayun;
     k.badan.position.y = jalan ? Math.abs(Math.sin(k.fase)) * 0.04 : 0;
   }
+  /**
+   * Kanvas bawaan hanya MSAA 4x, sedangkan tepi kontras tinggi yang bergoyang tampak merayap.
+   * Di desktop adegan digambar ke target 8x lalu disalin ke kanvas. Penanda isXRRenderTarget membuat
+   * three.js tetap memakai AgX dan menyandikan sRGB seperti ke kanvas, jadi warna tidak berubah.
+   * Format RGBA8 dipaksa agar buffer 8x dan hasil resolve-nya sama formatnya (tanpa itu resolve gagal).
+   */
+  siapkanMsaa(penuh) {
+    const gl = this.renderer.getContext();
+    const sampel = Math.min(8, gl.getParameter(gl.MAX_SAMPLES));
+    if (!penuh || sampel < 8) return;
+    const target = new THREE.WebGLRenderTarget(1, 1, { samples: sampel, type: THREE.UnsignedByteType, depthBuffer: true });
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+    target.texture.internalFormat = "RGBA8";
+    target.texture.minFilter = THREE.LinearFilter;
+    target.texture.magFilter = THREE.LinearFilter;
+    target.isXRRenderTarget = true;
+    const bahan = new THREE.ShaderMaterial({
+      uniforms: { tPeta: { value: target.texture } },
+      vertexShader: "varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: "uniform sampler2D tPeta; varying vec2 vUv; void main() { gl_FragColor = texture2D(tPeta, vUv); }",
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false
+    });
+    const segitiga = new THREE.BufferGeometry();
+    segitiga.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const layar = new THREE.Mesh(segitiga, bahan);
+    layar.frustumCulled = false;
+    this.adeganSalin = new THREE.Scene();
+    this.adeganSalin.add(layar);
+    this.kameraSalin = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.sasaranMsaa = target;
+  }
+  /** Samakan ukuran target MSAA dengan kanvas; resolusinya dibatasi 1,5x agar memori tetap wajar. */
+  ukurSasaran() {
+    if (!this.sasaranMsaa) return;
+    const rasio = Math.min(this.renderer.getPixelRatio(), 1.5);
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    this.sasaranMsaa.setSize(Math.max(1, Math.round(w * rasio)), Math.max(1, Math.round(h * rasio)));
+  }
+  /** Gambar adegan: lewat target MSAA 8x bila ada, lalu salin ke kanvas. */
+  gambar() {
+    const target = this.sasaranMsaa;
+    if (!target) {
+      this.renderer.render(this.scene, this.kamera);
+      return;
+    }
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.scene, this.kamera);
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.adeganSalin, this.kameraSalin);
+  }
   ukurUlang() {
     const { clientWidth: w, clientHeight: h } = this.canvas;
     if (!w || !h) return;
@@ -1293,7 +1351,8 @@ class Peta3D {
     this.kamera.fov = w / h < 1 ? 44 : 30;
     this.kamera.updateProjectionMatrix();
     this.fokus(this.fokusRuang, this.geserTeks);
-    if (!this.aktif) this.renderer.render(this.scene, this.kamera);
+    this.ukurSasaran();
+    if (!this.aktif) this.gambar();
   }
   klik = (e) => {
     const kotak = this.canvas.getBoundingClientRect();
