@@ -11,8 +11,8 @@
     <script type="application/json" data-landing>@json($dataJs)</script>
 
     <div class="order-1 relative h-[50svh] min-h-[300px] mt-[4.5rem] lg:mt-0 lg:absolute lg:inset-0 lg:h-auto {{ $isPharmacy ? 'hidden' : '' }}" data-hero-3d>
-        <img src="{{ asset('3d/klinik-poster.jpg') }}" alt="" aria-hidden="true" fetchpriority="high" decoding="async" data-poster
-             class="absolute inset-0 size-full object-cover object-[78%_50%] lg:object-contain lg:object-center transition-opacity duration-700">
+        <img src="{{ asset('3d/klinik-poster.jpg') }}" alt="" aria-hidden="true" decoding="async" data-poster
+             class="absolute inset-0 size-full object-cover object-[78%_50%] lg:object-contain lg:object-center transition-opacity duration-700 opacity-0">
                 <canvas data-kanvas class="absolute inset-0 size-full transition-opacity duration-700 opacity-0" aria-hidden="true"></canvas>
         <ol class="sr-only" aria-label="Langkah alur pelayanan">
             <li>Datang</li><li>Pendaftaran</li><li>Dokter</li><li>Laboratorium</li><li>Kasir &amp; farmasi</li>

@@ -3,26 +3,19 @@
 // Awalan berkas publik; ikut subfolder bila aplikasi dipasang mis. di /klinik (ASSET_URL saat build)
 const ASET = import.meta.env.BASE_URL.replace(/build\/$/, '');
 import * as THREE from "three";
-import { DALAM, JALAN_DATANG, LEBAR, LORONG_Z, PINTU_KELUAR, PINTU_MASUK, RUANG, WARNA_POLI, depanPintu } from "./alur.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { DALAM, JALAN_DATANG, JALAN_KURSI_B, LEBAR, LORONG_Z, PINTU_KELUAR, PINTU_MASUK, RUANG, WARNA_POLI, depanPintu } from "./alur.js";
 const JARAK_BUKA_PINTU = 2.2;
 const LAJU_PINTU = 5;
-const KURSI_PASIEN = {
-  triage: { u: 1, v: 2.47, hadap: Math.PI },
-  // kursi di depan meja perawat
-  dokter: { u: 1.7, v: 2.47, hadap: Math.PI },
-  // kursi di depan meja dokter
-  lab: { u: 5.2, v: 2.05, hadap: -Math.PI / 2 }
-  // kursi ambil darah, menghadap analis
-};
 const BERHENTI = { loket: 5, kasir: 2.2, farmasi: 2.5 };
 const KECEPATAN = 2.2;
 const MAKS_KARAKTER = { penuh: 60, ringan: 24 };
 const SKALA_ORANG = 1;
 const SKALA_BONEKA = 1.5;
 const ORANYE = 0x006b61;
-const LUAR_JAUH = { pandang: { x: -2, z: 4, y: 3 }, kamera: { x: -25.6, z: 54.5, y: 53.2 }, geserSempit: 16 };
-const LUAR_DEKAT = { pandang: { x: -4, z: 8, y: 1.5 }, kamera: { x: -16.1, z: 20.1, y: 7.1 }, geserSempit: 7 };
-const LUAR_DEPAN = { pandang: { x: 19, z: 6, y: 0.5 }, kamera: { x: 43, z: 36.7, y: 16.2 }, geserSempit: -3 };
+const LUAR_JAUH = { pandang: { x: 10.25, z: 10.25, y: 2.8 }, kamera: { x: -10.25, z: 41.75, y: 9 }, geserSempit: 5 };
+const LUAR_DEKAT = { pandang: { x: 6.55, z: 12.95, y: 1 }, kamera: { x: -3.75, z: 21.75, y: 4.6 }, geserSempit: 2 };
+const LUAR_DEPAN = { pandang: { x: 9, z: 12, y: 3 }, kamera: { x: 9, z: 45, y: 14 }, geserSempit: -1 };
 const JARAK_DEKAT_PINTU = 3.5;
 /** Warna bahan model yang diganti ke palet brand Syafira (nama bahan di klinik.glb). */
 const WARNA_BAHAN = {
@@ -31,19 +24,11 @@ const WARNA_BAHAN = {
   peach: "#8fd0c4", mint: "#c4e9e1", teal: "#008777", garis_hijau: "#00a58f", kursi: "#2f9d8c", kursi_pasien: "#57b5a6", sofa: "#86cabd",
   lantai: "#e9f5f2", lantai_dokter: "#e9f5f2", lantai_kasir: "#e9f5f2", lantai_keluar: "#e9f5f2", lantai_lab: "#e9f5f2", lantai_triage: "#e9f5f2", lantai_tunggu: "#e9f5f2",
 };
-/** Posisi x (dunia) bekas sekat antara ruang pendaftaran dan bekas ruang triage (x 6 pada denah). */
-const X_SEKAT_TRIAGE = 6 - LEBAR / 2;
-/** Posisi x (dunia) pintu bekas ruang triage yang kini ditutup tembok (x 8 pada denah). */
-const X_PINTU_TRIAGE = 8 - LEBAR / 2;
-/** Jarak meja loket beserta petugasnya digeser ke bekas ruang triage. */
-const GESER_LOKET = 5.8;
-const BAHAN_ORANG = /^(jas|kemeja|kulit|rambut|celana|baju|hijab|sepatu|seragam)/;
-/** Orang di ruang keluarga dengan posisi x (dunia) di bawah nilai ini duduk di kursi samping, bukan di sofa. */
-const BATAS_KURSI_SAMPING = 13;
 /** Bagian gedung yang memuat tulisan nama klinik berupa huruf 3D (bahan teks_gelap); diganti papan nama baru. */
-const BAGIAN_PAPAN_NAMA = ["gedung_menara", "luar_kanopi"];
+const BAGIAN_PAPAN_NAMA = [];
 const KAMERA_RUANG = { naik: 15.5, mundur: 12, geser: -4 };
-const KAMERA_PULANG = { x: 30, z: 4.5 };
+const KAMERA_PULANG = { posisi: { x: 6, z: 20, y: 10 }, pandang: { x: 11.5, z: 8.5, y: 0.5 } };
+const ARAH_BAWAH = new THREE.Vector3(0, -1, 0);
 const ke3d = (p, y = 0) => new THREE.Vector3(p.x - LEBAR / 2, y, p.z - DALAM / 2);
 const atas = (r) => r.z < LORONG_Z;
 const titik = (r, u, v) => ({ x: r.x + u, z: atas(r) ? r.z + r.d - v : r.z + v });
@@ -62,8 +47,7 @@ function salinTitik(geometri, titik) {
   }
   return hasil;
 }
-/** Bekas ruang triage sudah menyatu dengan ruang pendaftaran, jadi lantainya ikut tersorot bersama. */
-const termasukFokus = (id, fokus) => id === fokus || id === "triage" && fokus === "tunggu";
+const termasukFokus = (id, fokus) => id === fokus;
 class Peta3D {
   constructor(canvas, kualitas, saatPilih, saatGagal, saatKabar = () => {
   }) {
@@ -76,8 +60,11 @@ class Peta3D {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: penuh, alpha: true, powerPreference: penuh ? "high-performance" : "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, penuh ? 2 : 1.25));
     this.renderer.shadowMap.enabled = penuh;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.VSMShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // Pengolahan warna sama dengan render Blender (AgX); bahan hasil panggang mematikannya sendiri.
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1;
     canvas.addEventListener("webglcontextlost", this.kontekHilang);
     canvas.addEventListener("click", this.klik);
     this.bangunGedung();
@@ -110,6 +97,8 @@ class Peta3D {
   dekor = new THREE.Group();
   karakter = /* @__PURE__ */ new Map();
   lantai = [];
+  /** Permukaan tempat orang berjalan (mesh pijak_* di klinik.glb, tak terlihat), untuk menentukan tinggi pijakan. */
+  pijak = [];
   // Atap dan fasad depan dari klinik.glb (objek "luar_*"): tampil saat melihat gedung dari luar,
   // memudar saat kamera masuk ke ruangan supaya isi ruangan terlihat.
   luar = [];
@@ -154,17 +143,13 @@ class Peta3D {
     const r = RUANG.find((x) => x.id === ruangId);
     if (!r) {
       this.kameraLuar();
+    } else if (r.kamera) {
+      this.pasangKamera(r.kamera);
     } else {
-      const tengah = ke3d({ x: r.fokusX ?? r.x + r.w / 2, z: r.z + r.d / 2 });
+      const tengah = ke3d({ x: r.x + r.w / 2, z: r.z + r.d / 2 });
       this.pandangTujuan.copy(tengah);
-      this.posTujuan.copy(tengah).add(new THREE.Vector3(0, KAMERA_RUANG.naik, atas(r) ? KAMERA_RUANG.mundur : -KAMERA_RUANG.mundur).multiplyScalar(r.jarak ?? 1));
-    }
-    if (geserTeks && r) {
-      const maju = this.pandangTujuan.clone().sub(this.posTujuan).normalize();
-      const kanan = maju.cross(new THREE.Vector3(0, 1, 0)).normalize();
-      const geser = kanan.multiplyScalar(KAMERA_RUANG.geser);
-      this.posTujuan.add(geser);
-      this.pandangTujuan.add(geser);
+      this.posTujuan.copy(tengah).add(new THREE.Vector3(0, KAMERA_RUANG.naik, atas(r) ? KAMERA_RUANG.mundur : -KAMERA_RUANG.mundur));
+      if (geserTeks) this.geserKamera();
     }
     if (!this.kameraDitempatkan) {
       this.kameraDitempatkan = true;
@@ -176,6 +161,24 @@ class Peta3D {
       bahan.emissive?.setHex(termasukFokus(m.userData["ruangId"], ruangId) ? 2758150 : 0);
     }
     for (const [id, p] of this.papan) p.sprite.visible = id === ruangId;
+  }
+  /**
+   * Tempatkan kamera dari data denah: posisi dan titik pandang (x, z, tinggi).
+   * Di jendela yang lebih sempit dari 16:9, kamera dimundurkan supaya lebar ruangan tetap terlihat.
+   */
+  pasangKamera(kamera) {
+    this.pandangTujuan.copy(ke3d(kamera.pandang, kamera.pandang.y));
+    this.posTujuan.copy(ke3d(kamera.posisi, kamera.posisi.y));
+    const mundur = Math.max(1, 16 / 9 / this.kamera.aspect);
+    if (mundur > 1) this.posTujuan.sub(this.pandangTujuan).multiplyScalar(mundur).add(this.pandangTujuan);
+  }
+  /** Di layar lebar, isi scene digeser sedikit ke samping supaya tidak tertutup teks. */
+  geserKamera() {
+    const maju = this.pandangTujuan.clone().sub(this.posTujuan).normalize();
+    const kanan = maju.cross(new THREE.Vector3(0, 1, 0)).normalize();
+    const geser = kanan.multiplyScalar(KAMERA_RUANG.geser);
+    this.posTujuan.add(geser);
+    this.pandangTujuan.add(geser);
   }
   /**
    * Kamera langkah Datang: jauh dulu, mendekat ke pintu masuk saat pasien contoh sudah dekat pintu.
@@ -201,7 +204,7 @@ class Peta3D {
     const tampil = daftar.filter((p, i) => p.milik || p.pemandu || p.ruang.id !== "dokter" && i < maks);
     const ada = new Set(tampil.map((p) => p.kunci));
     for (const p of tampil) {
-      const tujuan = ke3d(p.slot);
+      const tujuan = this.dipijak(ke3d(p.slot));
       let k = this.karakter.get(p.kunci);
       const warna = p.milik ? "#00524a" : p.pemandu ? "#006b61" : WARNA_POLI[p.urutanPoli % WARNA_POLI.length];
       if (!k) {
@@ -211,13 +214,12 @@ class Peta3D {
         // Hanya pemandu yang berjalan datang dari jalan. Pasien antrean langsung berada di ruangannya, sebab
         // semuanya berangkat dari satu titik akan tampak sebagai satu orang yang lalu pecah jadi banyak.
         if (k.pemandu) {
-          const pintu = ke3d(PINTU_MASUK);
-          k.grup.position.copy(ke3d(JALAN_DATANG[0]));
+          const pintu = this.dipijak(ke3d(PINTU_MASUK));
+          k.grup.position.copy(this.dipijak(ke3d(JALAN_DATANG[0])));
           k.jalur = [
-            ...JALAN_DATANG.slice(1).map((t) => ke3d(t)),
+            ...JALAN_DATANG.slice(1).map((t) => this.dipijak(ke3d(t))),
             pintu,
-            ke3d({ x: PINTU_MASUK.x, z: LORONG_Z }),
-            ...this.masukRuang(p.ruang, p.slot, k)
+            ...this.masukRuang(p.ruang, p.slot, k, true)
           ];
           this.tandai(k, pintu, { kabar: "masuk" });
         } else {
@@ -230,10 +232,12 @@ class Peta3D {
         k.dudukDiKursi = false;
         k.hadapDiam = void 0;
         k.jalur = [...lorong, ...this.masukRuang(p.ruang, p.slot, k)];
+        k.slotKini = p.slot;
       } else if (!k.jalur.length && !k.ruteKhusus && k.grup.position.distanceTo(tujuan) > 0.05) {
         k.jalur = [tujuan];
       }
       k.ruangId = p.ruang.id;
+      k.slotKini = p.slot;
       if (k.milik !== p.milik || k.warna !== warna) this.ubahTampilan(k, warna, p.milik);
     }
     for (const [kunci, k] of this.karakter) {
@@ -241,74 +245,60 @@ class Peta3D {
       k.hilang = true;
       if (k.diLuar) continue;
       k.diamSampai = void 0;
-      k.jalur = [...this.keLorong(k), ke3d({ x: PINTU_KELUAR.x, z: LORONG_Z }), ke3d(PINTU_KELUAR)];
+      k.jalur = [...this.keLorong(k), this.dipijak(ke3d({ x: PINTU_KELUAR.x, z: LORONG_Z })), this.dipijak(ke3d(PINTU_KELUAR))];
     }
-  }
-  // Jarak "di depan" kursi (ke arah loket), tempat berjalan menyamping di antara baris kursi ruang tunggu.
-  // Ruangan lain tidak berkursi, jadi pasien langsung menyamping di garis tempatnya berdiri.
-  static depan(r) {
-    return r.id === "tunggu" ? atas(r) ? -0.5 : 0.5 : 0;
   }
   tandai(k, titikRute, acara) {
     (k.acara ??= /* @__PURE__ */ new Map()).set(titikRute, acara);
   }
+  /** Naikkan titik ke permukaan pijakan (mesh pijak_*) tepat di bawahnya; tanpa pijakan, y = 0. */
+  dipijak(v) {
+    if (!this.pijak.length) return v;
+    this.raycaster.set(new THREE.Vector3(v.x, 5, v.z), ARAH_BAWAH);
+    const kena = this.raycaster.intersectObjects(this.pijak, false)[0];
+    v.y = kena ? kena.point.y : 0;
+    return v;
+  }
   /**
-   * Masuk lurus lewat pintu ruangan, menyamping di depan barisnya, lalu ke posisinya (tidak menembus kursi).
+   * Rute masuk ke ruang: dari lorong lewat pintunya, titik antara tiap slot, lalu ke slotnya (tidak menembus kursi).
+   * dariLuar: baru datang dari pintu masuk gedung, lewat lobi langsung ke tujuan (tanpa lorong bila tujuannya ruang tunggu).
    * Pemandu punya rute cerita sendiri di dua ruangan:
    * - Pendaftaran: berhenti dulu di loket (mendaftar), baru duduk di kursinya.
-   * - Farmasi & kasir: ambil obat di farmasi, bayar di kasir, lalu pulang lewat pintu keluar dan menjauh dari gedung.
+   * - Farmasi & kasir: bayar di kasir, ambil obat di farmasi, lalu pulang lewat pintu keluar dan menjauh dari gedung.
    */
-  masukRuang(r, slot, k) {
-    const pintu = depanPintu(r);
-    if (k) k.ruteKhusus = !!k.pemandu && (r.id === "tunggu" || r.id === "kasir" || !!KURSI_PASIEN[r.id]);
+  masukRuang(r, slot, k, dariLuar = false) {
+    const tunggu = RUANG.find((x) => x.id === "tunggu");
+    const titikRute = [];
+    if (dariLuar) {
+      titikRute.push({ x: PINTU_MASUK.x, z: JALAN_KURSI_B });
+      if (r.id !== "tunggu") titikRute.push(...tunggu.masuk.slice().reverse());
+    }
+    if (!(dariLuar && r.id === "tunggu")) titikRute.push(...r.masuk);
+    if (k) {
+      k.ruteKhusus = !!k.pemandu && (r.id === "tunggu" || r.id === "kasir" || !!slot.duduk);
+      k.dudukDiKursi = !!slot.duduk;
+      k.hadapDiam = slot.hadap;
+    }
+    const rute = titikRute.map((t) => ke3d(t));
     if (k?.pemandu && r.id === "tunggu") {
-      const meja = titik(r, 3.2 + GESER_LOKET, 2.35);
-      const loket = ke3d(meja);
-      const depan2 = slot.z + Peta3D.depan(r);
-      this.tandai(k, loket, { berhenti: BERHENTI.loket });
-      return [
-        ke3d(pintu),
-        ke3d({ x: pintu.x, z: meja.z }),
-        loket,
-        ke3d({ x: pintu.x, z: meja.z }),
-        ke3d({ x: pintu.x, z: depan2 }),
-        ke3d({ x: slot.x, z: depan2 }),
-        ke3d(slot)
-      ];
-    }
-    const kursi = KURSI_PASIEN[r.id];
-    if (k?.pemandu && kursi) {
-      const duduk = titik(r, kursi.u, kursi.v);
-      k.dudukDiKursi = true;
-      k.hadapDiam = kursi.hadap;
-      return [ke3d(pintu), ke3d({ x: pintu.x, z: duduk.z }), ke3d(duduk)];
-    }
-    if (k?.pemandu && r.id === "kasir") {
-      const kasir = ke3d(titik(r, 4.95, 2));
-      const farmasi = ke3d(titik(r, 1.85, 2));
-      const tengah = ke3d({ x: pintu.x, z: kasir.z + DALAM / 2 });
-      const keluarRuangan = tengah.clone();
+      const loket = ke3d(r.loket);
+      this.tandai(k, loket, { berhenti: BERHENTI.loket, hadap: r.loket.hadap });
+      rute.push(loket);
+    } else if (k?.pemandu && r.id === "kasir") {
+      const kasir = ke3d(r.kasir);
+      const farmasi = ke3d(r.farmasi);
+      const keluarRuangan = ke3d({ x: r.farmasi.x, z: LORONG_Z });
       const pintuKeluar = ke3d(PINTU_KELUAR);
-      this.tandai(k, kasir, { berhenti: BERHENTI.kasir });
-      this.tandai(k, farmasi, { berhenti: BERHENTI.farmasi });
+      this.tandai(k, kasir, { berhenti: BERHENTI.kasir, hadap: r.kasir.hadap });
+      this.tandai(k, farmasi, { berhenti: BERHENTI.farmasi, hadap: r.farmasi.hadap });
       this.tandai(k, keluarRuangan, { kabar: "pulang" });
       this.tandai(k, pintuKeluar, { kabar: "keluar" });
-      return [
-        ke3d(pintu),
-        tengah,
-        kasir,
-        farmasi,
-        keluarRuangan,
-        ke3d(pintu),
-        pintuKeluar,
-        ke3d({ x: LEBAR + 3.5, z: LORONG_Z }),
-        ke3d({ x: LEBAR + 3.5, z: JALAN_DATANG[0].z }),
-        ke3d({ x: LEBAR + 7, z: JALAN_DATANG[0].z })
-      ];
+      rute.push(kasir, farmasi, keluarRuangan, pintuKeluar, ...r.jalanPulang.map((t) => ke3d(t)));
+      return rute.map((v) => this.dipijak(v));
     }
-    const depan = slot.z + Peta3D.depan(r);
-    const jalur = [ke3d(pintu), ke3d({ x: pintu.x, z: depan }), ke3d({ x: slot.x, z: depan }), ke3d(slot)];
-    return jalur.filter((v, i) => i === 0 || v.distanceTo(jalur[i - 1]) > 0.01);
+    rute.push(...(slot.via ?? []).map((t) => ke3d(t)), ke3d(slot));
+    const jalur = rute.filter((v, i) => i === 0 || v.distanceTo(rute[i - 1]) > 0.01);
+    return jalur.map((v) => this.dipijak(v));
   }
   /**
    * Rute dari posisi sekarang sampai garis lorong, selalu lewat pintu ruangan (tidak menembus dinding/kursi,
@@ -320,15 +310,20 @@ class Peta3D {
     if (i >= 0) return k.jalur.slice(0, i + 1);
     return this.keluarRuang(k);
   }
-  /** Kebalikan masukRuang: maju ke depan barisnya, menyamping ke tengah ruangan, lalu keluar lewat pintu. */
+  /** Kebalikan masukRuang: dari slot mundur lewat titik antaranya, lalu titik masuk ruang dibalik sampai ke lorong. */
   keluarRuang(k) {
     const r = RUANG.find((x) => x.id === k.ruangId);
-    if (!r) return [];
+    if (!r?.masuk) return [];
     const p = k.grup.position;
-    const pintu = ke3d(depanPintu(r));
-    if (Math.abs(p.x - pintu.x) < 0.05) return [pintu];
-    const depan = k.jalur.length ? p.z : p.z + Peta3D.depan(r);
-    return [new THREE.Vector3(p.x, 0, depan), new THREE.Vector3(pintu.x, 0, depan), pintu];
+    const rute = [];
+    if (k.jalur.length) {
+      // Sedang berjalan di ruang tunggu (mis. dari pintu masuk ke loket): turun dulu ke celah di depan baris kursi.
+      if (r.id === "tunggu" && p.z + DALAM / 2 > JALAN_KURSI_B) rute.push(new THREE.Vector3(p.x, 0, JALAN_KURSI_B - DALAM / 2));
+    } else {
+      rute.push(...(k.slotKini?.via ?? []).slice().reverse().map((t) => ke3d(t)));
+    }
+    rute.push(...r.masuk.slice().reverse().map((t) => ke3d(t)));
+    return rute.map((v) => this.dipijak(v));
   }
   hancurkan() {
     cancelAnimationFrame(this.frame);
@@ -344,6 +339,7 @@ class Peta3D {
         b.dispose();
       }
     });
+    this.scene.environment?.dispose();
     this.renderer.dispose();
   }
   // ------------------------------------------------------------------ gedung dan perabot
@@ -360,15 +356,24 @@ class Peta3D {
   bangunGedung() {
     const penuh = this.kualitas === "penuh";
     this.scene.fog = new THREE.Fog(15857654, 140, 280);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xcfe6e1, penuh ? 1.5 : 2.1));
-    const matahari = new THREE.DirectionalLight(0xfdfffe, penuh ? 2.2 : 1.4);
+    try {
+      const lingkungan = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = lingkungan.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = penuh ? 0.45 : 0.6;
+      lingkungan.dispose();
+    } catch {
+      console.warn("peta-3d: environment dimatikan");
+    }
+    this.scene.add(new THREE.HemisphereLight(0xe3f0ff, 0xc9d8c6, penuh ? 0.6 : 1.2));
+    const matahari = new THREE.DirectionalLight(0xfff1dc, penuh ? 3 : 1.6);
     matahari.position.set(-18, 32, 22);
     if (penuh) {
       matahari.castShadow = true;
       matahari.shadow.mapSize.set(4096, 4096);
       matahari.shadow.bias = -5e-4;
       matahari.shadow.normalBias = 0.03;
-      Object.assign(matahari.shadow.camera, { left: -24, right: 24, top: 20, bottom: -20, far: 100 });
+      Object.assign(matahari.shadow.camera, { left: -30, right: 30, top: 28, bottom: -28, far: 120 });
+      matahari.shadow.radius = 4;
     }
     this.scene.add(matahari);
     const halaman = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), this.bahan(15857654, 1));
@@ -640,6 +645,7 @@ class Peta3D {
     akar.updateMatrixWorld(true);
     const sudah = /* @__PURE__ */ new Set();
     const huruf = /* @__PURE__ */ new Map();
+    const warnaHuruf = /* @__PURE__ */ new Map();
     const lama = [];
     akar.traverse((o) => {
       const m = o;
@@ -656,15 +662,16 @@ class Peta3D {
       const kotak = huruf.get(bagian.name) ?? new THREE.Box3();
       kotak.union(new THREE.Box3().setFromObject(m));
       huruf.set(bagian.name, kotak);
+      warnaHuruf.set(bagian.name, `#${bahan.color.getHexString()}`);
       lama.push(m);
     });
     // Dibuang, bukan sekadar disembunyikan: bagian "luar_*" diatur lagi tampil-tidaknya saat kamera berpindah.
     for (const m of lama) m.removeFromParent();
     if (!this.namaKlinik) return;
-    for (const [nama, kotak] of huruf) akar.add(this.buatPapanNama(nama, kotak));
+    for (const [nama, kotak] of huruf) akar.add(this.buatPapanNama(nama, kotak, warnaHuruf.get(nama)));
   }
-  /** Papan nama: bidang tipis dengan tulisan nama klinik, seukuran dan sepusat dengan huruf lama. */
-  buatPapanNama(bagian, kotak) {
+  /** Papan nama: bidang tipis dengan tulisan nama klinik, seukuran dan sepusat dengan huruf lama, berwarna sama dengan huruf lama. */
+  buatPapanNama(bagian, kotak, warna = "#00524a") {
     const ukuran = kotak.getSize(new THREE.Vector3());
     const pusat = kotak.getCenter(new THREE.Vector3());
     const hadapX = ukuran.x < ukuran.z;
@@ -678,7 +685,7 @@ class Peta3D {
     const font = (px) => `800 ${px}px "Plus Jakarta Sans", system-ui, sans-serif`;
     g.font = font(fs);
     while (g.measureText(this.namaKlinik).width > c.width * 0.94 && fs > 12) g.font = font(fs -= 4);
-    g.fillStyle = "#00524a";
+    g.fillStyle = warna;
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText(this.namaKlinik, c.width / 2, c.height / 2 + fs * 0.04);
@@ -693,195 +700,6 @@ class Peta3D {
     papan.position[hadapX ? "x" : "z"] += (hadapX ? ukuran.x : ukuran.z) / 2 + 0.01;
     papan.userData["bagian"] = bagian;
     return papan;
-  }
-  /** Ruang pendaftaran diperluas ke bekas ruang triage: perabot triage dan sekatnya dibuang, loket digeser ke sana. */
-  aturRuangPendaftaran(akar) {
-    akar.updateMatrixWorld(true);
-    akar.getObjectByName("perabot_triage")?.removeFromParent();
-    this.bongkarSekat(akar);
-    this.ratakanLantaiPendaftaran(akar);
-    this.pindahkanLoket(akar);
-    this.tutupPintuTriage(akar);
-    this.isiPojokPendaftaran(akar);
-    this.rapikanRuangKeluarga(akar);
-  }
-  /** Buang sekat antara ruang pendaftaran dan bekas ruang triage. */
-  bongkarSekat(akar) {
-    for (const nama of ["dinding", "dinding_lorong", "dinding_pintu"]) {
-      akar.getObjectByName(nama)?.traverse((o) => {
-        if (!o.isMesh) return;
-        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
-        const posisi = g.getAttribute("position"), titik = new THREE.Vector3(), dipakai = [];
-        for (let i = 0; i < posisi.count; i += 3) {
-          const diSekat = [0, 1, 2].every((j) => {
-            titik.fromBufferAttribute(posisi, i + j).applyMatrix4(o.matrixWorld);
-            return Math.abs(titik.x - X_SEKAT_TRIAGE) < 0.25 && Math.abs(titik.z) < DALAM / 2 + 0.2;
-          });
-          if (!diSekat) dipakai.push(i, i + 1, i + 2);
-        }
-        if (dipakai.length < posisi.count) o.geometry = salinTitik(g, dipakai);
-      });
-    }
-  }
-  /**
-   * Segitiga yang seluruh titiknya memenuhi syarat (koordinat dunia) dibuang dari satu bagian model.
-   */
-  buangSegitiga(akar, nama, syarat) {
-    akar.getObjectByName(nama)?.traverse((o) => {
-      if (!o.isMesh) return;
-      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
-      const posisi = g.getAttribute("position"), titik = new THREE.Vector3(), dipakai = [];
-      for (let i = 0; i < posisi.count; i += 3) {
-        const dibuang = [0, 1, 2].every((j) => syarat(titik.fromBufferAttribute(posisi, i + j).applyMatrix4(o.matrixWorld)));
-        if (!dibuang) dipakai.push(i, i + 1, i + 2);
-      }
-      if (dipakai.length < posisi.count) o.geometry = salinTitik(g, dipakai);
-    });
-  }
-  /** Hapus garis lantai ke pintu bekas triage beserta kusennya, lalu sambung temboknya. */
-  tutupPintuTriage(akar) {
-    const dekatPintu = (t, lebar) => Math.abs(t.x - X_PINTU_TRIAGE) < lebar;
-    this.buangSegitiga(akar, "jalur", (t) => dekatPintu(t, 0.7) && t.z < 2.1);
-    // garis lorong disambung lurus di bekas belokannya
-    this.balok(akar, "#006b61", [1.4, 0.004, 0.1], [X_PINTU_TRIAGE, 0.03, 2]);
-    this.ratakanTembokDepan(akar);
-  }
-  /**
-   * Tembok depan ruang pendaftaran (dari kusen pintu sampai ruang dokter) diganti satu potong utuh, supaya tidak
-   * tampak sambungan antar potongan model. Bahannya sama dengan model, tanpa bayangan bawaan.
-   */
-  ratakanTembokDepan(akar) {
-    const [kiri, kanan] = [-12.33, -5.92];
-    const bahan = {};
-    akar.getObjectByName("dinding_lorong")?.traverse((o) => {
-      if (o.isMesh) {
-        bahan[o.material.name] = o.material.clone();
-        bahan[o.material.name].vertexColors = false;
-      }
-    });
-    // kusen pintu ruang tunggu (x sampai -12,14) dipertahankan
-    this.buangSegitiga(akar, "dinding_lorong", (t) => t.x > kiri - 0.01 && t.x < kanan + 0.02 && t.z > 0.35 && t.z < 0.65);
-    const panjang = kanan - kiri, tengah = (kiri + kanan) / 2;
-    for (const [nama, tinggi, y] of [["putih", 0.5, 0.25], ["peach", 0.03, 0.515]]) {
-      const m = this.balok(akar, "#ffffff", [panjang, tinggi, 0.16], [tengah, y, 0.5]);
-      if (bahan[nama]) m.material = bahan[nama];
-    }
-    for (const x of [-12.24]) {
-      const kusen = this.balok(akar, "#ffffff", [0.18, 0.75, 0.2], [x, 0.375, 0.5]);
-      if (bahan.peach) kusen.material = bahan.peach;
-    }
-  }
-  /** Kursi antrean berisi pasien di depan loket: salinan dua kelompok kursi ruang tunggu. */
-  isiPojokPendaftaran(akar) {
-    // layar antrean yang dulu menempel di sekat ikut dibuang, supaya tidak berdiri sendiri di tengah ruangan
-    this.buangSegitiga(akar, "perabot_tunggu", (t) => t.x > -10.6 && t.x < -10.1 && t.z > -0.22 && t.z < 0.35);
-    const mesh = [];
-    akar.getObjectByName("perabot_tunggu")?.traverse((o) => o.isMesh && mesh.push(o));
-    // [batas kiri, batas kanan, geser] dalam koordinat dunia
-    for (const [kiri, kanan, geser] of [[-15.7, -13.4, 5.6], [-12.1, -10.4, 4.1]]) {
-      // hanya kursi dan orangnya yang disalin
-      for (const o of mesh.filter((m) => /^(kursi|logam|baju|celana|kulit|rambut|hijab|sepatu)/.test(m.material.name))) {
-        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
-        const posisi = g.getAttribute("position"), tengah = new THREE.Vector3(), titik = new THREE.Vector3();
-        const dipakai = [];
-        for (let i = 0; i < posisi.count; i += 3) {
-          tengah.set(0, 0, 0);
-          for (let j = 0; j < 3; j++) tengah.add(titik.fromBufferAttribute(posisi, i + j).applyMatrix4(o.matrixWorld));
-          tengah.divideScalar(3);
-          if (tengah.x > kiri && tengah.x < kanan && tengah.z > -1.9 && tengah.z < 0.1) dipakai.push(i, i + 1, i + 2);
-        }
-        if (!dipakai.length) continue;
-        const salinan = new THREE.Mesh(salinTitik(g, dipakai).applyMatrix4(o.matrixWorld).translate(geser, 0, 0), o.material);
-        salinan.castShadow = o.castShadow;
-        salinan.receiveShadow = o.receiveShadow;
-        akar.add(salinan);
-      }
-    }
-  }
-  /** Balok sederhana untuk perabot dan tembok tambahan. */
-  balok(akar, warna, ukuran, posisi) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(...ukuran), this.bahan(new THREE.Color(warna).getHex()));
-    m.position.set(...posisi);
-    m.castShadow = this.kualitas === "penuh";
-    m.receiveShadow = m.castShadow;
-    akar.add(m);
-    return m;
-  }
-  /** Hilangkan bayangan bawaan model di lantai ruang pendaftaran dan lorong: perabot dan pintunya sudah berubah. */
-  ratakanLantaiPendaftaran(akar) {
-    let bahan = null;
-    for (const nama of ["ruang_triage", "ruang_tunggu", "pelat_lorong"]) {
-      akar.getObjectByName(nama)?.traverse((o) => {
-        if (!o.isMesh) return;
-        o.material = o.material.clone();
-        o.material.vertexColors = false;
-        if (nama !== "pelat_lorong") {
-          bahan = o.material;
-        }
-      });
-    }
-    if (!bahan) return;
-    const celah = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 4), bahan);
-    celah.rotation.x = -Math.PI / 2;
-    celah.position.set(X_SEKAT_TRIAGE, 0.012, -1.56);
-    celah.receiveShadow = true;
-    akar.add(celah);
-  }
-  /**
-   * Meja loket, petugas, dan monitornya menyatu dengan perabot ruang tunggu, jadi dipisahkan per segitiga:
-   * yang berada di sudut belakang kiri (bukan tanaman) digeser ke ruang pendaftaran.
-   */
-  pindahkanLoket(akar) {
-    const mesh = [];
-    akar.getObjectByName("perabot_tunggu")?.traverse((o) => o.isMesh && mesh.push(o));
-    for (const o of mesh) {
-      if (/^(pot|tanah|daun)/.test(o.material.name)) continue;
-      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
-      const posisi = g.getAttribute("position"), tengah = new THREE.Vector3(), titik = new THREE.Vector3();
-      const tetap = [], pindah = [];
-      for (let i = 0; i < posisi.count; i += 3) {
-        tengah.set(0, 0, 0);
-        for (let j = 0; j < 3; j++) tengah.add(titik.fromBufferAttribute(posisi, i + j).applyMatrix4(o.matrixWorld));
-        tengah.divideScalar(3);
-        (tengah.z < -1.9 && tengah.x < -11.8 ? pindah : tetap).push(i, i + 1, i + 2);
-      }
-      if (!pindah.length) continue;
-      const salinan = new THREE.Mesh(salinTitik(g, pindah).applyMatrix4(o.matrixWorld).translate(GESER_LOKET, 0, 0), o.material);
-      salinan.castShadow = o.castShadow;
-      salinan.receiveShadow = o.receiveShadow;
-      akar.add(salinan);
-      o.geometry = salinTitik(g, tetap);
-    }
-  }
-  /** Ruang keluarga: orang di kursi samping tertutup dinding, jadi hanya dua orang di sofa yang dipertahankan. */
-  rapikanRuangKeluarga(akar) {
-    akar.updateMatrixWorld(true);
-    akar.getObjectByName("perabot_keluar")?.traverse((o) => {
-      if (!o.isMesh || !BAHAN_ORANG.test(o.material?.name ?? "")) return;
-      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
-      const posisi = g.getAttribute("position"), titikDunia = new THREE.Vector3(), dipakai = [];
-      for (let i = 0; i < posisi.count; i += 3) {
-        let x = 0;
-        for (let j = 0; j < 3; j++) x += titikDunia.fromBufferAttribute(posisi, i + j).applyMatrix4(o.matrixWorld).x / 3;
-        if (x >= BATAS_KURSI_SAMPING) dipakai.push(i, i + 1, i + 2);
-      }
-      o.geometry = this.majukanKeTepiSofa(salinTitik(g, dipakai), o.matrixWorld);
-    });
-  }
-  /**
-   * Di model, paha dan betis penunggu tertanam di bantalan sehingga tampak berlutut. Badan digeser ke tepi depan
-   * sofa dan diangkat ke atas bantalan; kaki bagian bawah diregangkan supaya telapaknya tetap di lantai.
-   */
-  majukanKeTepiSofa(geometri, matriksDunia) {
-    const maju = 0.32, naik = 0.14, lutut = 0.5, telapak = 0.08;
-    geometri.applyMatrix4(matriksDunia);
-    const posisi = geometri.getAttribute("position");
-    for (let i = 0; i < posisi.count; i++) {
-      const y = posisi.getY(i);
-      const tinggiBaru = y >= lutut ? y + naik : y <= telapak ? y : telapak + (y - telapak) * (lutut + naik - telapak) / (lutut - telapak);
-      posisi.setXYZ(i, posisi.getX(i), tinggiBaru, posisi.getZ(i) + maju);
-    }
-    return geometri.applyMatrix4(matriksDunia.clone().invert());
   }
   /**
    * Mobil di model menyatu dengan objek "taman". Segitiga milik tiap mobil dipisahkan menjadi grup sendiri supaya
@@ -1116,12 +934,36 @@ class Peta3D {
         const gltf = await loader.loadAsync(`${ASET}3d/klinik.glb`);
         const lantaiModel = [];
         this.sesuaikanMerek(gltf.scene);
-        this.aturRuangPendaftaran(gltf.scene);
         this.hidupkanKendaraan(gltf.scene);
         gltf.scene.traverse((o) => {
           const m = o;
           if (!m.isMesh) return;
+          if (/^pijak_/.test(o.name)) {
+            m.visible = false;
+            m.material.side = THREE.DoubleSide;
+            this.pijak.push(m);
+            return;
+          }
           m.castShadow = m.receiveShadow = this.kualitas === "penuh";
+          if (m.material.name === "tile_beton_tex" && m.material.map) {
+            m.material.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+          }
+          if (m.material.name === "daun_kartu") {
+            // Kartu daun: potong lewat alpha gambar, dua sisi; tepi dihaluskan oleh MSAA
+            Object.assign(m.material, { alphaTest: 0.5, transparent: false, depthWrite: true, side: THREE.DoubleSide, alphaToCoverage: this.kualitas === "penuh" });
+            m.material.color.setScalar(1.5);
+            m.material.emissive.set(0xffffff);
+            m.material.emissiveMap = m.material.map;
+            m.material.emissiveIntensity = 0.42;
+            m.receiveShadow = false;
+          }
+          if (/^baked_/.test(m.material.name)) {
+            // Cahaya sudah dipanggang ke tekstur: pakai bahan tanpa lampu dan tanpa tone mapping (AgX sudah diterapkan saat memanggang)
+            const polos = new THREE.MeshBasicMaterial({ map: m.material.map, toneMapped: false, name: m.material.name });
+            m.material.dispose();
+            m.material = polos;
+            m.receiveShadow = false;
+          }
           if (/^luar_/.test(o.name) || /^luar_/.test(o.parent?.name ?? "")) {
             const b = m.material.clone();
             b.userData["alpha"] = b.opacity;
@@ -1138,6 +980,9 @@ class Peta3D {
         this.scene.add(gltf.scene);
         this.dekor.visible = false;
         this.siapkanPintu(gltf.scene);
+        gltf.scene.updateMatrixWorld(true);
+        if (!this.pijak.length) console.warn("klinik.glb: permukaan pijak_* tidak ada");
+        for (const r of RUANG) if (r.masuk && !lantaiModel.some((m) => m.userData["ruangId"] === r.id)) console.warn(`klinik.glb tidak lengkap: objek ruang_${r.id} tidak ada`);
         if (lantaiModel.length) this.lantai.splice(0, this.lantai.length, ...lantaiModel);
         else for (const m of this.lantai) this.scene.attach(m);
         this.fokus(this.fokusRuang, this.geserTeks);
@@ -1186,7 +1031,8 @@ class Peta3D {
       const jalan = k.jalur.length > 0 && !berhenti;
       if (berhenti) {
         const r = RUANG.find((x) => x.id === k.ruangId);
-        if (r) k.grup.rotation.y = atas(r) ? Math.PI : 0;
+        if (k.hadapBerhenti !== void 0) k.grup.rotation.y = k.hadapBerhenti;
+        else if (r) k.grup.rotation.y = atas(r) ? Math.PI : 0;
       } else if (jalan) {
         const tujuan = k.jalur[0];
         const arah = tujuan.clone().sub(k.grup.position);
@@ -1251,7 +1097,10 @@ class Peta3D {
     const a = k.acara?.get(titikRute);
     if (!a) return;
     k.acara.delete(titikRute);
-    if (a.berhenti) k.diamSampai = this.waktu + a.berhenti;
+    if (a.berhenti) {
+      k.diamSampai = this.waktu + a.berhenti;
+      k.hadapBerhenti = a.hadap;
+    }
     if (a.kabar === "pulang") k.pulang = true;
     else if (a.kabar) {
       if (a.kabar === "keluar") k.diLuar = true;
@@ -1262,14 +1111,7 @@ class Peta3D {
   kameraPulang() {
     const pemandu = [...this.karakter.values()].find((k) => k.pemandu && !k.hilang);
     if (!pemandu?.pulang) return;
-    const t = ke3d(KAMERA_PULANG);
-    this.pandangTujuan.copy(t);
-    this.posTujuan.copy(t).add(new THREE.Vector3(0, KAMERA_RUANG.naik, KAMERA_RUANG.mundur));
-    if (this.geserTeks) {
-      const kanan = t.clone().sub(this.posTujuan).normalize().cross(new THREE.Vector3(0, 1, 0)).normalize().multiplyScalar(KAMERA_RUANG.geser);
-      this.posTujuan.add(kanan);
-      this.pandangTujuan.add(kanan);
-    }
+    this.pasangKamera(KAMERA_PULANG);
   }
   gerakkan(k, jalan, berhenti, dt) {
     if (k.campur) {

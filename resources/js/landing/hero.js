@@ -16,6 +16,8 @@ export function mulaiHero(el, data) {
   const layarLebar = matchMedia('(min-width: 1024px)');
   const tingkat = tentukanTingkat();
   let tampilan = kurangiGerak ? 'poster' : tingkat === '2d' ? 'video' : '3d';
+  // Poster tidak tampil saat pertama dibuka; hanya dipakai sebagai cadangan (kurangi gerakan, 3D gagal, video menyusul).
+  if (tampilan !== '3d') poster.classList.remove('opacity-0');
 
   let klinik = null, berhenti = null, antrean = { online: true, pasien: [], poli: [] };
   let langkah = 0, jeda = kurangiGerak, putaran = 0, pulang = false, timer, timerPenutup, peta = null, siap = false, terlihat = true, dimulai = false;
@@ -124,6 +126,7 @@ export function mulaiHero(el, data) {
     kanvas.classList.add('opacity-0');
     const s = video.querySelector('source');
     if (!s.src) { s.src = s.dataset.src; video.load(); }
+    poster.classList.remove('opacity-0');
     video.classList.remove('hidden');
     video.addEventListener('canplay', () => poster.classList.add('opacity-0'), { once: true });
     video.addEventListener('timeupdate', () => {

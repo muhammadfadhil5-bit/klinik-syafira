@@ -197,4 +197,24 @@ class LandingTest extends TestCase
         $this->get(route('booking.cek.form', $this->outlet->kode))->assertOk()->assertSee('name="kode_booking"', false);
         $this->get(route('booking.form', $this->outlet->kode))->assertOk()->assertDontSee('name="kode_booking"', false);
     }
+
+    public function test_model_3d_gedung_dan_poster_ada_dan_tidak_terlalu_besar(): void
+    {
+        $model = public_path('3d/klinik.glb');
+        $poster = public_path('3d/klinik-poster.jpg');
+
+        $this->assertFileExists($model);
+        $this->assertFileExists($poster);
+        $this->assertLessThanOrEqual(15 * 1024 * 1024, filesize($model));
+        $this->assertLessThanOrEqual(400 * 1024, filesize($poster));
+    }
+
+    public function test_halaman_depan_tetap_memuat_kanvas_poster_dan_bar_langkah_tur(): void
+    {
+        $this->get('/')->assertOk()
+            ->assertSee('data-hero-3d', false)
+            ->assertSee('data-kanvas', false)
+            ->assertSee('data-poster', false)
+            ->assertSee('data-bar-langkah', false);
+    }
 }
