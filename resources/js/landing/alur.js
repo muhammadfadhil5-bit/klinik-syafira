@@ -4,12 +4,14 @@ const LEBAR = 10.5;
 const DALAM = 11.75;
 const LORONG_Z = 6.15;
 const PI = Math.PI;
+// Garis jalan di trotoar: paving terang di tepi jalan raya (aspal mulai di z 25,4 denah), bukan di tengah aspal.
+const Z_TROTOAR = 24.25;
 // Lewat sisi tanda MASUK, menghindari papan batu (x -5,45..1,05 di Blender), lalu lurus ke pintu masuk.
-const JALAN_DATANG = [{ x: -1.25, z: 27.75 }, { x: 10.95, z: 27.75 }, { x: 10.95, z: 16.25 }, { x: 7.25, z: 12.95 }];
+const JALAN_DATANG = [{ x: -1.25, z: Z_TROTOAR }, { x: 10.95, z: Z_TROTOAR }, { x: 10.95, z: 16.25 }, { x: 7.25, z: 12.95 }];
 const PINTU_MASUK = { x: 7.25, z: 11.6 };
 const PINTU_KELUAR = { x: 10.5, z: 6.175 };
 // Jalan pulang: lewat teras IGD, di kiri ambulans, menghindari kerucut dan mobil, lalu menjauh dari gedung.
-const JALAN_PULANG = [{ x: 12.25, z: 6.15 }, { x: 12.25, z: 11.2 }, { x: 11.4, z: 12 }, { x: 11.4, z: 27.75 }, { x: 20.75, z: 27.75 }];
+const JALAN_PULANG = [{ x: 12.25, z: 6.15 }, { x: 12.25, z: 11.2 }, { x: 11.4, z: 12 }, { x: 11.4, z: Z_TROTOAR }, { x: 20.75, z: Z_TROTOAR }];
 // Ruang tunggu: dua baris kursi, celah jalan di depan baris B (z 8,9) dan di antara kedua baris (z 9,88).
 const JALAN_KURSI_B = 8.9;
 const JALAN_KURSI_A = 9.88;

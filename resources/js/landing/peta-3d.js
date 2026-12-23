@@ -206,6 +206,80 @@ function* geserSebidang(mesh) {
   geo.setIndex(new THREE.BufferAttribute(indeks, 1));
   return bergeser;
 }
+/** Warna lis hijau di dinding, pintu, dan lantai (garis_hijau). */
+const LIS_HIJAU = [0, 165, 143];
+const sudahDirata = new WeakSet();
+/**
+ * Lis hijau di atlas hasil panggang berbintik, bergradasi sampai kehitaman, dan tepinya bercampur latar hitam atlas.
+ * Piksel hijau yang jenuh (terang maupun gelap) dijadikan satu warna rata, lalu hijau itu dilebarkan 5 piksel ke latar
+ * yang hampir hitam di sekitarnya agar mipmap tidak mencampurnya dengan hitam. Hijau muda (dinding aqua dan sofa) dan
+ * permukaan gelap berbayang tidak disentuh. Bagian lis yang kena cahaya (hijau mint) dan satu lapis tepi yang
+ * setengah hijau ikut diratakan.
+ */
+function ratakanHijau(tekstur, anisotropi) {
+  const gambar = tekstur?.image;
+  if (!gambar || sudahDirata.has(tekstur)) return;
+  sudahDirata.add(tekstur);
+  const { width: w, height: h } = gambar;
+  const kanvas = document.createElement("canvas");
+  kanvas.width = w;
+  kanvas.height = h;
+  const ctx = kanvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(gambar, 0, 0);
+  const piksel = ctx.getImageData(0, 0, w, h);
+  const d = piksel.data;
+  const hijau = new Uint8Array(w * h);
+  const antre = new Int32Array(w * h);
+  let ujung = 0;
+  for (let j = 0, i = 0; j < hijau.length; j++, i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const maks = Math.max(r, g, b);
+    if (maks < 14) continue;
+    const selisih = maks - Math.min(r, g, b);
+    const jenuh = selisih / maks;
+    if (jenuh < 0.2) continue;
+    const warna = maks === g ? 2 + (b - r) / selisih : maks === b ? 4 + (r - g) / selisih : ((g - b) / selisih + 6) % 6;
+    const derajat = warna * 60;
+    if (derajat > 145 && derajat < 195 && (jenuh >= 0.5 || (jenuh >= 0.36 && maks >= 170))) {
+      hijau[j] = 1;
+      antre[ujung++] = j;
+    }
+  }
+  const jarak = new Uint8Array(w * h);
+  for (let kepala = 0; kepala < ujung; kepala++) {
+    const j = antre[kepala];
+    if (jarak[j] >= 5) continue;
+    const x = j % w;
+    for (const n of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j >= w ? j - w : -1, j < w * h - w ? j + w : -1]) {
+      if (n < 0 || hijau[n]) continue;
+      const k = n * 4;
+      const nr = d[k], ng = d[k + 1], nb = d[k + 2];
+      const nMaks = Math.max(nr, ng, nb);
+      if (nMaks >= 40) {
+        // Tepi lis yang setengah hijau (campuran dengan dinding): ikut diratakan, tapi hanya selapis.
+        if (jarak[j] !== 0 || nMaks < 60) continue;
+        const nSel = nMaks - Math.min(nr, ng, nb);
+        if (nSel / nMaks < 0.22) continue;
+        const nWarna = nMaks === ng ? 2 + (nb - nr) / nSel : nMaks === nb ? 4 + (nr - ng) / nSel : ((ng - nb) / nSel + 6) % 6;
+        if (nWarna * 60 <= 145 || nWarna * 60 >= 195) continue;
+      }
+      hijau[n] = 1;
+      jarak[n] = jarak[j] + 1;
+      antre[ujung++] = n;
+    }
+  }
+  for (let j = 0, i = 0; j < hijau.length; j++, i += 4) {
+    if (!hijau[j]) continue;
+    d[i] = LIS_HIJAU[0];
+    d[i + 1] = LIS_HIJAU[1];
+    d[i + 2] = LIS_HIJAU[2];
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(piksel, 0, 0);
+  tekstur.image = kanvas;
+  tekstur.anisotropy = anisotropi;
+  tekstur.needsUpdate = true;
+}
 class Peta3D {
   constructor(canvas, kualitas, saatPilih, saatGagal, saatKabar = () => {
   }) {
@@ -1039,6 +1113,39 @@ class Peta3D {
     return s;
   }
   // ------------------------------------------------------------------ model .glb opsional
+  /**
+   * Strip penutup di atas dinding dekat IGD (tutup_celah) terdiri dari dua petak dengan sela sekitar 0,95 m,
+   * sehingga dari atas tampak lubang hitam. Petak ketiga ditambahkan di sela itu, searah dan setekstur petak lain.
+   */
+  tambalCelah(akar) {
+    const mesh = akar.getObjectByName("tutup_celah");
+    const geo = mesh?.geometry;
+    if (!geo || geo.attributes.position.count !== 8 || !geo.index) return;
+    const { position: pos, uv, normal } = geo.attributes;
+    const bawahPetakA = Math.min(pos.getZ(0), pos.getZ(1), pos.getZ(2), pos.getZ(3));
+    const atasPetakB = Math.max(pos.getZ(4), pos.getZ(5), pos.getZ(6), pos.getZ(7));
+    if (!(bawahPetakA > atasPetakB)) return;
+    const x0 = Math.min(pos.getX(0), pos.getX(1));
+    const x1 = Math.max(pos.getX(0), pos.getX(1));
+    const p = [], u = [], n = [];
+    for (let i = 0; i < 8; i++) {
+      p.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+      u.push(uv.getX(i), uv.getY(i));
+      n.push(normal.getX(i), normal.getY(i), normal.getZ(i));
+    }
+    for (const [x, z] of [[x0, bawahPetakA], [x1, bawahPetakA], [x1, atasPetakB], [x0, atasPetakB]]) {
+      p.push(x, pos.getY(0), z);
+      u.push(uv.getX(0), uv.getY(0));
+      n.push(normal.getX(0), normal.getY(0), normal.getZ(0));
+    }
+    const baru = new THREE.BufferGeometry();
+    baru.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+    baru.setAttribute("uv", new THREE.Float32BufferAttribute(u, 2));
+    baru.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3));
+    baru.setIndex([...geo.index.array, 8, 9, 10, 8, 10, 11]);
+    mesh.geometry = baru;
+    geo.dispose();
+  }
   /** Menggeser permukaan sebidang satu per satu di sela bingkai, agar halaman tidak tersendat. */
   hentikanKedip(akar) {
     const antre = [];
@@ -1116,6 +1223,7 @@ class Peta3D {
           }
           if (/^baked_/.test(m.material.name)) {
             // Cahaya sudah dipanggang ke tekstur: pakai bahan tanpa lampu dan tanpa tone mapping (AgX sudah diterapkan saat memanggang)
+            if (m.material.name === "baked_gedung" || m.material.name === "baked_luar") ratakanHijau(m.material.map, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
             const polos = new THREE.MeshBasicMaterial({ map: m.material.map, toneMapped: false, name: m.material.name });
             m.material.dispose();
             m.material = polos;
@@ -1136,6 +1244,7 @@ class Peta3D {
         });
         this.scene.add(gltf.scene);
         this.dekor.visible = false;
+        this.tambalCelah(gltf.scene);
         this.hentikanKedip(gltf.scene);
         this.siapkanPintu(gltf.scene);
         gltf.scene.updateMatrixWorld(true);
@@ -1180,7 +1289,8 @@ class Peta3D {
       for (const m of this.luar) {
         const b = m.material;
         b.opacity = this.pudar * (b.userData["alpha"] ?? 1);
-        b.depthWrite = this.pudar > 0.97;
+        // Bahan hasil panggang selalu menulis kedalaman: tanpa itu sisi dalam yang gelap tergambar di atas sisi luar saat memudar.
+        b.depthWrite = b.isMeshBasicMaterial || this.pudar > 0.97;
         m.visible = this.pudar > 0.02;
       }
     }
