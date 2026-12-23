@@ -23,7 +23,7 @@
 
     {{-- Bar langkah (§6.4) --}}
     <div class="order-2 relative lg:absolute inset-x-0 bottom-0 px-4 sm:px-6 pt-3 lg:pt-0 pb-1 lg:pb-5 {{ $isPharmacy ? 'hidden' : '' }}" data-hero-bar>
-        <div class="max-w-7xl mx-auto flex items-end gap-3">
+        <div class="max-w-7xl mx-auto flex items-end gap-3 lg:rounded-2xl lg:bg-white/85 lg:backdrop-blur-md lg:shadow-lg lg:px-5 lg:pt-3 lg:pb-2">
             <ol class="flex-1 grid grid-flow-col auto-cols-[minmax(5.5rem,1fr)] gap-3 overflow-x-auto pb-1" aria-label="Langkah alur pelayanan" data-bar-langkah></ol>
             <button type="button" class="btn btn-ghost btn-sm btn-circle" data-jeda aria-label="Jeda tur"></button>
             <button type="button" class="btn btn-ghost btn-sm hidden sm:inline-flex" data-lewati>Lewati

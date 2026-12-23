@@ -26,8 +26,8 @@
                 <x-icon name="heart" class="size-5" />
                 <span class="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-amber-400 ring-2 ring-white"></span>
             </span>
-            <span class="leading-tight">
-                <span class="block max-w-52 truncate text-base font-extrabold tracking-tight text-primary sm:max-w-72" title="{{ $namaPt }}">{{ $namaPt }}</span>
+            <span class="leading-tight min-w-0">
+                <span class="block max-w-full truncate text-base font-extrabold tracking-tight text-primary sm:max-w-72" title="{{ $namaPt }}">{{ $namaPt }}</span>
                 <span class="hidden sm:block text-[11px] font-medium text-base-content/55">Layanan klinik &amp; booking</span>
             </span>
             @endif
@@ -35,7 +35,7 @@
         <nav class="hidden lg:flex gap-1 text-sm font-semibold mx-auto" aria-label="Navigasi utama">
             @foreach($links as $id => $label)<a href="{{ $onHome ? '' : $home }}#{{ $id }}" class="rounded-xl px-4 py-2 hover:bg-brand-50 hover:text-brand-700 transition-colors">{{ $label }}</a>@endforeach
         </nav>
-        <div class="ml-auto lg:ml-0 flex items-center gap-1.5">
+        <div class="ml-auto lg:ml-0 flex shrink-0 items-center gap-1.5">
             <a href="{{ auth()->check() ? route('dashboard') : route('login') }}" class="btn btn-primary h-10 px-4 sm:px-5 shadow-md shadow-brand-700/30">
                 <x-icon name="user" class="size-4" /> {{ auth()->check() ? 'Dashboard' : 'Masuk' }}
             </a>

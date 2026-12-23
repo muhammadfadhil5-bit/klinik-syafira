@@ -48,6 +48,164 @@ function salinTitik(geometri, titik) {
   return hasil;
 }
 const termasukFokus = (id, fokus) => id === fokus;
+/**
+ * Menghentikan kedip pada permukaan sebidang yang saling menutupi dalam satu objek hasil panggang.
+ * Dua segitiga yang tepat sebidang berebut kedalaman yang sama, sehingga berkedip saat kamera bergerak.
+ * Dari tiap pasangan, yang lebih besar (alas) digeser 2 mm ke belakang per lapis; yang lebih kecil
+ * (hiasan atau lis di atasnya) tetap di depan. Tidak ada yang dihapus, jadi tidak ada lubang.
+ * Geometri asli tetap tersimpan di userData.indeksAsli.
+ * Berupa generator: berhenti sebentar tiap ±8 ms supaya animasi halaman tidak tersendat.
+ */
+function* geserSebidang(mesh) {
+  const geo = mesh.geometry;
+  const pos = geo.attributes.position;
+  if (!geo.index || !pos) return 0;
+  const asli = mesh.userData.indeksAsli || (mesh.userData.indeksAsli = geo.index.array.slice());
+  const n = asli.length / 3;
+  let mulai = performance.now();
+  const habis = () => performance.now() - mulai > 8;
+  const V = new Float32Array(n * 9);
+  const N = new Float32Array(n * 3);
+  const D = new Float32Array(n);
+  const LUAS = new Float32Array(n);
+  const KOTAK = new Float32Array(n * 6);
+  for (let i = 0; i < n; i++) {
+    if (i % 1000 === 999 && habis()) {
+      yield;
+      mulai = performance.now();
+    }
+    for (let k = 0; k < 3; k++) {
+      V[i * 9 + k * 3] = pos.getX(asli[i * 3 + k]);
+      V[i * 9 + k * 3 + 1] = pos.getY(asli[i * 3 + k]);
+      V[i * 9 + k * 3 + 2] = pos.getZ(asli[i * 3 + k]);
+    }
+    const bx = V[i * 9 + 3] - V[i * 9], by = V[i * 9 + 4] - V[i * 9 + 1], bz = V[i * 9 + 5] - V[i * 9 + 2];
+    const cx = V[i * 9 + 6] - V[i * 9], cy = V[i * 9 + 7] - V[i * 9 + 1], cz = V[i * 9 + 8] - V[i * 9 + 2];
+    let nx = by * cz - bz * cy, ny = bz * cx - bx * cz, nz = bx * cy - by * cx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    LUAS[i] = l / 2;
+    nx /= l; ny /= l; nz /= l;
+    N[i * 3] = nx; N[i * 3 + 1] = ny; N[i * 3 + 2] = nz;
+    D[i] = nx * V[i * 9] + ny * V[i * 9 + 1] + nz * V[i * 9 + 2];
+    for (let a = 0; a < 3; a++) {
+      KOTAK[i * 6 + a] = Math.min(V[i * 9 + a], V[i * 9 + 3 + a], V[i * 9 + 6 + a]);
+      KOTAK[i * 6 + 3 + a] = Math.max(V[i * 9 + a], V[i * 9 + 3 + a], V[i * 9 + 6 + a]);
+    }
+  }
+  const bidang = new Map();
+  for (let i = 0; i < n; i++) {
+    const kunci = `${Math.round(N[i * 3] * 50)},${Math.round(N[i * 3 + 1] * 50)},${Math.round(N[i * 3 + 2] * 50)},${Math.round(D[i] * 200)}`;
+    const daftar = bidang.get(kunci);
+    if (daftar) daftar.push(i);
+    else bidang.set(kunci, [i]);
+  }
+  // Titik (px,py,pz) ada di dalam segitiga j (diukur pada bidang normal segitiga i)
+  const didalam = (px, py, pz, j, i) => {
+    let plus = 0, minus = 0;
+    for (let k = 0; k < 3; k++) {
+      const ax = V[j * 9 + k * 3], ay = V[j * 9 + k * 3 + 1], az = V[j * 9 + k * 3 + 2];
+      const q = ((k + 1) % 3) * 3;
+      const ex = V[j * 9 + q] - ax, ey = V[j * 9 + q + 1] - ay, ez = V[j * 9 + q + 2] - az;
+      const fx = px - ax, fy = py - ay, fz = pz - az;
+      const s = (ey * fz - ez * fy) * N[i * 3] + (ez * fx - ex * fz) * N[i * 3 + 1] + (ex * fy - ey * fx) * N[i * 3 + 2];
+      if (s > 1e-7) plus++;
+      else if (s < -1e-7) minus++;
+    }
+    return plus === 3 || minus === 3;
+  };
+  const sampel = (i) => {
+    const mx = (V[i * 9] + V[i * 9 + 3] + V[i * 9 + 6]) / 3, my = (V[i * 9 + 1] + V[i * 9 + 4] + V[i * 9 + 7]) / 3, mz = (V[i * 9 + 2] + V[i * 9 + 5] + V[i * 9 + 8]) / 3;
+    const hasil = [[mx, my, mz]];
+    for (let k = 0; k < 3; k++) hasil.push([V[i * 9 + k * 3] * 0.85 + mx * 0.15, V[i * 9 + k * 3 + 1] * 0.85 + my * 0.15, V[i * 9 + k * 3 + 2] * 0.85 + mz * 0.15]);
+    return hasil;
+  };
+  const diBawah = Array.from({ length: n }, () => null); // diBawah[besar] = segitiga lebih kecil yang menimpanya
+  const uji = (i, j) => {
+    if (i === j || N[i * 3] * N[j * 3] + N[i * 3 + 1] * N[j * 3 + 1] + N[i * 3 + 2] * N[j * 3 + 2] < 0.9995) return;
+    for (let k = 0; k < 3; k++) {
+      if (Math.abs(N[i * 3] * V[j * 9 + k * 3] + N[i * 3 + 1] * V[j * 9 + k * 3 + 1] + N[i * 3 + 2] * V[j * 9 + k * 3 + 2] - D[i]) > 0.001) return;
+    }
+    for (let a = 0; a < 3; a++) if (KOTAK[i * 6 + a] > KOTAK[j * 6 + 3 + a] || KOTAK[j * 6 + a] > KOTAK[i * 6 + 3 + a]) return;
+    if (!(sampel(j).some((t) => didalam(t[0], t[1], t[2], i, i)) || sampel(i).some((t) => didalam(t[0], t[1], t[2], j, i)))) return;
+    const kecil = LUAS[i] < LUAS[j] || (LUAS[i] === LUAS[j] && i < j) ? i : j;
+    const besar = kecil === i ? j : i;
+    (diBawah[besar] || (diBawah[besar] = [])).push(kecil);
+  };
+  for (const [kunci, daftar] of bidang) {
+    const [a, b, c, d] = kunci.split(",").map(Number);
+    const gabung = daftar.slice();
+    for (const geser of [-1, 1]) {
+      const tetangga = bidang.get(`${a},${b},${c},${d + geser}`);
+      if (tetangga) gabung.push(...tetangga);
+    }
+    if (gabung.length < 2) continue;
+    const sel = new Map();
+    const besar = [];
+    for (const i of gabung) {
+      const lo = [0, 1, 2].map((a2) => Math.floor(KOTAK[i * 6 + a2]));
+      const hi = [0, 1, 2].map((a2) => Math.floor(KOTAK[i * 6 + 3 + a2]));
+      if ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1) > 60) { besar.push(i); continue; }
+      for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) {
+        const kk = `${x},${y},${z}`;
+        const isi = sel.get(kk);
+        if (isi) isi.push(i);
+        else sel.set(kk, [i]);
+      }
+    }
+    for (const isi of sel.values()) {
+      if (isi.length >= 400) continue;
+      for (let u = 0; u < isi.length; u++) for (let v = u + 1; v < isi.length; v++) uji(Math.min(isi[u], isi[v]), Math.max(isi[u], isi[v]));
+    }
+    for (const i of besar) for (const j of gabung) uji(Math.min(i, j), Math.max(i, j));
+    if (habis()) {
+      yield;
+      mulai = performance.now();
+    }
+  }
+  // Lapis: segitiga paling kecil di depan (0); yang menimpa lapis lain bergeser satu lapis lebih jauh
+  const urut = Array.from({ length: n }, (_, i) => i).sort((p, q) => LUAS[p] - LUAS[q] || p - q);
+  const lapis = new Uint8Array(n);
+  let bergeser = 0;
+  for (const i of urut) {
+    if (!diBawah[i]) continue;
+    for (const j of diBawah[i]) lapis[i] = Math.max(lapis[i], Math.min(6, lapis[j] + 1));
+    bergeser++;
+  }
+  if (!bergeser) return 0;
+  // Segitiga yang bergeser diberi titik sendiri (tidak berbagi dengan tetangga), lalu didorong ke belakang
+  const JARAK = 0.002;
+  const lama = Object.entries(geo.attributes);
+  const baruVertex = [];
+  for (let i = 0; i < n; i++) if (lapis[i]) baruVertex.push(i);
+  const awal = pos.count;
+  const total = awal + baruVertex.length * 3;
+  const indeks = new Uint32Array(asli.length);
+  indeks.set(asli);
+  const salinan = lama.map(([nm, a]) => {
+    const arr = new Float32Array(total * a.itemSize);
+    const komponen = [a.getX.bind(a), a.itemSize > 1 && a.getY.bind(a), a.itemSize > 2 && a.getZ.bind(a), a.itemSize > 3 && a.getW.bind(a)];
+    for (let v = 0; v < awal; v++) for (let c = 0; c < a.itemSize; c++) arr[v * a.itemSize + c] = komponen[c](v);
+    return { nm, a, arr, komponen };
+  });
+  baruVertex.forEach((i, urutan) => {
+    const jarak = JARAK * lapis[i];
+    for (let k = 0; k < 3; k++) {
+      const dari = asli[i * 3 + k];
+      const ke = awal + urutan * 3 + k;
+      indeks[i * 3 + k] = ke;
+      for (const { nm, a, arr, komponen } of salinan) {
+        for (let c = 0; c < a.itemSize; c++) {
+          let nilai = komponen[c](dari);
+          if (nm === "position") nilai -= N[i * 3 + c] * jarak;
+          arr[ke * a.itemSize + c] = nilai;
+        }
+      }
+    }
+  });
+  for (const { nm, a, arr } of salinan) geo.setAttribute(nm, new THREE.BufferAttribute(arr, a.itemSize));
+  geo.setIndex(new THREE.BufferAttribute(indeks, 1));
+  return bergeser;
+}
 class Peta3D {
   constructor(canvas, kualitas, saatPilih, saatGagal, saatKabar = () => {
   }) {
@@ -57,7 +215,7 @@ class Peta3D {
     this.saatGagal = saatGagal;
     this.saatKabar = saatKabar;
     const penuh = kualitas === "penuh";
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: penuh, alpha: true, powerPreference: penuh ? "high-performance" : "low-power" });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: penuh ? "high-performance" : "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, penuh ? 2 : 1.25));
     this.renderer.shadowMap.enabled = penuh;
     this.renderer.shadowMap.type = THREE.VSMShadowMap;
@@ -75,7 +233,7 @@ class Peta3D {
     this.ukurUlang();
     this.putar();
     this.siap = this.muatModel();
-  }
+     }
   canvas;
   kualitas;
   /** Nama pada label di atas kepala pemandu; kosong = tanpa label. Diisi pemanggil sebelum model dimuat. */
@@ -104,7 +262,6 @@ class Peta3D {
   luar = [];
   pudar = 1;
   pintu = [];
-  papan = /* @__PURE__ */ new Map();
   jam = new THREE.Clock();
   raycaster = new THREE.Raycaster();
   amati;
@@ -160,7 +317,6 @@ class Peta3D {
       const bahan = m.material;
       bahan.emissive?.setHex(termasukFokus(m.userData["ruangId"], ruangId) ? 2758150 : 0);
     }
-    for (const [id, p] of this.papan) p.sprite.visible = id === ruangId;
   }
   /**
    * Tempatkan kamera dari data denah: posisi dan titik pandang (x, z, tinggi).
@@ -326,6 +482,7 @@ class Peta3D {
     return rute.map((v) => this.dipijak(v));
   }
   hancurkan() {
+    this.sudahDihancurkan = true;
     cancelAnimationFrame(this.frame);
     this.amati.disconnect();
     this.canvas.removeEventListener("webglcontextlost", this.kontekHilang);
@@ -396,7 +553,6 @@ class Peta3D {
       this.dekor.add(lantai);
       this.dinding(r);
       this.perabot(r);
-      this.tulisPapan(r);
     }
   }
   /** Garis oranye di lantai: dari pintu masuk menyusuri lorong, bercabang ke setiap pintu ruangan. */
@@ -521,41 +677,6 @@ class Peta3D {
     o.position.copy(pos);
     o.rotation.y = hadap;
     this.dekor.add(o);
-  }
-  /** Papan nama oranye melayang di atas ruangan, berisi nomor langkah dan nama ruangan. */
-  tulisPapan(r) {
-    if (!r.singkat) return;
-    const teks = `${r.nomor ? `${r.nomor}  ` : ""}${r.singkat.toUpperCase()}`;
-    const lama = this.papan.get(r.id);
-    if (lama?.teks === teks) return;
-    const c = document.createElement("canvas");
-    const g = c.getContext("2d");
-    const font = '700 38px "Plus Jakarta Sans", system-ui, sans-serif';
-    g.font = font;
-    c.width = Math.ceil(g.measureText(teks).width) + 64;
-    c.height = 72;
-    g.font = font;
-    g.fillStyle = "#006b61";
-    g.beginPath();
-    g.roundRect(0, 0, c.width, c.height, 14);
-    g.fill();
-    g.fillStyle = "#ffffff";
-    g.textBaseline = "middle";
-    g.fillText(teks, 32, c.height / 2 + 2);
-    const tekstur = new THREE.CanvasTexture(c);
-    tekstur.colorSpace = THREE.SRGBColorSpace;
-    const sprite = lama?.sprite ?? new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
-    const bahan = sprite.material;
-    bahan.map?.dispose();
-    bahan.map = tekstur;
-    bahan.needsUpdate = true;
-    const tinggi = 0.5;
-    sprite.scale.set(tinggi * c.width / c.height, tinggi, 1);
-    sprite.position.copy(ke3d(titik(r, r.w / 2, r.d - 0.3), 3));
-    sprite.renderOrder = 10;
-    if (!lama) this.scene.add(sprite);
-    sprite.visible = this.fokusRuang === r.id;
-    this.papan.set(r.id, { sprite, teks });
   }
   // ------------------------------------------------------------------ karakter
   /** Orang sederhana dari bentuk dasar: kaki, badan kapsul, kepala, rambut. Menghadap +z. */
@@ -912,6 +1033,36 @@ class Peta3D {
     return s;
   }
   // ------------------------------------------------------------------ model .glb opsional
+  /** Menggeser permukaan sebidang satu per satu di sela bingkai, agar halaman tidak tersendat. */
+  hentikanKedip(akar) {
+    const antre = [];
+    akar.traverse((o) => {
+      if (o.isMesh && o.name !== "langit" && /^baked_/.test(o.material.name)) antre.push(o);
+    });
+    let langkah = null;
+    const kerjakan = () => {
+      if (this.sudahDihancurkan) return;
+      try {
+        if (!langkah) {
+          const mesh = antre.shift();
+          if (!mesh) return;
+          langkah = geserSebidang(mesh);
+        }
+        const awal = performance.now();
+        while (performance.now() - awal < 8) {
+          if (langkah.next().done) {
+            langkah = null;
+            break;
+          }
+        }
+      } catch (e) {
+        console.warn("Penataan permukaan sebidang dilewati", e);
+        langkah = null;
+      }
+      setTimeout(kerjakan, 16);
+    };
+    setTimeout(kerjakan, 400);
+  }
   async muatModel() {
     const ada = async (url) => {
       try {
@@ -979,6 +1130,7 @@ class Peta3D {
         });
         this.scene.add(gltf.scene);
         this.dekor.visible = false;
+        this.hentikanKedip(gltf.scene);
         this.siapkanPintu(gltf.scene);
         gltf.scene.updateMatrixWorld(true);
         if (!this.pijak.length) console.warn("klinik.glb: permukaan pijak_* tidak ada");
