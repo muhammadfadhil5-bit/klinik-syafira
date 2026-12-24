@@ -4,7 +4,9 @@
     $url = $cabang->logoUrl();
     // Logo memanjang: ukuran kotak dipakai sebagai tinggi saja, lebarnya mengikuti gambar
     if ($url && $cabang->logoMelebar()) {
-        $class = str_replace('size-', 'h-', $class).' w-auto max-w-full';
+        // Ditulis utuh supaya kelas tingginya ikut dibuat Tailwind
+        $tinggi = ['size-6' => 'h-6', 'size-9' => 'h-9', 'size-10' => 'h-10', 'size-12' => 'h-12', 'size-full' => 'h-full'];
+        $class = ($tinggi[$class] ?? $class).' w-auto max-w-full';
     }
 @endphp
 @if($url)

@@ -17,7 +17,7 @@
             </div>
             <div class="mt-4 flex flex-col items-center gap-2 text-center">
                 @if($outlet?->logo_path)
-                    <span class="grid h-11 min-w-11 shrink-0 place-items-center rounded-xl bg-white p-1"><x-logo-outlet :outlet="$outlet" class="size-full" /></span>
+                    <span class="grid h-11 min-w-11 shrink-0 place-items-center rounded-xl bg-white p-1"><x-logo-outlet :outlet="$outlet" class="size-9" /></span>
                 @else
                     <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-white/15"><x-icon name="heart" class="size-6" /></span>
                 @endif
