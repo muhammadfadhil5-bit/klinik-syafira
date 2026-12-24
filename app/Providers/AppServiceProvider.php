@@ -17,6 +17,7 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -57,6 +58,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->arahkanAlamatFont();
+
         // Halaman booking online publik: batasi pengiriman form per IP agar tidak dipakai menebak data pasien / membanjiri kuota
         RateLimiter::for('booking-kirim', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
 
@@ -81,5 +84,14 @@ class AppServiceProvider extends ServiceProvider
             'user' => $e->user, 'user_nama' => mb_substr((string) ($e->credentials['username'] ?? $e->credentials['email'] ?? ''), 0, 100),
             'keterangan' => 'Percobaan login gagal untuk "'.($e->credentials['username'] ?? $e->credentials['email'] ?? '?').'"',
         ]));
+    }
+
+    /**
+     * CSS font hasil build memuat alamat "/build/..." dari akar domain, sehingga gagal dimuat bila aplikasi
+     * dipasang di subfolder (mis. /klinik). Arahkan ke alamat aset aplikasi saat halaman ditampilkan.
+     */
+    private function arahkanAlamatFont(): void
+    {
+        Blade::directive('fonts', fn (): string => "<?php echo str_replace('url(\"/build/', 'url(\"'.asset('build').'/', app(\\Illuminate\\Foundation\\Vite::class)->fonts()->toHtml()); ?>");
     }
 }
