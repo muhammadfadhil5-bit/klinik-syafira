@@ -36,7 +36,7 @@
             @foreach($links as $id => $label)<a href="{{ $onHome ? '' : $home }}#{{ $id }}" class="rounded-xl px-4 py-2 hover:bg-brand-50 hover:text-brand-700 transition-colors">{{ $label }}</a>@endforeach
         </nav>
         <div class="ml-auto lg:ml-0 flex shrink-0 items-center gap-1.5">
-            <a href="{{ auth()->check() ? route('dashboard') : route('login') }}" class="btn btn-primary h-10 px-4 sm:px-5 shadow-md shadow-brand-700/30">
+            <a href="{{ auth()->check() ? route('dashboard') : route('login') }}" class="btn btn-primary hidden lg:inline-flex h-10 px-5 shadow-md shadow-brand-700/30">
                 <x-icon name="user" class="size-4" /> {{ auth()->check() ? 'Dashboard' : 'Masuk' }}
             </a>
             <button type="button" class="btn btn-ghost btn-circle lg:hidden" data-menu-buka aria-controls="menu-hp" aria-expanded="false" aria-label="Buka menu">
@@ -51,6 +51,9 @@
     <nav class="absolute right-0 top-0 h-full w-72 max-w-[85vw] bg-base-100 p-5 flex flex-col gap-1 shadow-xl">
         <button type="button" class="btn btn-ghost btn-sm self-end" data-menu-tutup aria-label="Tutup menu">✕</button>
         @foreach($links as $id => $label)<a href="{{ $onHome ? '' : $home }}#{{ $id }}" class="btn btn-ghost justify-start" data-menu-tutup>{{ $label }}</a>@endforeach
+        <a href="{{ auth()->check() ? route('dashboard') : route('login') }}" class="btn btn-outline btn-primary justify-start mt-3">
+            <x-icon name="user" class="size-4" /> {{ auth()->check() ? 'Dashboard' : 'Masuk' }}
+        </a>
     </nav>
 </div>
 
@@ -84,7 +87,7 @@
     <div class="border-t border-white/10">
         <div class="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-20 sm:pb-5 sm:pr-20 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-neutral-content/60">
             <p>© {{ now()->year }} {{ \App\Models\Organisasi::utama()->nama }}</p>
-            <a href="{{ route('login') }}" class="link link-hover">Masuk (petugas)</a>
+            <a href="{{ route('login') }}" class="link link-hover">Masuk</a>
         </div>
     </div>
 </footer>
