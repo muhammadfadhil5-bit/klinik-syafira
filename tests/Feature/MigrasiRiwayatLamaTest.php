@@ -95,6 +95,21 @@ class MigrasiRiwayatLamaTest extends TestCase
         $this->get(route('rekam-medis.resume', $kunjungan->pasien_id))->assertOk()->assertSee('[Data lama] Diagnosa: INFLUENZA');
     }
 
+    public function test_opsi_rekam_medis_tidak_memindahkan_tagihan_dan_stok_masuk_keluar(): void
+    {
+        $this->isiDataLama();
+        $this->lama('tot_biaya', ['no_medrec' => '001', 'tgl_masuk' => '2026-01-05', 'no_daftar' => '1', 'pengeluaran' => 5000, 'pengeluaran_asli' => 5000, 'bayar' => 5000, 'sisa' => 0, 'deposit' => 0]);
+        $this->lama('penjualan_obat', ['no_faktur' => 'F1', 'tgl_faktur' => '2026-01-06', 'kd_obat' => 'O1', 'harga_jual' => 500, 'jml_obat' => 2, 'jml_harga' => 1000]);
+        $outlet = Outlet::aktif();
+
+        $this->perintah(['--simpan' => true, '--rekam-medis' => true])->expectsConfirmation("Outlet tujuan: {$outlet->kode} — {$outlet->nama}. Simpan riwayat lama?", 'yes')->assertSuccessful();
+
+        $this->assertSame(1, Kunjungan::count());
+        $this->assertSame(1, DB::table('reseps')->count());
+        $this->assertSame(0, DB::table('pembayarans')->count());
+        $this->assertSame(0, DB::table('penjualan_bebas')->count());
+    }
+
     public function test_tagihan_inap_dan_stok_obat_masuk_tanpa_jurnal_dan_hutang(): void
     {
         $this->isiDataLama();

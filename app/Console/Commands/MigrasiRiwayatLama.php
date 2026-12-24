@@ -18,7 +18,7 @@ use Throwable;
  */
 class MigrasiRiwayatLama extends Command
 {
-    protected $signature = 'migrasi:riwayat-lama {--outlet= : Kode outlet tujuan} {--simpan : Simpan; tanpa opsi ini hanya simulasi}';
+    protected $signature = 'migrasi:riwayat-lama {--outlet= : Kode outlet tujuan} {--simpan : Simpan; tanpa opsi ini hanya simulasi} {--rekam-medis : Hanya rekam medis, tanpa tagihan, deposit, obat masuk/keluar, supplier, dan pegawai}';
 
     protected $description = 'Pindahkan riwayat layanan dan transaksi dari aplikasi lama';
 
@@ -110,10 +110,11 @@ class MigrasiRiwayatLama extends Command
         $sudahBayar = DB::table('pembayarans')->pluck('kunjungan_id')->flip()->all();
         $sudahLab = DB::table('order_penunjangs')->pluck('kunjungan_id')->flip()->all();
         $sudahInap = DB::table('rawat_inaps')->pluck('no_ranap')->flip()->all();
-        $tagihan = $this->perKunjungan('tot_biaya', ['pengeluaran', 'pengeluaran_asli', 'bayar', 'sisa', 'deposit']);
-        $konsul = $this->perKunjungan('penggunaan_dokter', ['besar_biaya']);
+        $medis = (bool) $this->option('rekam-medis');
+        $tagihan = $medis ? [] : $this->perKunjungan('tot_biaya', ['pengeluaran', 'pengeluaran_asli', 'bayar', 'sisa', 'deposit']);
+        $konsul = $medis ? [] : $this->perKunjungan('penggunaan_dokter', ['besar_biaya']);
         $lab = $this->perKunjungan('penggunaan_lab', ['kd_lab', 'biaya_lab']);
-        $deposit = $this->perKunjungan('deposit', ['sebesar', 'tgl_deposit'], 'no_daftar_inap');
+        $deposit = $medis ? [] : $this->perKunjungan('deposit', ['sebesar', 'tgl_deposit'], 'no_daftar_inap');
         $kamar = $this->perKunjungan('penggunaan_ruangan', ['kd_ruangan']);
         $ruang = $lama->table('ruangan')->pluck('nama_ruangan', 'kd_ruangan');
         $kini = now();
@@ -208,9 +209,11 @@ class MigrasiRiwayatLama extends Command
             }
         }
 
-        $this->pendukung($outletId);
-        $this->penjualan($outletId, $obat);
-        $this->pembelian($outletId, $obat);
+        if (! $medis) {
+            $this->pendukung($outletId);
+            $this->penjualan($outletId, $obat);
+            $this->pembelian($outletId, $obat);
+        }
     }
 
     /**
