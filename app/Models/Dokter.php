@@ -64,6 +64,30 @@ class Dokter extends Model
         return ! $this->jadwalKhususPada($tanggal)?->tidakHadir();
     }
 
+    /**
+     * Hari praktik menurut jadwal mingguan (0 = Minggu), null bila jadwalnya belum diisi sama sekali.
+     * Kolom libur nasional tidak dipakai di sini karena aplikasi tidak punya kalender libur.
+     *
+     * @return list<int>|null
+     */
+    public function hariPraktik(): ?array
+    {
+        if (collect(array_keys(self::HARI))->every(fn (string $hari) => blank($this->{'jadwal_'.$hari}))) {
+            return null;
+        }
+
+        return collect(['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu'])
+            ->filter(fn (string $hari) => filled($this->{'jadwal_'.$hari}))->keys()->all();
+    }
+
+    /** Dijadwalkan praktik pada tanggal tersebut: menurut jadwal mingguan atau jam khusus. */
+    public function praktikPada(Carbon $tanggal): bool
+    {
+        $hari = $this->hariPraktik();
+
+        return $hari === null || in_array($tanggal->dayOfWeek, $hari, true) || $this->jadwalKhususPada($tanggal)?->jenis === 'ubah_jam';
+    }
+
     /** Jam praktik pada tanggal tertentu: jam khusus bila ada, selain itu jam praktik biasa. */
     public function jamPraktekPada(Carbon $tanggal): ?string
     {

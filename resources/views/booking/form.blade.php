@@ -86,7 +86,7 @@
                                 <span class="text-xs font-semibold" :class="d.sisa > 0 ? 'text-emerald-700' : 'text-rose-600'" x-text="d.sisa > 0 ? 'Sisa ' + d.sisa : (d.ket && d.ket.startsWith('Tidak hadir') ? 'Tidak praktik' : 'Penuh')"></span>
                             </label>
                         </template>
-                        <p x-show="!memuat && !dokters.length" class="text-sm text-slate-500">Belum ada dokter di poli ini.</p>
+                        <p x-show="!memuat && !dokters.length" class="text-sm text-slate-500">Tidak ada dokter yang praktik di poli ini pada tanggal tersebut.</p>
                     </div>
                 </fieldset>
 

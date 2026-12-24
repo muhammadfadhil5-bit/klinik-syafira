@@ -80,6 +80,10 @@ class Booking
     public static function dokterBertugas(Dokter $dokter, Carbon $tanggal): Dokter
     {
         if ($dokter->hadirPada($tanggal)) {
+            if (! $dokter->praktikPada($tanggal)) {
+                throw ValidationException::withMessages(['dokter_id' => "{$dokter->nama} tidak dijadwalkan praktik pada {$tanggal->translatedFormat('l, d M Y')}. Pilih dokter lain."]);
+            }
+
             return $dokter;
         }
         $pengganti = $dokter->penggantiPada($tanggal);
@@ -95,7 +99,7 @@ class Booking
     /** Sisa kuota dokter pada tanggal tertentu (0 bila dokter tidak hadir). */
     public static function sisaKuota(Dokter $dokter, Carbon $tanggal): int
     {
-        if (! $dokter->hadirPada($tanggal)) {
+        if (! $dokter->hadirPada($tanggal) || ! $dokter->praktikPada($tanggal)) {
             return 0;
         }
         $terisi = Kunjungan::where('dokter_id', $dokter->id)->whereDate('tanggal', $tanggal)->where('status', '!=', 'batal')->count();

@@ -74,6 +74,7 @@ class BookingOnlineController extends Controller
         $tanggal = Carbon::parse($request->string('tanggal')->toString() ?: today()->toDateString())->startOfDay();
 
         return response()->json(Dokter::active()->where('poli_id', $request->integer('poli_id'))->orderBy('nama')->get()
+            ->filter(fn (Dokter $d) => $d->praktikPada($tanggal))->values()
             ->map(fn (Dokter $d) => ['id' => $d->id, 'nama' => $d->nama, 'jam' => $d->jamPraktekPada($tanggal), 'sisa' => Booking::sisaKuota($d, $tanggal),
                 'ket' => $d->keteranganJadwalPada($tanggal)]));
     }

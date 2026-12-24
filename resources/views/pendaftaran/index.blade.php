@@ -82,9 +82,10 @@
                       x-data="{
                         pasien: @js($pasien ? ['id' => $pasien->id, 'no_rm' => $pasien->no_rm, 'nama' => $pasien->nama, 'jk' => $pasien->jenis_kelamin, 'umur' => $pasien->umur, 'umur_tahun' => $pasien->tanggal_lahir?->age, 'perlu_dilengkapi' => $pasien->perluDilengkapi(), 'alamat' => $pasien->alamat, 'penjamin_id' => $pasien->penjamin_id, 'penjamin' => $pasien->penjamin?->nama, 'no_kartu' => $pasien->no_kartu] : null),
                         poli: '{{ old('poli_id') }}', dokter: '{{ old('dokter_id') }}', penjamin: '{{ old('penjamin_id', $pasien?->penjamin_id) }}',
-                        dokters: @js($dokters->map(fn ($d) => ['id' => $d->id, 'nama' => $d->nama, 'poli_id' => $d->poli_id, 'ket' => $jadwalHariIni[$d->id]['ket'] ?? null, 'hadir' => $jadwalHariIni[$d->id]['hadir'] ?? true, 'ganti' => $jadwalHariIni[$d->id]['pengganti'] ?? null])),
+                        dokters: @js($dokters->map(fn ($d) => ['id' => $d->id, 'nama' => $d->nama, 'poli_id' => $d->poli_id, 'hari' => $d->hariPraktik(), 'tambahan' => $tanggalTambahan[$d->id] ?? [], 'ket' => $jadwalHariIni[$d->id]['ket'] ?? null, 'hadir' => $jadwalHariIni[$d->id]['hadir'] ?? true, 'ganti' => $jadwalHariIni[$d->id]['pengganti'] ?? null])),
                         get dokterDipilih() { return this.dokters.find(d => d.id == this.dokter) },
-                        get dokterPoli() { return this.dokters.filter(d => d.poli_id == this.poli) },
+                        praktik(d) { return d.hari === null || d.hari.includes(new Date(this.tanggal + 'T00:00').getDay()) || d.tambahan.includes(this.tanggal) },
+                        get dokterPoli() { return this.dokters.filter(d => d.poli_id == this.poli && this.praktik(d)) },
                         kartu: @js($pasien?->kartuBpjs()),
                         bpjsIds: @js($penjamins->where('jenis', 'bpjs')->pluck('id')->values()),
                         get isBpjs() { return this.bpjsIds.includes(Number(this.penjamin)) },
@@ -93,7 +94,8 @@
                         tanggal: @js(old('tanggal', today()->toDateString())),
                         get booking() { return this.tanggal > @js(today()->toDateString()) },
                       }"
-                      x-init="$watch('poli', () => { dokter = dokterPoli.length === 1 ? dokterPoli[0].id : '' })">
+                      x-init="$watch('poli', () => { dokter = dokterPoli.length === 1 ? dokterPoli[0].id : '' });
+                              $watch('tanggal', () => { if (! dokterPoli.some(d => d.id == dokter)) { dokter = dokterPoli.length === 1 ? dokterPoli[0].id : '' } })">
                     @csrf
                     <div class="card-head"><div class="card-title" x-text="booking ? 'Booking pendaftaran' : 'Form pendaftaran'"></div><div class="flex items-center gap-2"><span class="text-xs text-slate-400">{{ now()->translatedFormat('d M Y') }}</span><button type="button" @click="tutup()" class="btn btn-ghost btn-sm" title="Tutup"><x-icon name="x" class="size-4" /></button></div></div>
                     <div class="card-body space-y-4">
@@ -128,7 +130,7 @@
                         <div>
                             <label class="label">Dokter <span class="text-rose-500">*</span></label>
                             <select name="dokter_id" x-model="dokter" class="input" :disabled="!poli">
-                                <option value="">— pilih poli dahulu —</option>
+                                <option value="" x-text="! poli ? '— pilih poli dahulu —' : (dokterPoli.length ? '— pilih dokter —' : 'Tidak ada dokter yang praktik pada tanggal ini')"></option>
                                 <template x-for="d in dokterPoli" :key="d.id"><option :value="d.id" x-text="d.nama + (!booking && d.ket ? ' (' + d.ket + ')' : '')" :selected="d.id == dokter"></option></template>
                             </select>
                             <p x-show="!booking && dokterDipilih?.ket" x-cloak class="mt-1 rounded-lg px-2 py-1 text-xs font-medium" :class="dokterDipilih?.hadir ? 'bg-sky-50 text-sky-800' : 'bg-amber-50 text-amber-800'" x-text="'Hari ini: ' + (dokterDipilih?.ket ?? '') + (dokterDipilih && !dokterDipilih.hadir ? (dokterDipilih.ganti ? '. Pasien otomatis didaftarkan ke dokter pengganti.' : '. Pilih dokter lain.') : '')"></p>

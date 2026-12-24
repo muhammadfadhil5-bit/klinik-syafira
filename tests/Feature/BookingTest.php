@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Dokter;
+use App\Models\JadwalKhususDokter;
 use App\Models\Kunjungan;
 use App\Models\Outlet;
 use App\Models\Pasien;
@@ -61,6 +62,31 @@ class BookingTest extends TestCase
         ])->assertSessionHasNoErrors()->assertSessionHas('success');
 
         return Kunjungan::latest('id')->firstOrFail();
+    }
+
+    public function test_daftar_dokter_booking_hanya_yang_dijadwalkan_pada_tanggal_itu(): void
+    {
+        $this->dokter->update(['jadwal_kamis' => '07:00-21:00']);
+        $jumat = Dokter::create(['poli_id' => $this->poli->id, 'nama' => 'dr. Jumat', 'tarif_konsul' => 0, 'kuota_harian' => 2, 'jadwal_jumat' => '07:00-21:00']);
+        $url = route('booking.dokter', $this->outlet->kode).'?poli_id='.$this->poli->id.'&tanggal=';
+
+        $this->assertSame([$this->dokter->id], $this->getJson($url.'2026-12-10')->json('*.id'));
+        $this->assertSame([$jumat->id], $this->getJson($url.'2026-12-11')->json('*.id'));
+
+        $this->actingAs($this->user('pendaftaran'))->post('/pendaftaran', [
+            'pasien_id' => $this->pasien->id, 'poli_id' => $this->poli->id, 'dokter_id' => $jumat->id,
+            'penjamin_id' => $this->umum->id, 'tanggal' => '2026-12-10',
+        ])->assertSessionHasErrors('dokter_id');
+    }
+
+    public function test_jam_khusus_membuat_dokter_bisa_dipilih_di_luar_jadwal_mingguan(): void
+    {
+        $this->dokter->update(['jadwal_jumat' => '07:00-21:00']);
+        $this->assertFalse($this->dokter->praktikPada(Carbon::parse('2026-12-10')));
+
+        JadwalKhususDokter::create(['dokter_id' => $this->dokter->id, 'tanggal_mulai' => '2026-12-10', 'tanggal_selesai' => '2026-12-10', 'jenis' => 'ubah_jam', 'jam_praktek' => '09:00-10:00']);
+
+        $this->assertTrue($this->dokter->fresh()->praktikPada(Carbon::parse('2026-12-10')));
     }
 
     public function test_petugas_booking_lalu_checkin_di_hari_kunjungan(): void

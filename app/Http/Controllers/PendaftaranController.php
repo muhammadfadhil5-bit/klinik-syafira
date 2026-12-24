@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Dokter;
+use App\Models\JadwalKhususDokter;
 use App\Models\Kunjungan;
 use App\Models\Outlet;
 use App\Models\Pasien;
@@ -14,6 +15,7 @@ use App\Services\Bpjs\AntreanFktpService;
 use App\Services\Bpjs\BpjsService;
 use App\Services\Bpjs\PcareException;
 use App\Services\Notif;
+use Carbon\CarbonPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -41,6 +43,10 @@ class PendaftaranController extends Controller
             'jadwalHariIni' => Dokter::active()->get()->mapWithKeys(fn (Dokter $d) => [$d->id => [
                 'ket' => $d->keteranganJadwalPada(today()), 'hadir' => $d->hadirPada(today()), 'pengganti' => $d->penggantiPada(today())?->id,
             ]])->filter(fn (array $j) => $j['ket'] !== null),
+            'tanggalTambahan' => JadwalKhususDokter::where('jenis', 'ubah_jam')->whereDate('tanggal_selesai', '>=', today())->get()
+                ->groupBy('dokter_id')->map(fn ($jadwal) => $jadwal->flatMap(fn (JadwalKhususDokter $j) => collect(CarbonPeriod::create(
+                    $j->tanggal_mulai->max(today()), $j->tanggal_selesai->min(today()->addDays(Booking::maksHari()))
+                ))->map->toDateString())->values()),
             'penjamins' => Penjamin::active()->get(),
             'pasien' => $request->pasien_id ? Pasien::with('penjamin')->find($request->pasien_id) : null,
             'checkin' => $request->checkin ? Kunjungan::with(['pasien.penjamin', 'poli', 'dokter'])->where('status', 'booking')->find($request->checkin) : null,
