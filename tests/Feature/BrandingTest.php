@@ -72,15 +72,19 @@ class BrandingTest extends TestCase
         }
     }
 
-    public function test_u5_logo_pt_dipakai_di_sidebar_bukan_logo_outlet(): void
+    public function test_u5_sidebar_memakai_logo_outlet_bila_ada_selain_itu_logo_pt(): void
     {
+        $admin = $this->user('admin');
         Storage::fake('local');
         Storage::disk('local')->put('organisasi/logo.png', UploadedFile::fake()->image('o.png', 200, 200)->getContent());
         Organisasi::utama()->update(['logo_path' => 'organisasi/logo.png']);
         $this->a->update(['logo_path' => 'outlets/a.png']);
-        $admin = $this->user('admin');
-        $this->bukaOutlet($admin, $this->a);
 
+        $this->bukaOutlet($admin, $this->a);
+        $this->actingAs($admin)->get('/dashboard')->assertOk()
+            ->assertSee('/outlet-logo/'.$this->a->uuid, false)->assertDontSee('src="'.route('organisasi.logo'), false);
+
+        $this->bukaOutlet($admin, $this->b);
         $this->actingAs($admin)->get('/dashboard')->assertOk()
             ->assertSee(route('organisasi.logo'), false)->assertDontSee('/outlet-logo/', false);
     }
