@@ -75,6 +75,16 @@ class PenunjangTest extends TestCase
         ]);
     }
 
+    public function test_pemeriksaan_tanpa_order_penunjang_lolos_seperti_dikirim_browser(): void
+    {
+        $k = $this->daftar();
+
+        // Tanpa centang, browser tetap mengirim input tersembunyi items="" (menjadi null oleh ConvertEmptyStringsToNull)
+        $this->periksa($k, 'simpan', ['penunjang' => ['lab' => ['items' => ''], 'rad' => ['items' => '']]])->assertSessionHasNoErrors();
+
+        $this->assertSame(0, OrderPenunjang::where('kunjungan_id', $k->id)->count());
+    }
+
     public function test_dokter_order_lab_dan_radiologi_lalu_hasil_divalidasi_dan_ditagihkan(): void
     {
         $k = $this->daftar();

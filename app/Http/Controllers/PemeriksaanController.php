@@ -122,7 +122,7 @@ class PemeriksaanController extends Controller
             'tindakan.*.tindakan_id' => ['required', Rule::exists('tindakans', 'id')->whereNull('jenis_penunjang')],
             'tindakan.*.qty' => 'required|integer|min:1|max:99',
             'penunjang' => 'nullable|array',
-            'penunjang.*.items' => 'array|max:40',
+            'penunjang.*.items' => 'nullable|array|max:40',
             'penunjang.*.items.*' => 'integer',
             'penunjang.*.cito' => 'nullable|boolean',
             'penunjang.*.catatan' => 'nullable|string|max:500',
