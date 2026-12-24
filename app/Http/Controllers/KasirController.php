@@ -14,6 +14,7 @@ use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatService;
 use App\Services\RevisiPelayanan;
 use App\Services\Tarif;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -110,7 +111,10 @@ class KasirController extends Controller
 
     public function store(Request $request, Kunjungan $kunjungan, RevisiPelayanan $revisi)
     {
-        abort_if($kunjungan->pembayaran || $kunjungan->status !== 'kasir', 422, 'Kunjungan sudah dibayar atau belum siap.');
+        if ($kunjungan->pembayaran) {
+            return $this->sudahDibayar($kunjungan->pembayaran);
+        }
+        abort_if($kunjungan->status !== 'kasir', 422, 'Kunjungan belum siap dibayar.');
 
         $data = $request->validate([
             'biaya_konsul' => 'nullable|numeric|min:0',
@@ -126,7 +130,10 @@ class KasirController extends Controller
             // Kunci kunjungan & cek ulang: klik ganda tidak boleh membuat dua pembayaran, dan rincian
             // dihitung dari data terbaru (bukan sebelum revisi resep farmasi yang terjadi bersamaan)
             $kunjungan = Kunjungan::whereKey($kunjungan->id)->lockForUpdate()->firstOrFail();
-            abort_if($kunjungan->pembayaran()->exists() || $kunjungan->status !== 'kasir', 422, 'Kunjungan sudah dibayar atau belum siap.');
+            if ($sudahAda = $kunjungan->pembayaran()->first()) {
+                return $sudahAda;
+            }
+            abort_if($kunjungan->status !== 'kasir', 422, 'Kunjungan belum siap dibayar.');
             $kunjungan->load(['penjamin', 'tindakans', 'resep.items', 'dokter']);
             $r = $this->rincian($kunjungan);
 
@@ -192,6 +199,11 @@ class KasirController extends Controller
             return $p;
         });
 
+        // Kiriman ganda yang baru ketahuan di dalam kunci: pembayarannya milik request pertama
+        if (! $pembayaran->wasRecentlyCreated) {
+            return $this->sudahDibayar($pembayaran);
+        }
+
         // Sesi fisioterapi dikirim setelah dibayar: sebelum itu sesinya masih bisa dibatalkan
         $satusehat = app(SatuSehatService::class);
         $kunjungan = $kunjungan->fresh();
@@ -204,6 +216,11 @@ class KasirController extends Controller
         }
 
         return redirect()->route('kasir.invoice', $pembayaran)->with('success', 'Pembayaran berhasil disimpan.');
+    }
+
+    private function sudahDibayar(Pembayaran $pembayaran): RedirectResponse
+    {
+        return redirect()->route('kasir.invoice', $pembayaran)->with('info', 'Kunjungan ini sudah dibayar. Ini kwitansinya, tidak ada pembayaran kedua.');
     }
 
     /** Form revisi pembayaran yang sudah tersimpan (beserta item resep/tindakan bila obat belum diserahkan). */

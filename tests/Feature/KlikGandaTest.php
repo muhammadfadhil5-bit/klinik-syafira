@@ -110,7 +110,7 @@ class KlikGandaTest extends TestCase
         $this->assertSame(1, Jurnal::where('sumber', 'persediaan')->where('keterangan', 'like', 'HPP %')->count(), 'HPP hanya dijurnal sekali');
     }
 
-    public function test_pembayaran_kasir_dua_kali_ditolak_tanpa_error_database(): void
+    public function test_pembayaran_kasir_dua_kali_diarahkan_ke_kwitansi_tanpa_bayar_ganda(): void
     {
         $k = $this->kunjunganSiapKasir();
         $basi = Kunjungan::with('pembayaran')->findOrFail($k->id);
@@ -118,10 +118,9 @@ class KlikGandaTest extends TestCase
         $kasir = $this->user('kasir');
         $this->actingAs($kasir)->post("/kasir/{$k->id}", ['metode' => 'tunai', 'bayar' => 100000])->assertSessionHasNoErrors();
 
-        $this->assertThrows(
-            fn () => $this->panggil(KasirController::class, 'store', ['kunjungan' => $basi], ['metode' => 'tunai', 'bayar' => 100000]),
-            fn (HttpException $e) => $e->getStatusCode() === 422,
-        );
+        $ulang = $this->panggil(KasirController::class, 'store', ['kunjungan' => $basi], ['metode' => 'tunai', 'bayar' => 100000]);
+
+        $this->assertSame(route('kasir.invoice', $k->pembayaran()->firstOrFail()), $ulang->getTargetUrl());
         $this->assertSame(1, $k->pembayaran()->count());
     }
 

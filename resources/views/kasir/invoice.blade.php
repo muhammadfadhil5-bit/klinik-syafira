@@ -1,5 +1,8 @@
 <x-layouts.print title="Invoice {{ $p->no_invoice }}">
     @php $rp = fn ($n) => number_format($n, 0, ',', '.'); $k = $p->kunjungan; @endphp
+    @if(session('info'))
+        <div class="mx-auto mt-6 max-w-2xl rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800 ring-1 ring-amber-200 print:hidden" role="status">{{ session('info') }}</div>
+    @endif
     <div class="mx-auto my-6 max-w-2xl bg-white p-10 shadow print:my-0 print:p-0 print:shadow-none">
         <div class="flex items-start justify-between">
             <div class="flex items-center gap-3">

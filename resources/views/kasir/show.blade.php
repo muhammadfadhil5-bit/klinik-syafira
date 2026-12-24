@@ -126,7 +126,7 @@
         </div>
 
         <form method="POST" action="{{ route('kasir.store', $kunjungan) }}" class="card h-fit"
-              x-data="{ konsulDefault: {{ $rincian['konsul'] }}, adminDefault: {{ $rincian['admin'] }},
+              x-data="{ mengirim: false, konsulDefault: {{ $rincian['konsul'] }}, adminDefault: {{ $rincian['admin'] }},
                        konsul: {{ (float) old('biaya_konsul', $rincian['konsul']) }},
                        admin: {{ (float) old('biaya_admin', $rincian['admin']) }},
                        lainnya: {{ $rincian['tindakan'] + $rincian['obat'] }},
@@ -143,7 +143,8 @@
                        get sub() { return (+this.konsul || 0) + (+this.admin || 0) + this.lainnya },
                        get total() { return Math.max(this.sub - (+this.diskon || 0), 0) },
                        get tagihan() { return Math.max(this.total - Math.min(+this.tanggung || 0, this.total), 0) },
-                       get kembali() { return (+this.bayar || 0) - this.tagihan } }">
+                       get kembali() { return (+this.bayar || 0) - this.tagihan } }"
+              @submit="mengirim = true" @pageshow.window="mengirim = false">
             @csrf
             <div class="card-head">
                 <div class="card-title">Pembayaran</div>
@@ -189,7 +190,7 @@
                 </div>
             </div>
             <div class="border-t border-slate-100 p-5">
-                <button class="btn btn-primary w-full py-3" :disabled="metode === 'tunai' && tagihan > 0 && kembali < 0"><x-icon name="check" class="size-4" /> Simpan Pembayaran</button>
+                <button class="btn btn-primary w-full py-3" :disabled="mengirim || (metode === 'tunai' && tagihan > 0 && kembali < 0)"><x-icon name="check" class="size-4" /> Simpan Pembayaran</button>
             </div>
         </form>
     </div>

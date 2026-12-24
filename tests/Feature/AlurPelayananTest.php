@@ -177,8 +177,11 @@ class AlurPelayananTest extends TestCase
         $this->assertEquals(30000, $p->kembali);
         $this->assertSame('farmasi', $k->fresh()->status);
 
-        // Tidak boleh bayar dua kali
-        $this->actingAs($kasir)->post("/kasir/{$k->id}", ['metode' => 'tunai', 'bayar' => 150000])->assertStatus(422);
+        // Tidak boleh bayar dua kali: kiriman ulang diarahkan ke kwitansi yang sudah ada
+        $this->actingAs($kasir)->post("/kasir/{$k->id}", ['metode' => 'tunai', 'bayar' => 150000])
+            ->assertRedirect("/kasir/invoice/{$p->id}")->assertSessionHas('info');
+        $this->assertSame(1, $k->pembayaran()->count());
+        $this->actingAs($kasir)->get("/kasir/invoice/{$p->id}")->assertOk();
 
         // 6. Serahkan obat -> stok berkurang + kartu stok tercatat, kunjungan selesai
         $this->actingAs($apoteker)->patch("/farmasi/{$k->resep->id}/serahkan")->assertRedirect('/farmasi');
