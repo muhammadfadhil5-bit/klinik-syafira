@@ -48,7 +48,7 @@ class BpjsService
             'ketAktif' => $d['ketAktif'] ?? null,
             'noKartu' => $d['noKartu'] ?? null,
             'nama' => $d['nama'] ?? null,
-            'nik' => $d['noKTP'] ?? null,
+            'nik' => ($d['noKTP'] ?? null) ?: ($jenis === 'nik' ? $nomor : null),
             'sex' => $d['sex'] ?? null,
             'tglLahir' => $tgl($d['tglLahir'] ?? null),
             'noHP' => $d['noHP'] ?? null,

@@ -376,7 +376,7 @@
                     if (r.sex) { const rb = f.querySelector('[name=jenis_kelamin][value=' + r.sex + ']'); if (rb && !f.querySelector('[name=jenis_kelamin]:checked')) rb.checked = true; }
                     if (r.noKartu && !this.jkn && this.bpjsIds.length) this.jkn = r.noKartu;
                     this.faskesIni = !!(r.kdProvider && this.kodeFaskes && String(r.kdProvider) === String(this.kodeFaskes));
-                    this.statusBpjs = (r.aktif ? 'AKTIF' : 'TIDAK AKTIF') + (r.ketAktif ? ' (' + r.ketAktif + ')' : '') +
+                    this.statusBpjs = (r.ketAktif || (r.aktif ? 'AKTIF' : 'TIDAK AKTIF')) +
                         ', terdaftar di FKTP ' + (r.kdProvider || '-') + ' - ' + (r.provider || '-') + (this.faskesIni ? '' : ', tidak terdaftar di FKTP ini');
                 },
             }));

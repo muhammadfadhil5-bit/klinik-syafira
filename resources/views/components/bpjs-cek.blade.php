@@ -34,7 +34,7 @@
             </div>
             <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
                 <span>No. kartu: <b class="font-mono" x-text="cek.r.noKartu"></b></span>
-                <span>NIK: <b class="font-mono" x-text="cek.r.nik || '-'"></b></span>
+                <span x-show="cek.r.nik">NIK: <b class="font-mono" x-text="cek.r.nik"></b></span>
                 <span x-text="cek.r.jenisPeserta"></span><span x-text="cek.r.kelas"></span>
                 <span class="col-span-2">Faskes: <b x-text="(cek.r.kdProvider || '') + ' ' + (cek.r.provider || '')"></b></span>
             </div>
