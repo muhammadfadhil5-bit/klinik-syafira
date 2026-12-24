@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\HasGlobalId;
 use App\Models\Concerns\MilikOutlet;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -193,6 +194,28 @@ class Pasien extends Model
             ->max(DB::raw('CAST(SUBSTRING(no_rm, '.(strlen($awal) + 1).') AS UNSIGNED)'));
 
         return $awal.str_pad(((int) $last) + 1, 6, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Pasien yang kemungkinan orang yang sama: NIK sama, atau nama sama dengan tanggal lahir sama.
+     * Data lama sering tidak punya tanggal lahir, jadi yang kosong ikut dianggap mirip.
+     *
+     * @return Collection<int, Pasien>
+     */
+    public static function mirip(?string $nik, ?string $nama, ?string $tanggalLahir): Collection
+    {
+        $nik = preg_match('/^\d{16}$/', (string) $nik) ? $nik : null;
+        $nama = trim((string) $nama);
+        $tanggalLahir = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $tanggalLahir) ? $tanggalLahir : null;
+        if (! $nik && ($nama === '' || ! $tanggalLahir)) {
+            return new Collection;
+        }
+
+        return static::where(fn ($w) => $w
+            ->when($nik, fn ($q) => $q->orWhere('nik', $nik))
+            ->when($nama !== '' && $tanggalLahir, fn ($q) => $q->orWhere(fn ($n) => $n->where('nama', $nama)
+                ->where(fn ($t) => $t->whereNull('tanggal_lahir')->orWhereDate('tanggal_lahir', $tanggalLahir)))))
+            ->orderBy('no_rm')->limit(5)->get();
     }
 
     public function scopeCari($q, ?string $s)

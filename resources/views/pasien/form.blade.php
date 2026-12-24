@@ -56,6 +56,28 @@
         <p x-show="pesan" x-cloak class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 ring-1 ring-rose-200" x-text="pesan"></p>
         @if($errors->any())<p class="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 ring-1 ring-rose-200">Ada isian yang belum benar. Periksa tanda merah di tiap tab.</p>@endif
 
+        @unless($pasien->exists)
+            <div class="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200"
+                 x-data="{ daftar: [], async cek() {
+                        const f = document.getElementById('form-kepesertaan'), isi = n => f.elements[n]?.value ?? '';
+                        const q = new URLSearchParams({ nik: isi('nik'), nama: isi('nama'), tanggal_lahir: isi('tanggal_lahir'), from: isi('from') });
+                        const r = await fetch(@js(route('pasien.mirip')) + '?' + q, { headers: { Accept: 'application/json' } });
+                        this.daftar = r.ok ? await r.json() : [];
+                    } }"
+                 x-init="const f = document.getElementById('form-kepesertaan'); let t; ['input', 'change'].forEach(e => f.addEventListener(e, () => { clearTimeout(t); t = setTimeout(() => cek(), 500) })); $nextTick(() => cek())"
+                 x-show="daftar.length || {{ $errors->has('pasien_mirip') ? 'true' : 'false' }}" x-cloak>
+                <p class="font-bold">Pasien ini mungkin sudah terdaftar. Pakai data lama supaya riwayatnya tidak terpisah.</p>
+                @error('pasien_mirip')<p class="mt-1">{{ $message }}</p>@enderror
+                <ul class="mt-2 space-y-1">
+                    <template x-for="p in daftar" :key="p.no_rm">
+                        <li><a :href="p.url" class="font-semibold underline" x-text="p.nama + ' · RM ' + p.no_rm"></a>
+                            <span x-text="' · ' + (p.lahir ?? 'tanggal lahir belum diisi') + (p.alamat ? ' · ' + p.alamat : '')"></span></li>
+                    </template>
+                </ul>
+                <label class="mt-2 flex items-center gap-2 font-semibold"><input type="checkbox" name="bukan_pasien_sama" value="1" @checked(old('bukan_pasien_sama'))> Bukan orang yang sama, simpan sebagai pasien baru</label>
+            </div>
+        @endunless
+
         {{-- 1. Identitas --}}
         <div data-tab="1" x-show="tab === 1" class="card">
             <div class="card-head"><div class="card-title">Identitas peserta</div></div>

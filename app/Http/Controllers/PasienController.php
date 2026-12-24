@@ -9,6 +9,7 @@ use App\Models\Penjamin;
 use App\Models\RmeAkses;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -42,6 +43,12 @@ class PasienController extends Controller
     public function store(Request $request)
     {
         [$data, $kontak, $pekerjaan, $asuransis] = $this->validated($request);
+        if (! $request->boolean('bukan_pasien_sama')) {
+            $mirip = Pasien::mirip($data['nik'] ?? null, $data['nama'], $request->input('tanggal_lahir'));
+            if ($mirip->isNotEmpty()) {
+                throw ValidationException::withMessages(['pasien_mirip' => 'Pasien ini mungkin sudah terdaftar: '.$mirip->map(fn (Pasien $p) => "{$p->nama} ({$p->no_rm})")->implode(', ').'. Pakai data yang lama, atau centang "Bukan orang yang sama" untuk tetap menyimpan.']);
+            }
+        }
         $pasien = DB::transaction(function () use ($data, $kontak, $pekerjaan, $asuransis, $request) {
             $pasien = Pasien::create($data + ['no_rm' => Pasien::nextNoRm(), 'kepesertaan_lengkap_at' => now()]);
             $this->simpanAnak($pasien, $kontak, $pekerjaan, $asuransis, $request);
@@ -50,6 +57,14 @@ class PasienController extends Controller
         });
 
         return $this->selesai($request, $pasien, "Pasien {$pasien->nama} terdaftar dengan No. RM {$pasien->no_rm}.");
+    }
+
+    /** Pasien yang mirip dengan isian Peserta Baru, untuk diperingatkan selagi petugas mengetik. */
+    public function mirip(Request $request): JsonResponse
+    {
+        return response()->json(Pasien::mirip($request->query('nik'), $request->query('nama'), $request->query('tanggal_lahir'))
+            ->map(fn (Pasien $p) => ['no_rm' => $p->no_rm, 'nama' => $p->nama, 'lahir' => $p->tanggal_lahir?->translatedFormat('d M Y'), 'alamat' => $p->alamat,
+                'url' => $request->query('from') === 'pendaftaran' ? route('pendaftaran.index', ['pasien_id' => $p->id]) : route('pasien.show', $p)])->values());
     }
 
     public function show(Pasien $pasien)

@@ -42,6 +42,24 @@ class KepesertaanTest extends TestCase
         return $this->actingAs($this->user($role))->post('/pasien', DataKepesertaan::lengkap($this->umum, $ganti));
     }
 
+    public function test_pasien_dengan_nama_dan_tanggal_lahir_sama_diperingatkan_sebelum_disimpan(): void
+    {
+        $lama = Pasien::create(['no_rm' => 'M00001-1', 'nama' => 'Siti Aminah', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1990-05-05', 'penjamin_id' => $this->umum->id]);
+        $data = ['nama' => 'SITI AMINAH', 'tanggal_lahir' => '1990-05-05'];
+
+        $this->simpan($data)->assertSessionHasErrors('pasien_mirip');
+        $this->assertSame(1, Pasien::count());
+
+        $this->getJson('/pasien/mirip?nama=siti+aminah&tanggal_lahir=1990-05-05')->assertOk()->assertJsonPath('0.no_rm', 'M00001-1');
+        $this->getJson('/pasien/mirip?nama=siti+aminah&tanggal_lahir=1991-01-01')->assertOk()->assertExactJson([]);
+
+        $lama->update(['tanggal_lahir' => null]);
+        $this->getJson('/pasien/mirip?nama=siti+aminah&tanggal_lahir=1990-05-05')->assertJsonPath('0.no_rm', 'M00001-1');
+
+        $this->simpan($data + ['bukan_pasien_sama' => '1'])->assertSessionHasNoErrors();
+        $this->assertSame(2, Pasien::count());
+    }
+
     public function test_u1_peserta_baru_tersimpan_dari_pendaftaran_dan_kembali_dengan_peserta_terpilih(): void
     {
         $this->actingAs($this->user('pendaftaran'))->post('/pasien', DataKepesertaan::lengkap($this->umum, ['from' => 'pendaftaran', 'nama' => 'Siti Aminah']))

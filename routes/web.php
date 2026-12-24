@@ -96,6 +96,7 @@ Route::middleware('auth')->group(function () {
 
     // Pasien & pendaftaran
     Route::middleware('role:pendaftaran,perawat,bidan,dokter,fisioterapis')->group(function () {
+        Route::get('pasien/mirip', [Controllers\PasienController::class, 'mirip'])->name('pasien.mirip');
         Route::resource('pasien', Controllers\PasienController::class)->except('destroy');
         Route::get('pasien/{pasien}/kartu', [Controllers\PasienController::class, 'kartu'])->name('pasien.kartu');
         Route::get('pasien/{pasien}/dokumen/{jenis}', [Controllers\PasienController::class, 'dokumen'])->where('jenis', 'ktp|kis|kk|foto')->name('pasien.dokumen');
