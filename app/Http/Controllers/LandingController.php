@@ -91,7 +91,7 @@ class LandingController extends Controller
                 'jadwal' => collect(Dokter::HARI)->map(fn (string $label, string $hari) => (string) $d->{"jadwal_$hari"})->all(),
                 'hari_ini' => $d->keteranganJadwalPada(today()),
             ])->values();
-            $jam = 'Buka '.$outlet->setelan('jam_buka', '08:00').'–'.$outlet->setelan('jam_tutup', '21:00');
+            $jam = $outlet->jamOperasional();
 
             return [
                 'kode' => $outlet->kode, 'nama' => $outlet->nama, 'alamat' => $outlet->alamat, 'telepon' => $outlet->telepon,

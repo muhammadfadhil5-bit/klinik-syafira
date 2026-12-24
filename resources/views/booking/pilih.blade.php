@@ -22,7 +22,7 @@
                     <ul class="mt-4 space-y-2.5 text-sm text-slate-600">
                         @if($c->alamat)<li class="flex gap-3"><x-icon name="home" class="mt-0.5 size-4 shrink-0 text-brand-600" />{{ $c->alamat }}</li>@endif
                         @if($c->telepon)<li class="flex gap-3"><x-icon name="phone" class="mt-0.5 size-4 shrink-0 text-brand-600" />{{ $c->telepon }}</li>@endif
-                        <li class="flex gap-3"><x-icon name="clock" class="mt-0.5 size-4 shrink-0 text-brand-600" />Buka {{ $c->setelan('jam_buka', '08:00') }}–{{ $c->setelan('jam_tutup', '21:00') }}</li>
+                        <li class="flex gap-3"><x-icon name="clock" class="mt-0.5 size-4 shrink-0 text-brand-600" />{{ $c->jamOperasional() }}</li>
                     </ul>
                     <div class="mt-auto pt-5">
                         <a href="{{ route('booking.form', $c->kode) }}" class="btn btn-primary w-full py-3">Booking di sini <x-icon name="chevron-right" class="size-4" /></a>

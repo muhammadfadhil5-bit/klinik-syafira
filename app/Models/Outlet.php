@@ -263,6 +263,15 @@ class Outlet extends Model
         return $this->logo_path ? route('outlet.logo', ['outlet' => $this->uuid, 'v' => $this->updated_at?->timestamp]) : null;
     }
 
+    /** Teks jam operasional untuk halaman publik; 00:00–23:59 berarti buka sepanjang hari. */
+    public function jamOperasional(): string
+    {
+        $buka = $this->setelan('jam_buka', '08:00');
+        $tutup = $this->setelan('jam_tutup', '21:00');
+
+        return $buka === '00:00' && $tutup === '23:59' ? 'Buka 24 jam' : "Buka {$buka}–{$tutup}";
+    }
+
     /** Logo berbentuk memanjang (sudah memuat nama klinik) ditampilkan utuh, bukan dalam kotak. */
     public function logoMelebar(): bool
     {
