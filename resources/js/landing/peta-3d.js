@@ -1,7 +1,8 @@
 // Scene 3D hero klinik (diadaptasi dari peta-3d.ts proyek sumber; tipe TypeScript dibuang lewat esbuild, logika sama).
 // Bila klinik.glb gagal dimuat, `siap` ditolak supaya halaman memutar video tur.
 // Awalan berkas publik; ikut subfolder bila aplikasi dipasang mis. di /klinik (ASSET_URL saat build)
-const ASET = import.meta.env.BASE_URL.replace(/build\/$/, '');
+// Alamat dasar aset dari server (data-aset di <html>), supaya benar juga bila aplikasi dipasang di bawah subfolder seperti /klinik.
+const ASET = (document.documentElement.dataset.aset || import.meta.env.BASE_URL.replace(/build\/$/, '')).replace(/\/?$/, '/');
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { DALAM, JALAN_DATANG, JALAN_KURSI_B, LEBAR, LORONG_Z, PINTU_KELUAR, PINTU_MASUK, RUANG, WARNA_POLI, depanPintu } from "./alur.js";
