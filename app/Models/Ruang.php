@@ -9,6 +9,13 @@ use Illuminate\Database\Eloquent\Model;
 /** Ruang / bangsal rawat inap dengan kelas & tarif kamar per hari. */
 class Ruang extends Model
 {
+    use Concerns\PunyaIdSatuSehat;
+
+    public function kolomIdSatuSehat(): string
+    {
+        return 'ss_location_id';
+    }
+
     use HasGlobalId, MilikOutlet;
 
     protected $fillable = ['outlet_id', 'kode', 'nama', 'kelas', 'tarif_harian', 'is_active', 'ss_location_id'];

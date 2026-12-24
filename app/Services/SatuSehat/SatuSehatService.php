@@ -72,8 +72,8 @@ class SatuSehatService
     /** IHS Number pasien berdasarkan NIK (disimpan ke data pasien). */
     public function ihsPasien(Pasien $pasien, ?int $kunjunganId = null, ?string &$nama = null): string
     {
-        if ($pasien->ihs_number) {
-            return $pasien->ihs_number;
+        if ($id = $pasien->idSatuSehat()) {
+            return $id;
         }
         if (! preg_match('/^\d{16}$/', (string) $pasien->nik)) {
             throw new SatuSehatException("NIK pasien {$pasien->nama} belum diisi / tidak valid (16 digit).");
@@ -84,7 +84,7 @@ class SatuSehatService
             throw new SatuSehatException($res->ok() ? "Pasien {$pasien->nama} (NIK {$pasien->nik}) tidak ditemukan di SATUSEHAT." : 'Cari pasien gagal: '.$res->error());
         }
         $nama = $res->entries()[0]['name'][0]['text'] ?? null;
-        $pasien->update(['ihs_number' => $id]);
+        $pasien->simpanIdSatuSehat($id);
 
         return $id;
     }
@@ -131,8 +131,8 @@ class SatuSehatService
     /** IHS Number dokter/tenaga kesehatan berdasarkan NIK. */
     public function ihsPraktisi(Dokter $dokter, ?int $kunjunganId = null): string
     {
-        if ($dokter->ihs_number) {
-            return $dokter->ihs_number;
+        if ($id = $dokter->idSatuSehat()) {
+            return $id;
         }
         if (! preg_match('/^\d{16}$/', (string) $dokter->nik)) {
             throw new SatuSehatException("NIK {$dokter->nama} belum diisi di Master Dokter.");
@@ -142,7 +142,7 @@ class SatuSehatService
         if (! $id) {
             throw new SatuSehatException($res->ok() ? "{$dokter->nama} (NIK {$dokter->nik}) tidak terdaftar sebagai tenaga kesehatan di SATUSEHAT." : 'Cari praktisi gagal: '.$res->error());
         }
-        $dokter->update(['ihs_number' => $id]);
+        $dokter->simpanIdSatuSehat($id);
 
         return $id;
     }
@@ -150,8 +150,8 @@ class SatuSehatService
     /** Location untuk poli — dibuat otomatis bila belum ada. */
     public function lokasi(Poli $poli, ?int $kunjunganId = null): string
     {
-        if ($poli->ss_location_id) {
-            return $poli->ss_location_id;
+        if ($id = $poli->idSatuSehat()) {
+            return $id;
         }
         $res = $this->client->post('Location', [
             'resourceType' => 'Location',
@@ -166,7 +166,7 @@ class SatuSehatService
         if (! $res->ok() || ! $res->id()) {
             throw new SatuSehatException("Membuat Location {$poli->nama} gagal: ".$res->error());
         }
-        $poli->update(['ss_location_id' => $res->id()]);
+        $poli->simpanIdSatuSehat($res->id());
 
         return $res->id();
     }

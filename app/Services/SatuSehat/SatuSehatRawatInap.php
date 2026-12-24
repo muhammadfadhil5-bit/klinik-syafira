@@ -94,8 +94,8 @@ class SatuSehatRawatInap
 
     public function lokasiRuang(Ruang $ruang): string
     {
-        if ($ruang->ss_location_id) {
-            return $ruang->ss_location_id;
+        if ($id = $ruang->idSatuSehat()) {
+            return $id;
         }
         $body = [
             'resourceType' => 'Location',
@@ -115,15 +115,15 @@ class SatuSehatRawatInap
         if (! $res->ok() || ! $res->id()) {
             throw new SatuSehatException("Location ruang {$ruang->nama}: ".$res->error());
         }
-        $ruang->update(['ss_location_id' => $res->id()]);
+        $ruang->simpanIdSatuSehat($res->id());
 
         return $res->id();
     }
 
     public function lokasiBed(Bed $bed): string
     {
-        if ($bed->ss_location_id) {
-            return $bed->ss_location_id;
+        if ($id = $bed->idSatuSehat()) {
+            return $id;
         }
         $ward = $this->lokasiRuang($bed->ruang);
         $res = $this->client()->post('Location', [
@@ -142,7 +142,7 @@ class SatuSehatRawatInap
         if (! $res->ok() || ! $res->id()) {
             throw new SatuSehatException("Location bed {$bed->kode}: ".$res->error());
         }
-        $bed->update(['ss_location_id' => $res->id()]);
+        $bed->simpanIdSatuSehat($res->id());
 
         return $res->id();
     }
@@ -166,7 +166,7 @@ class SatuSehatRawatInap
             foreach ($ri->kamars as $k) {
                 $this->lokasiBed($k->bed);
             }
-            if ($ri->bed && ! $ri->bed->ss_location_id) {
+            if ($ri->bed && ! $ri->bed->idSatuSehat()) {
                 $this->lokasiBed($ri->bed->loadMissing('ruang'));
             }
 

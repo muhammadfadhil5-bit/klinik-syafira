@@ -58,9 +58,9 @@ class SatuSehatController extends Controller
         $kesiapan = [
             'pasien_tanpa_nik' => Pasien::whereNull('nik')->count(),
             'dokter_tanpa_nik' => Dokter::where('is_active', true)->whereNull('nik')->count(),
-            'poli_tanpa_lokasi' => Poli::where('is_active', true)->whereNull('ss_location_id')->count(),
-            'ruang_tanpa_lokasi' => $ranapAktif ? Ruang::where('is_active', true)->whereNull('ss_location_id')->count() : 0,
-            'bed_tanpa_lokasi' => $ranapAktif ? Bed::whereNull('ss_location_id')->whereHas('ruang', fn ($q) => $q->where('is_active', true))->count() : 0,
+            'poli_tanpa_lokasi' => Poli::where('is_active', true)->belumPunyaIdSatuSehat()->count(),
+            'ruang_tanpa_lokasi' => $ranapAktif ? Ruang::where('is_active', true)->belumPunyaIdSatuSehat()->count() : 0,
+            'bed_tanpa_lokasi' => $ranapAktif ? Bed::belumPunyaIdSatuSehat()->whereHas('ruang', fn ($q) => $q->where('is_active', true))->count() : 0,
             'tindakan_tanpa_icd9' => Tindakan::where('is_active', true)->whereNull('icd9_kode')->count(),
             'vaksin_tanpa_kfa' => Vaksin::where('is_active', true)->whereNull('kfa_kode')->count(),
             'obat_tanpa_kfa' => Obat::where('is_active', true)->whereNull('kfa_kode')->count(),
@@ -138,13 +138,13 @@ class SatuSehatController extends Controller
             'ihs' => 'array', 'ihs.*' => 'nullable|string|max:20',
         ], [], ['nik.*' => 'NIK dokter']);
         foreach ($data['lokasi'] ?? [] as $id => $v) {
-            Poli::whereKey($id)->update(['ss_location_id' => $v ?: null]);
+            Poli::find($id)?->update(['ss_location_id' => $v ?: null]);
         }
         foreach ($data['lokasi_ruang'] ?? [] as $id => $v) {
-            Ruang::whereKey($id)->update(['ss_location_id' => $v ?: null]);
+            Ruang::find($id)?->update(['ss_location_id' => $v ?: null]);
         }
         foreach ($data['lokasi_bed'] ?? [] as $id => $v) {
-            Bed::whereKey($id)->update(['ss_location_id' => $v ?: null]);
+            Bed::find($id)?->update(['ss_location_id' => $v ?: null]);
         }
         foreach ($data['nik'] ?? [] as $id => $v) {
             $d = Dokter::find($id);
@@ -167,7 +167,7 @@ class SatuSehatController extends Controller
     {
         $ok = [];
         $err = [];
-        foreach (Dokter::where('is_active', true)->whereNotNull('nik')->whereNull('ihs_number')->get() as $d) {
+        foreach (Dokter::where('is_active', true)->whereNotNull('nik')->belumPunyaIdSatuSehat()->get() as $d) {
             try {
                 $this->ss->ihsPraktisi($d);
                 $ok[] = $d->nama;
@@ -175,7 +175,7 @@ class SatuSehatController extends Controller
                 $err[] = $e->getMessage();
             }
         }
-        foreach (Poli::where('is_active', true)->whereNull('ss_location_id')->get() as $p) {
+        foreach (Poli::where('is_active', true)->belumPunyaIdSatuSehat()->get() as $p) {
             try {
                 $this->ss->lokasi($p);
                 $ok[] = $p->nama;
@@ -185,7 +185,7 @@ class SatuSehatController extends Controller
         }
         if (Outlet::aktif()->rawat_inap) {
             $ri = app(SatuSehatRawatInap::class);
-            foreach (Ruang::where('is_active', true)->whereNull('ss_location_id')->get() as $r) {
+            foreach (Ruang::where('is_active', true)->belumPunyaIdSatuSehat()->get() as $r) {
                 try {
                     $ri->lokasiRuang($r);
                     $ok[] = 'ruang '.$r->nama;
@@ -193,7 +193,7 @@ class SatuSehatController extends Controller
                     $err[] = $e->getMessage();
                 }
             }
-            foreach (Bed::with('ruang')->whereNull('ss_location_id')->whereHas('ruang', fn ($q) => $q->where('is_active', true))->get() as $b) {
+            foreach (Bed::with('ruang')->belumPunyaIdSatuSehat()->whereHas('ruang', fn ($q) => $q->where('is_active', true))->get() as $b) {
                 try {
                     $ri->lokasiBed($b);
                     $ok[] = 'bed '.$b->kode;

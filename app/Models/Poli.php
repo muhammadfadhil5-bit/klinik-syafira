@@ -8,6 +8,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class Poli extends Model
 {
+    use Concerns\PunyaIdSatuSehat;
+
+    public function kolomIdSatuSehat(): string
+    {
+        return 'ss_location_id';
+    }
+
     use HasGlobalId, MilikOutlet;
 
     protected $fillable = ['outlet_id', 'kode', 'nama', 'warna', 'odontogram', 'imunisasi', 'eksekutif', 'igd', 'vk', 'fisio', 'mcu', 'ambulans', 'persen_eksekutif', 'biaya_layanan', 'kd_poli_bpjs', 'ss_location_id', 'is_active'];

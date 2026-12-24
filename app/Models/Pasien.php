@@ -10,6 +10,13 @@ use Illuminate\Validation\ValidationException;
 
 class Pasien extends Model
 {
+    use Concerns\PunyaIdSatuSehat;
+
+    public function kolomIdSatuSehat(): string
+    {
+        return 'ihs_number';
+    }
+
     use HasGlobalId, MilikOutlet;
 
     public function __construct(array $attributes = [])

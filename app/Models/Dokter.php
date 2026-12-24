@@ -9,6 +9,13 @@ use Illuminate\Support\Carbon;
 
 class Dokter extends Model
 {
+    use Concerns\PunyaIdSatuSehat;
+
+    public function kolomIdSatuSehat(): string
+    {
+        return 'ihs_number';
+    }
+
     use HasGlobalId, MilikOutlet;
 
     /** Hari pada jadwal mingguan yang tampil di halaman depan; kolomnya jadwal_{kunci}. */

@@ -8,6 +8,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class Bed extends Model
 {
+    use Concerns\PunyaIdSatuSehat;
+
+    public function kolomIdSatuSehat(): string
+    {
+        return 'ss_location_id';
+    }
+
     use HasGlobalId, MilikOutlet;
 
     protected $fillable = ['outlet_id', 'ruang_id', 'kode', 'status', 'ss_location_id'];
