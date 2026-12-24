@@ -16,10 +16,10 @@
 @php $home = route('landing'); $onHome = request()->routeIs('landing'); $links = ['antrean' => 'Antrean', 'dokter' => 'Dokter', 'faq' => 'Bantuan']; @endphp
 <header class="fixed top-3 inset-x-0 z-40 px-3 sm:px-6">
     <div class="max-w-6xl mx-auto h-16 pl-3 sm:pl-4 pr-2 sm:pr-3 bg-base-100/95 backdrop-blur border border-brand-100 rounded-2xl shadow-lg shadow-brand-900/10 flex items-center gap-4">
-        @php $utama = \App\Models\Outlet::bawaan(); $namaPt = \App\Models\Organisasi::utama()->nama; @endphp
+        @php $pt = \App\Models\Organisasi::utama(); $namaPt = $pt->nama; @endphp
         <a href="{{ $home }}" class="flex items-center gap-2.5 min-w-0" aria-label="{{ $namaPt }}, ke beranda">
-            @if($utama?->logoMelebar())
-                <img src="{{ $utama->logoUrl() }}" alt="{{ $utama->nama }}" class="h-11 w-auto object-contain">
+            @if($pt->logoMelebar())
+                <img src="{{ $pt->logoUrl() }}" alt="{{ $namaPt }}" class="h-11 w-auto object-contain">
             @else
             {{-- Logo sama dengan logo web (components/logo.blade.php) --}}
             <span class="relative grid size-10 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-md shadow-brand-600/30" aria-hidden="true">

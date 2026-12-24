@@ -101,6 +101,16 @@ class BrandingTest extends TestCase
         $this->get('/')->assertOk()->assertSee("© {$tahun} Grup Uji")->assertDontSee("© {$tahun} Klinik Syafira");
     }
 
+    public function test_u9_logo_outlet_tidak_menggantikan_identitas_pt_di_header_landing(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('outlets/a.png', UploadedFile::fake()->image('a.png', 400, 100)->getContent());
+        $this->a->update(['logo_path' => 'outlets/a.png']);
+
+        $this->get('/')->assertOk()->assertSee('aria-label="Grup Uji, ke beranda"', false)
+            ->assertDontSee('src="'.route('outlet.logo', $this->a->uuid), false);
+    }
+
     public function test_u8_layar_antrean_tetap_memuat_logo_dan_nama_outlet(): void
     {
         $this->a->update(['logo_path' => 'outlets/a.png']);
