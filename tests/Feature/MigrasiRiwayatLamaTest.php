@@ -8,6 +8,7 @@ use App\Models\Outlet;
 use App\Models\Pasien;
 use App\Models\Penjamin;
 use App\Models\Poli;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -80,6 +81,18 @@ class MigrasiRiwayatLamaTest extends TestCase
 
         $this->assertSame(0, Kunjungan::count());
         $this->assertSame(0, Obat::count());
+    }
+
+    public function test_keluhan_data_lama_tampil_di_detail_kunjungan_dan_resume(): void
+    {
+        $this->isiDataLama();
+        $outlet = Outlet::aktif();
+        $this->perintah(['--simpan' => true])->expectsConfirmation("Outlet tujuan: {$outlet->kode} — {$outlet->nama}. Simpan riwayat lama?", 'yes')->assertSuccessful();
+        $this->actingAs(User::create(['name' => 'Admin', 'username' => 'adminuji', 'email' => 'admin@t.test', 'password' => 'password', 'role' => 'admin']));
+        $kunjungan = Kunjungan::first();
+
+        $this->get(route('rekam-medis.show', $kunjungan))->assertOk()->assertSee('[Data lama] Diagnosa: INFLUENZA');
+        $this->get(route('rekam-medis.resume', $kunjungan->pasien_id))->assertOk()->assertSee('[Data lama] Diagnosa: INFLUENZA');
     }
 
     public function test_tagihan_inap_dan_stok_obat_masuk_tanpa_jurnal_dan_hutang(): void

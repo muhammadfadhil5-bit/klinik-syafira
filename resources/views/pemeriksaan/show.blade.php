@@ -51,6 +51,9 @@
                 @foreach($kunjungan->odontogram->ringkasMulut() + $kunjungan->odontogram->ringkasKlinis() as $labelMulut => $teksMulut)<div class="mt-1"><span class="text-slate-500">{{ $labelMulut }}:</span> {{ $teksMulut }}</div>@endforeach
             </div>
         @endif
+        @if($kunjungan->keluhan)
+            <div class="mt-5 text-sm"><div class="font-bold text-slate-800">Keluhan</div><p>{{ $kunjungan->keluhan }}</p></div>
+        @endif
         <div class="mt-5 text-sm"><div class="font-bold text-slate-800">Diagnosa</div>
             <ul class="list-disc pl-5">@forelse($kunjungan->diagnosas as $d)<li><b class="font-mono">{{ $d->icd10->kode }}</b> {{ $d->icd10->nama }} <span class="text-slate-400">({{ $d->jenis }})</span></li>@empty<li>-</li>@endforelse</ul>
         </div>

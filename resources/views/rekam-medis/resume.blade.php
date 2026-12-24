@@ -59,7 +59,8 @@
                     <td class="whitespace-nowrap py-1">{{ $k->tanggal->format('d/m/Y') }}</td>
                     <td class="py-1">{{ $k->poli->nama }}<div class="text-xs text-slate-500">{{ $k->dokter->nama }}</div></td>
                     <td class="py-1 whitespace-nowrap">{{ $pm?->tekanan_darah ?: '-' }}</td>
-                    <td class="py-1">@foreach($k->diagnosas as $d)<div><span class="font-mono">{{ $d->icd10->kode }}</span> {{ $d->icd10->nama }}</div>@endforeach</td>
+                    <td class="py-1">@foreach($k->diagnosas as $d)<div><span class="font-mono">{{ $d->icd10->kode }}</span> {{ $d->icd10->nama }}</div>@endforeach
+                        @if($k->keluhan)<div class="text-xs text-slate-600">Keluhan: {{ $k->keluhan }}</div>@endif</td>
                     <td class="py-1 text-xs">
                         {{ $k->resep?->items->map(fn ($i) => $i->obat->nama)->join(', ') }}
                         @if($pm)<div class="text-slate-600">{{ ucfirst($pm->tindak_lanjut) }}@if($k->rujukan) → {{ $k->rujukan->nm_ppk }}@endif</div>@endif
