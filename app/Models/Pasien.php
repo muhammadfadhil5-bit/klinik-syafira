@@ -62,6 +62,50 @@ class Pasien extends Model
         return $this->hasMany(PasienDokumen::class);
     }
 
+    /**
+     * Nomor kartu BPJS pasien: dari baris asuransi BPJS, atau kolom no_kartu bila penjamin utamanya BPJS / belum diisi.
+     * Kolom no_kartu milik penjamin lain tidak pernah dipakai.
+     */
+    public function kartuBpjs(): ?string
+    {
+        $dariBaris = $this->asuransis()->whereIn('penjamin_id', Penjamin::where('jenis', 'bpjs')->select('id'))->value('no_kartu');
+        $utama = $this->penjamin;
+        foreach ([$dariBaris, ! $utama || $utama->jenis === 'bpjs' ? $this->no_kartu : null] as $nomor) {
+            $angka = preg_replace('/\D/', '', (string) $nomor);
+            if (strlen($angka) === 13) {
+                return $angka;
+            }
+        }
+
+        return null;
+    }
+
+    /** Simpan kartu BPJS hasil pengecekan tanpa mengubah penjamin utama pasien. */
+    public function simpanKartuBpjs(string $noKartu): void
+    {
+        $bpjs = Penjamin::where('jenis', 'bpjs')->orderByDesc('id')->pluck('id');
+        $utama = $this->penjamin;
+        $utamaBpjs = $utama?->jenis === 'bpjs';
+
+        DB::transaction(function () use ($noKartu, $bpjs, $utama, $utamaBpjs): void {
+            if ($utamaBpjs || ! $utama) {
+                $this->update(['no_kartu' => $noKartu]);
+            }
+            if ($baris = $this->asuransis()->whereIn('penjamin_id', $bpjs)->first()) {
+                $baris->update(['no_kartu' => $noKartu]);
+
+                return;
+            }
+            // Form Kepesertaan mewajibkan satu penjamin utama: buat barisnya dulu bila pasien lama belum punya baris.
+            if ($utama && ! $utamaBpjs && ! $this->asuransis()->exists()) {
+                $this->asuransis()->create(['penjamin_id' => $utama->id, 'no_kartu' => $this->no_kartu, 'utama' => true]);
+            }
+            $this->asuransis()->create([
+                'penjamin_id' => $utamaBpjs ? $utama->id : $bpjs->last(), 'no_kartu' => $noKartu, 'utama' => ! $this->asuransis()->exists(),
+            ]);
+        });
+    }
+
     public function penjamin()
     {
         return $this->belongsTo(Penjamin::class);

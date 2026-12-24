@@ -2,6 +2,10 @@
 <form method="POST" action="{{ route('pendaftaran.checkin', $k) }}" class="card"
       x-data="{
         pasien: @js(['id' => $k->pasien->id, 'no_rm' => $k->pasien->no_rm, 'nama' => $k->pasien->nama, 'jk' => $k->pasien->jenis_kelamin, 'umur' => $k->pasien->umur, 'umur_tahun' => $k->pasien->tanggal_lahir?->age]),
+        penjamin: '{{ old('penjamin_id', $k->penjamin_id) }}',
+        kartu: @js($k->pasien->kartuBpjs()),
+        bpjsIds: @js($penjamins->where('jenis', 'bpjs')->pluck('id')->values()),
+        get isBpjs() { return this.bpjsIds.includes(Number(this.penjamin)) },
         skriningDiisi: {{ old('skrining_visual') ? 'true' : 'false' }},
         visualGawat: {{ old('skrining_visual') == 3 ? 'true' : 'false' }},
       }">
@@ -20,7 +24,11 @@
                 <div class="text-xs text-indigo-700">Kode booking <b class="font-mono">{{ $k->kode_booking }}</b></div>
             </div>
         </div>
-        <x-field name="penjamin_id" label="Cara bayar" type="select" :options="$penjamins->pluck('nama', 'id')->all()" :value="$k->penjamin_id" required />
+        <x-field name="penjamin_id" label="Cara bayar" type="select" :options="$penjamins->pluck('nama', 'id')->all()" :value="$k->penjamin_id" required x-model="penjamin" />
+        <div x-show="isBpjs" x-cloak class="rounded-xl bg-emerald-50/60 p-3 ring-1 ring-emerald-100">
+            <div class="mb-2 text-xs text-emerald-900">No. kartu BPJS: <b class="font-mono" x-text="kartu || 'belum diisi'"></b></div>
+            <x-bpjs-cek pasien-id="pasien.id" auto="isBpjs" on-result="if (r.noKartu) kartu = r.noKartu" compact />
+        </div>
         <x-field name="keluhan" label="Keluhan utama" type="textarea" rows="2" :value="$k->keluhan" />
         @include('pendaftaran.skrining')
     </div>

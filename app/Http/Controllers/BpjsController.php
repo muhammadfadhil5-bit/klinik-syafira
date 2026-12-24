@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\BpjsLog;
 use App\Models\Dokter;
 use App\Models\Kunjungan;
+use App\Models\Pasien;
 use App\Models\Outlet;
 use App\Models\Poli;
 use App\Services\Bpjs\AntreanFktpService;
@@ -19,9 +20,28 @@ class BpjsController extends Controller
     /** Cek kepesertaan (JSON) — dipakai form pasien & pendaftaran. */
     public function cekPeserta(Request $request)
     {
-        $data = $request->validate(['nomor' => 'required|string|max:20', 'jenis' => 'required|in:kartu,nik']);
+        $data = $request->validate([
+            'pasien_id' => 'nullable|integer|exists:pasiens,id',
+            'nomor' => 'required_without:pasien_id|string|max:20',
+            'jenis' => 'required_without:pasien_id|in:kartu,nik',
+        ]);
+        $pasien = isset($data['pasien_id']) ? Pasien::findOrFail($data['pasien_id']) : null;
+        $kartu = $pasien?->kartuBpjs();
+        if ($pasien) {
+            if (! $kartu && blank($pasien->nik)) {
+                return response()->json(['ditemukan' => false, 'error' => 'Pasien belum punya NIK atau nomor kartu BPJS.'], 422);
+            }
+            $data = ['nomor' => $kartu ?: $pasien->nik, 'jenis' => $kartu ? 'kartu' : 'nik'];
+        }
+
         try {
-            return response()->json($this->bpjs->cekPeserta($data['nomor'], $data['jenis']));
+            $hasil = $this->bpjs->cekPeserta($data['nomor'], $data['jenis']);
+            // Data mode simulasi adalah karangan: jangan pernah disimpan ke pasien.
+            if ($pasien && ! $kartu && $hasil['ditemukan'] && ! $this->bpjs->client()->simulasi() && preg_match('/^\d{13}$/', (string) $hasil['noKartu'])) {
+                $pasien->simpanKartuBpjs($hasil['noKartu']);
+            }
+
+            return response()->json($hasil);
         } catch (PcareException $e) {
             return response()->json(['ditemukan' => false, 'error' => $e->getMessage()], 422);
         }
@@ -52,7 +72,7 @@ class BpjsController extends Controller
         }
 
         try {
-            return response()->json($this->bpjs->cariFaskesRujukan($p + ['no_kartu' => preg_replace('/\D/', '', (string) $kunjungan->pasien->no_kartu)]));
+            return response()->json($this->bpjs->cariFaskesRujukan($p + ['no_kartu' => (string) $kunjungan->pasien->kartuBpjs()]));
         } catch (PcareException $e) {
             return response()->json(['error' => $e->getMessage()], 422);
         }

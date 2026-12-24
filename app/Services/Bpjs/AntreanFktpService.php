@@ -91,7 +91,7 @@ class AntreanFktpService
 
     private function noKartu(Kunjungan $k): string
     {
-        $no = preg_replace('/\D/', '', (string) $k->pasien->no_kartu);
+        $no = (string) $k->pasien->kartuBpjs();
         if (strlen($no) !== 13) throw new PcareException('Nomor kartu BPJS pasien belum diisi / tidak 13 digit.');
         return $no;
     }

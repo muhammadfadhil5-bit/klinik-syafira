@@ -66,7 +66,7 @@ class BpjsService
     {
         $this->jalankan($k, 'gagal_daftar', function () use ($k) {
             $k->loadMissing(['pasien', 'poli']);
-            $noKartu = preg_replace('/\D/', '', (string) $k->pasien->no_kartu);
+            $noKartu = (string) $k->pasien->kartuBpjs();
             if (strlen($noKartu) !== 13) throw new PcareException('Nomor kartu BPJS pasien belum diisi / tidak 13 digit.');
             if (! $k->poli->kd_poli_bpjs) throw new PcareException("Kode poli BPJS untuk {$k->poli->nama} belum diatur di Data Master → Poli.");
 
@@ -108,7 +108,7 @@ class BpjsService
         $this->jalankan($k, $k->bpjs_status, function () use ($k) {
             $k->loadMissing(['pasien', 'poli']);
             $res = $this->client->delete(sprintf('pendaftaran/peserta/%s/tglDaftar/%s/noUrut/%s/kdPoli/%s',
-                preg_replace('/\D/', '', $k->pasien->no_kartu), $k->tanggal->format('d-m-Y'), $k->bpjs_no_urut, $k->poli->kd_poli_bpjs), $k->id);
+                (string) $k->pasien->kartuBpjs(), $k->tanggal->format('d-m-Y'), $k->bpjs_no_urut, $k->poli->kd_poli_bpjs), $k->id);
             if (! $res->ok()) throw new PcareException($res->error());
             $k->update(['bpjs_status' => 'dibatalkan', 'bpjs_no_urut' => null, 'bpjs_error' => null, 'bpjs_synced_at' => now()]);
         });
@@ -142,7 +142,7 @@ class BpjsService
 
             $body = [
                 'noKunjungan' => $k->bpjs_no_kunjungan,
-                'noKartu' => preg_replace('/\D/', '', $k->pasien->no_kartu),
+                'noKartu' => (string) $k->pasien->kartuBpjs(),
                 'tglDaftar' => $k->tanggal->format('d-m-Y'),
                 'kdPoli' => $k->poli->kd_poli_bpjs,
                 'keluhan' => $pm->subjektif ?: $k->keluhan,

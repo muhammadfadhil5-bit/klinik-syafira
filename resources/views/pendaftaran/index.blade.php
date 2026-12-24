@@ -85,6 +85,7 @@
                         dokters: @js($dokters->map(fn ($d) => ['id' => $d->id, 'nama' => $d->nama, 'poli_id' => $d->poli_id, 'ket' => $jadwalHariIni[$d->id]['ket'] ?? null, 'hadir' => $jadwalHariIni[$d->id]['hadir'] ?? true, 'ganti' => $jadwalHariIni[$d->id]['pengganti'] ?? null])),
                         get dokterDipilih() { return this.dokters.find(d => d.id == this.dokter) },
                         get dokterPoli() { return this.dokters.filter(d => d.poli_id == this.poli) },
+                        kartu: @js($pasien?->kartuBpjs()),
                         bpjsIds: @js($penjamins->where('jenis', 'bpjs')->pluck('id')->values()),
                         get isBpjs() { return this.bpjsIds.includes(Number(this.penjamin)) },
                         skriningDiisi: {{ old('skrining_visual') ? 'true' : 'false' }},
@@ -141,9 +142,9 @@
                         </div>
                         <div x-show="isBpjs && pasien" x-cloak class="rounded-xl bg-emerald-50/60 p-3 ring-1 ring-emerald-100">
                             <div class="mb-2 flex items-center justify-between gap-2 text-xs">
-                                <span class="text-emerald-900">No. kartu BPJS: <b class="font-mono" x-text="pasien?.no_kartu || 'belum diisi'"></b></span>
+                                <span class="text-emerald-900">No. kartu BPJS: <b class="font-mono" x-text="kartu || 'belum diisi'"></b></span>
                             </div>
-                            <x-bpjs-cek model="pasien?.no_kartu" compact />
+                            <x-bpjs-cek pasien-id="pasien?.id" auto="isBpjs && pasien" on-result="if (r.noKartu) kartu = r.noKartu" compact />
                             <p class="mt-2 text-[11px] text-emerald-800/80">Pendaftaran akan otomatis dikirim ke PCare saat disimpan.</p>
                         </div>
                         <x-field name="keluhan" label="Keluhan utama" type="textarea" rows="2" placeholder="mis. demam 3 hari, batuk" />
