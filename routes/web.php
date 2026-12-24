@@ -28,7 +28,7 @@ Route::prefix('booking/{outlet:kode}')->middleware('throttle:60,1')->group(funct
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [Controllers\AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [Controllers\AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/login', [Controllers\AuthController::class, 'login'])->middleware('throttle:10,1,login');
     // Alamat login per cabang yang lama (/login/b) tetap bisa dibuka
     Route::redirect('/login/{kode}', '/login')->where('kode', '[A-Za-z0-9]{1,10}');
 });
