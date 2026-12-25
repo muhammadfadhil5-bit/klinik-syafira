@@ -22,6 +22,7 @@ use App\Services\Penunjang;
 use App\Services\SatuSehat\SatuSehatException;
 use App\Services\SatuSehat\SatuSehatService;
 use App\Services\Tarif;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -89,6 +90,7 @@ class PemeriksaanController extends Controller
 
     public function update(Request $request, Kunjungan $kunjungan, BpjsService $bpjs, SatuSehatService $satusehat)
     {
+        abort_if($request->user()?->hanyaLihatPemeriksaan(), 403, 'Admin hanya dapat melihat lembar pemeriksaan.');
         if ($kunjungan->poli()->value('mcu') && $kunjungan->mcu()->exists()) {
             return redirect()->route('mcu.show', $kunjungan->mcu()->first())->with('error', 'Peserta MCU diisi melalui lembar MCU.');
         }
@@ -97,6 +99,10 @@ class PemeriksaanController extends Controller
         }
         if ($kunjungan->pemeriksaan?->isFinal()) {
             return back()->with('error', 'Rekam medis sudah difinalisasi. Koreksi hanya dapat dilakukan melalui addendum.');
+        }
+
+        if ($request->user()?->pemeriksaanSebatasObjektif()) {
+            return $this->simpanSebatasObjektif($request, $kunjungan);
         }
 
         $data = $request->validate([
@@ -391,5 +397,56 @@ class PemeriksaanController extends Controller
         }
 
         return $hasil;
+    }
+
+    /**
+     * Simpan draf perawat: hanya tanda vital, asesmen awal, S, O, dan info medis.
+     * Isian dokter (A, P, diagnosa, tindakan, resep, tindak lanjut) tidak disentuh.
+     */
+    private function simpanSebatasObjektif(Request $request, Kunjungan $kunjungan): RedirectResponse
+    {
+        abort_if($request->input('aksi') !== 'simpan', 403, 'Pemeriksaan hanya dapat diselesaikan oleh dokter atau bidan.');
+
+        $data = $request->validate([
+            'tekanan_darah' => ['nullable', 'regex:/^\d{2,3}\/\d{2,3}$/'],
+            'nadi' => 'nullable|integer|between:20,250',
+            'suhu' => 'nullable|numeric|between:30,45',
+            'respirasi' => 'nullable|integer|between:5,80',
+            'spo2' => 'nullable|integer|between:50,100',
+            'berat_badan' => 'nullable|numeric|between:0.5,400',
+            'tinggi_badan' => 'nullable|numeric|between:30,250',
+            'subjektif' => 'nullable|string|max:3000',
+            'keluhan_snomed' => ['nullable', Rule::in(array_keys(config('snomed_keluhan')))],
+            'objektif' => 'nullable|string|max:3000',
+            'asesmen_awal' => 'nullable|array',
+            'golongan_darah' => 'nullable|in:A,B,AB,O',
+            'rhesus' => 'nullable|in:+,-',
+            'alergi' => 'nullable|string|max:255',
+            'riwayat_penyakit' => 'nullable|string|max:1000',
+            'riwayat_keluarga' => 'nullable|string|max:1000',
+        ], ['tekanan_darah.regex' => 'Format tekanan darah: 120/80.']);
+
+        DB::transaction(function () use ($data, $kunjungan, $request) {
+            $kunjungan->pemeriksaan()->updateOrCreate([], collect($data)->only([
+                'tekanan_darah', 'nadi', 'suhu', 'respirasi', 'spo2', 'berat_badan', 'tinggi_badan', 'subjektif', 'keluhan_snomed', 'objektif',
+            ])->all() + ['user_id' => auth()->id()]);
+
+            if ($request->has('info_medis_form')) {
+                $kunjungan->pasien->update(collect($data)->only(['golongan_darah', 'rhesus', 'alergi', 'riwayat_penyakit', 'riwayat_keluarga'])
+                    ->map(fn ($v) => filled($v) ? trim((string) $v) : null)->all());
+            }
+
+            if ($request->has('asesmen_form')) {
+                $asesmen = Asesmen::bersihkan((array) ($data['asesmen_awal'] ?? []));
+                $kunjungan->asesmenAwal()->updateOrCreate([], [
+                    'data' => $asesmen, 'skor_gizi' => Asesmen::skorGizi($asesmen),
+                    'kelengkapan' => Asesmen::kelengkapan($asesmen), 'user_id' => auth()->id(),
+                ]);
+            }
+
+            $kunjungan->update(['status' => 'diperiksa', 'dipanggil_at' => $kunjungan->dipanggil_at ?? now()]);
+        });
+
+        return back()->with('success', 'Draf tersimpan. A, P, diagnosa, dan resep diisi oleh dokter.');
     }
 }

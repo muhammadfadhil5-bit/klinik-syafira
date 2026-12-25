@@ -66,6 +66,16 @@
         </div>
     @endif
 
+    @php
+        $lihatSaja = auth()->user()->hanyaLihatPemeriksaan();
+        $bukanDokter = $lihatSaja || auth()->user()->pemeriksaanSebatasObjektif();
+    @endphp
+    @if($bukanDokter && ! $terkunci)
+        <div class="mb-6 rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-800 ring-1 ring-sky-200">
+            {{ $lihatSaja ? 'Anda hanya dapat melihat. Isian medis dilakukan oleh tenaga kesehatan.' : 'Perawat mengisi tanda vital, asesmen awal, S, dan O. Bagian lain diisi oleh dokter.' }}
+        </div>
+    @endif
+
     <form method="POST" action="{{ route('pemeriksaan.update', $kunjungan) }}"
           x-data="{
             tab: '{{ $errTab ?? ($errors->has('asesmen_awal') ? 'asesmen' : ($errors->has('diagnosa') ? 'dx' : ($errors->has('resep') ? 'rx' : ($errors->has('penunjang') ? 'pj' : 'soap')))) }}', ...@js($init),
@@ -92,11 +102,14 @@
                 </div>
 
                 {{-- Asesmen awal terstruktur --}}
+                <fieldset class="contents" @disabled($lihatSaja)>
                 <div x-show="tab==='asesmen'" x-cloak>
                     @include('pemeriksaan.asesmen', ['asesmen' => $kunjungan->asesmenAwal])
                 </div>
+                </fieldset>
 
                 {{-- SOAP --}}
+                <fieldset class="contents" @disabled($lihatSaja)>
                 <div x-show="tab==='soap'" class="space-y-6">
                     <div class="card">
                         <div class="card-head"><div class="card-title">Tanda vital</div><span class="text-xs text-slate-400">IMT: <b class="text-slate-700" x-text="imt"></b></span></div>
@@ -130,14 +143,16 @@
                             </div>
                             <x-field name="subjektif" label="S — Subjektif (anamnesa)" type="textarea" rows="4" :value="$pm?->subjektif ?? $kunjungan->keluhan" />
                             <x-field name="objektif" label="O — Objektif (pemeriksaan fisik)" type="textarea" rows="4" :value="$pm?->objektif" />
-                            <x-field name="asesmen" label="A — Asesmen" type="textarea" rows="4" :value="$pm?->asesmen" />
-                            <x-field name="plan" label="P — Rencana / edukasi" type="textarea" rows="4" :value="$pm?->plan" />
+                            <x-field name="asesmen" label="A — Asesmen" type="textarea" rows="4" :value="$pm?->asesmen" :disabled="$bukanDokter" />
+                            <x-field name="plan" label="P — Rencana / edukasi" type="textarea" rows="4" :value="$pm?->plan" :disabled="$bukanDokter" />
                         </div>
                     </div>
                 </div>
+                </fieldset>
 
                 {{-- Odontogram (poli gigi) --}}
                 @if($pakaiOdonto)
+                <fieldset class="contents" @disabled($bukanDokter)>
                 <div x-show="tab==='odonto'" x-cloak class="card">
                     <div class="card-head">
                         <div class="card-title">Odontogram</div>
@@ -242,10 +257,12 @@
                         </div>
                     </div>
                 </div>
+                </fieldset>
                 @endif
 
                 @if($imunisasi)
                 {{-- Imunisasi --}}
+                <fieldset class="contents" @disabled($bukanDokter)>
                 <div x-show="tab==='imun'" x-cloak class="space-y-6"
                      x-data="{ imun: @js($imunInit), vaksins: @js($imunisasi['vaksins']->keyBy('id')->map->only(['nama', 'antigen', 'rute'])),
                                tambah() { this.imun.push({ vaksin_id: '', dosis_ke: 1, program: 'rutin', no_batch: '', kedaluwarsa: '', rute: 'IM', lokasi: '', catatan: '' }) },
@@ -298,14 +315,18 @@
                         <p class="px-5 pb-4 text-xs text-slate-400">Ringkasan jadwal program imunisasi rutin; ikuti kebijakan program imunisasi yang berlaku.</p>
                     </div>
                 </div>
+                </fieldset>
                 @endif
 
                 {{-- Rujukan lanjut (tampil bila tindak lanjut = rujuk) --}}
+                <fieldset class="contents" @disabled($bukanDokter)>
                 <div x-show="tl==='rujuk'" x-cloak>
                     <x-rujukan-form :kunjungan="$kunjungan" />
                 </div>
+                </fieldset>
 
                 {{-- Diagnosa & tindakan --}}
+                <fieldset class="contents" @disabled($bukanDokter)>
                 <div x-show="tab==='dx'" x-cloak class="space-y-6">
                     <div class="card">
                         <div class="card-head"><div class="card-title">Diagnosa (ICD-10)</div></div>
@@ -357,16 +378,20 @@
                         </div>
                     </div>
                 </div>
+                </fieldset>
 
                 @if($penunjang->isNotEmpty())
+                <fieldset class="contents" @disabled($bukanDokter)>
                 <div x-show="tab==='pj'" x-cloak class="space-y-6">
                     @error('penunjang')<div class="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 ring-1 ring-rose-200">{{ $message }}</div>@enderror
                     @include('pemeriksaan.penunjang')
                 </div>
+                </fieldset>
                 @endif
 
                 {{-- Resep --}}
                 @if($pakaiFarmasi)
+                <fieldset class="contents" @disabled($bukanDokter)>
                 <div x-show="tab==='rx'" x-cloak class="card">
                     <div class="card-head"><div class="card-title">Resep obat</div><span class="text-sm font-bold text-slate-700" x-text="rupiah(totalRx)"></span></div>
                     <div class="card-body">
@@ -399,11 +424,13 @@
                         <x-field name="catatan_resep" label="Catatan untuk apoteker" :value="$kunjungan->resep?->catatan" class="mt-4" />
                     </div>
                 </div>
+                </fieldset>
                 @endif
             </div>
 
             {{-- Sidebar --}}
             <div class="space-y-6">
+                <fieldset class="contents" @disabled($bukanDokter)>
                 <div class="card">
                     <div class="card-head"><div class="card-title">Tindak lanjut</div></div>
                     <div class="card-body space-y-3">
@@ -424,6 +451,7 @@
                                  :options="['' => '—'] + collect(config('satusehat_kondisi_pulang'))->map(fn ($k) => $k[0])->all()" hint="Opsional. Dikirim ke SATUSEHAT sebagai kondisi pasien saat pulang." />
                     </div>
                 </div>
+                </fieldset>
                 <div class="card">
                     <div class="card-head"><div class="card-title">Estimasi biaya</div></div>
                     <div class="card-body space-y-2 text-sm">
@@ -435,6 +463,7 @@
                         <div class="flex justify-between border-t border-slate-100 pt-2 font-bold text-slate-800"><span>Total</span><span x-text="rupiah({{ $konsul + $biayaPenunjang }} + totalTx + totalRx)"></span></div>
                     </div>
                 </div>
+                <fieldset class="contents" @disabled($lihatSaja)>
                 <div class="card">
                     <div class="card-head"><div class="card-title">Info medis pasien</div><span class="text-[11px] text-slate-400">tersimpan di data pasien</span></div>
                     <div class="card-body space-y-3">
@@ -446,10 +475,13 @@
                         <x-field name="riwayat_keluarga" label="Riwayat penyakit keluarga" type="textarea" rows="2" :value="$p->riwayat_keluarga" placeholder="mis. Ayah hipertensi" />
                     </div>
                 </div>
+                </fieldset>
 
-                @unless($terkunci)
+                @unless($terkunci || $lihatSaja)
                 <div class="card space-y-2 p-4">
+                    @unless($bukanDokter)
                     <button name="aksi" value="selesai" class="btn btn-primary w-full py-3" onclick="return confirm('Selesaikan pemeriksaan? Rekam medis akan difinalisasi atas nama Anda dan tidak dapat diubah lagi (koreksi via addendum).')"><x-icon name="check" class="size-4" /> Selesai &amp; Kirim ke Kasir</button>
+                    @endunless
                     <button name="aksi" value="simpan" class="btn btn-secondary w-full">Simpan Draf</button>
                 </div>
                 @endunless

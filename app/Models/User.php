@@ -118,6 +118,18 @@ class User extends Authenticatable
         return array_merge([$this->role], array_intersect($this->akses_tambahan ?? [], array_keys(self::AKSES_TAMBAHAN)));
     }
 
+    /** Admin boleh membuka lembar pemeriksaan, tetapi isian medis hanya oleh tenaga kesehatan. */
+    public function hanyaLihatPemeriksaan(): bool
+    {
+        return $this->role === 'admin';
+    }
+
+    /** Perawat (termasuk lewat akses tambahan) mengisi tanda vital, asesmen awal, S, dan O saja. */
+    public function pemeriksaanSebatasObjektif(): bool
+    {
+        return in_array('perawat', $this->peranAktif(), true) && ! array_intersect(['admin', 'dokter', 'bidan'], $this->peranAktif());
+    }
+
     /** Administrator, PIC outlet ini, atau petugas outlet ini yang diberi akses "Atur kwitansi". */
     public function bisaAturKwitansi(Outlet $outlet): bool
     {
