@@ -51,6 +51,26 @@
                         <x-field name="nik" label="NIK" placeholder="Opsional" />
                         <x-field name="telepon" label="Telepon keluarga" placeholder="Opsional" />
                         <x-field name="alamat" label="Alamat" class="sm:col-span-2" placeholder="Opsional" />
+                        {{-- Darurat: hanya mengingatkan, pendaftaran tidak ditahan --}}
+                        <div id="pasien-mirip-igd" class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200 sm:col-span-2"
+                             x-data="{ daftar: [], async cek() {
+                                    const f = this.$root.closest('form'), isi = n => f.elements[n]?.value ?? '';
+                                    const q = new URLSearchParams({ nik: isi('nik'), nama: isi('nama'), tanggal_lahir: isi('tanggal_lahir') });
+                                    const r = await fetch(@js(route('pasien.mirip')) + '?' + q, { headers: { Accept: 'application/json' } });
+                                    this.daftar = r.ok ? await r.json() : [];
+                                } }"
+                             x-init="let t; ['input', 'change'].forEach(e => $root.closest('form').addEventListener(e, () => { clearTimeout(t); t = setTimeout(() => cek(), 500) }))"
+                             x-show="daftar.length" x-cloak>
+                            <p class="font-bold">Pasien ini mungkin sudah terdaftar. Pilih data lama supaya riwayatnya tidak terpisah.</p>
+                            <ul class="mt-2 space-y-1">
+                                <template x-for="p in daftar" :key="p.id">
+                                    <li class="flex flex-wrap items-center gap-2">
+                                        <button type="button" class="btn btn-secondary btn-sm" @click="pasien = p; mode = 'lama'">Pakai data ini</button>
+                                        <span x-text="p.nama + ' · RM ' + p.no_rm + ' · ' + (p.lahir ?? 'tanggal lahir belum diisi') + (p.alamat ? ' · ' + p.alamat : '')"></span>
+                                    </li>
+                                </template>
+                            </ul>
+                        </div>
                     </div>
                 </div>
             </div>

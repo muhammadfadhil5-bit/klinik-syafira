@@ -63,7 +63,7 @@ class PasienController extends Controller
     public function mirip(Request $request): JsonResponse
     {
         return response()->json(Pasien::mirip($request->query('nik'), $request->query('nama'), $request->query('tanggal_lahir'))
-            ->map(fn (Pasien $p) => ['no_rm' => $p->no_rm, 'nama' => $p->nama, 'lahir' => $p->tanggal_lahir?->translatedFormat('d M Y'), 'alamat' => $p->alamat,
+            ->map(fn (Pasien $p) => ['id' => $p->id, 'umur' => $p->umur, 'no_rm' => $p->no_rm, 'nama' => $p->nama, 'lahir' => $p->tanggal_lahir?->translatedFormat('d M Y'), 'alamat' => $p->alamat,
                 'url' => $request->query('from') === 'pendaftaran' ? route('pendaftaran.index', ['pasien_id' => $p->id]) : route('pasien.show', $p)])->values());
     }
 

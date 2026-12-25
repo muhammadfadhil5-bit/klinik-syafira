@@ -16,6 +16,19 @@
     </div>
     <div class="card-body space-y-4">
         @error('checkin')<p class="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ $message }}</p>@enderror
+        {{-- Hanya untuk petugas: halaman booking publik tidak boleh menampilkan data pasien lain --}}
+        @php($mirip = $k->pasien->sumber_data === 'booking_online' ? \App\Models\Pasien::mirip($k->pasien->nik, $k->pasien->nama, $k->pasien->tanggal_lahir?->toDateString())->where('id', '!=', $k->pasien_id) : collect())
+        @if($mirip->isNotEmpty())
+            <div id="pasien-mirip-checkin" class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+                <p class="font-bold">Pasien booking online ini mungkin sudah punya data lama. Periksa sebelum check-in.</p>
+                <ul class="mt-1 space-y-1">
+                    @foreach($mirip as $p)
+                        <li><a href="{{ route('pasien.show', $p) }}" target="_blank" class="font-semibold underline">{{ $p->nama }} · RM {{ $p->no_rm }}</a>
+                            · {{ $p->tanggal_lahir?->translatedFormat('d M Y') ?? 'tanggal lahir belum diisi' }}{{ $p->alamat ? ' · '.$p->alamat : '' }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
         <div class="flex items-center gap-3 rounded-xl bg-indigo-50 p-3 ring-1 ring-indigo-200">
             <span class="rounded-lg bg-{{ $k->poli->warna }}-100 px-2 py-1 font-mono text-lg font-extrabold text-{{ $k->poli->warna }}-700">{{ $k->kode_antrian }}</span>
             <div class="min-w-0 flex-1">

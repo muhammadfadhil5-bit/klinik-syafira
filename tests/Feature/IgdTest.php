@@ -40,6 +40,17 @@ class IgdTest extends TestCase
         return User::create(['name' => ucfirst($role), 'username' => $role.uniqid(), 'email' => uniqid().'@t.test', 'password' => 'password', 'role' => $role]);
     }
 
+    public function test_pasien_baru_igd_diperingatkan_bila_mirip_pasien_lama_tanpa_ditahan(): void
+    {
+        $lama = Pasien::create(['no_rm' => 'M00001-1', 'nama' => 'Siti Aminah', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1990-05-05']);
+
+        $this->actingAs($this->user('pendaftaran'))->get('/igd/daftar')->assertOk()->assertSee('pasien-mirip-igd', false);
+        $this->getJson('/pasien/mirip?nama=siti+aminah&tanggal_lahir=1990-05-05')->assertJsonPath('0.id', $lama->id)->assertJsonPath('0.umur', $lama->umur);
+
+        $this->datang(['nama' => 'Siti Aminah', 'jenis_kelamin' => 'P', 'tanggal_lahir' => '1990-05-05']);
+        $this->assertSame(2, Pasien::count());
+    }
+
     /** @param  array<string, mixed>  $extra */
     private function datang(array $extra = []): Kunjungan
     {

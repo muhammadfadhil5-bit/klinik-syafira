@@ -129,6 +129,18 @@ class BookingTest extends TestCase
         $this->actingAs($petugas)->post("/pendaftaran/{$k->id}/checkin", ['penjamin_id' => $this->umum->id, 'skrining_visual' => 1])->assertSessionHasErrors('checkin');
     }
 
+    public function test_checkin_booking_online_memperingatkan_petugas_bila_mirip_pasien_lama(): void
+    {
+        $k = $this->bookingPetugas();
+        Pasien::create(['no_rm' => 'A-000900', 'nama' => $k->pasien->nama, 'jenis_kelamin' => 'L']);
+        $petugas = $this->user('pendaftaran');
+
+        $this->actingAs($petugas)->get('/pendaftaran?checkin='.$k->id)->assertOk()->assertDontSee('pasien-mirip-checkin', false);
+
+        $k->pasien->update(['sumber_data' => 'booking_online']);
+        $this->actingAs($petugas)->get('/pendaftaran?checkin='.$k->id)->assertOk()->assertSee('pasien-mirip-checkin', false)->assertSee('A-000900');
+    }
+
     public function test_checkin_hanya_pada_tanggal_kunjungan_dan_aturan_booking(): void
     {
         $k = $this->bookingPetugas();
