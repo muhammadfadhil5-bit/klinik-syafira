@@ -8,6 +8,9 @@
             <x-field name="kode" label="Kode obat" :value="$obat->kode" required />
             <x-field name="nama" label="Nama obat" :value="$obat->nama" required />
             <x-field name="kategori" label="Kategori" :value="$obat->kategori" list="kategori-list" placeholder="mis. Analgesik" />
+            <x-field name="kandungan" label="Kandungan" :value="$obat->kandungan" placeholder="mis. Amoxicillin" hint="Kandungan, dosis, dan bentuk dipakai kasir untuk mencari merek pengganti." />
+            <x-field name="dosis" label="Dosis" :value="$obat->dosis" placeholder="mis. 500 mg" />
+            <x-field name="bentuk" label="Bentuk sediaan" type="select" :value="$obat->bentuk" :options="['' => '— belum diisi —'] + array_combine($b = ['Tablet', 'Kapsul', 'Sirup', 'Sirup kering', 'Tetes', 'Salep', 'Krim', 'Injeksi', 'Supositoria', 'Inhaler', 'Lainnya'], $b)" />
             <x-field name="kfa_kode" label="Kode KFA" :value="$obat->kfa_kode" placeholder="mis. 93000000" hint="Kamus Farmasi & Alkes Kemenkes — wajib untuk kirim resep ke SATUSEHAT." />
             <datalist id="kategori-list">@foreach(['Analgesik', 'Antibiotik', 'Antihistamin', 'Antasida', 'Vitamin', 'Antihipertensi', 'Antidiabetes', 'Obat Batuk', 'Salep / Topikal', 'Lainnya'] as $k)<option value="{{ $k }}">@endforeach</datalist>
             <x-field name="satuan" label="Satuan" type="select" :value="$obat->satuan" required :options="array_combine($s = ['Tablet', 'Kapsul', 'Botol', 'Tube', 'Sachet', 'Ampul', 'Vial', 'Strip', 'Pcs'], $s)" />

@@ -6,6 +6,7 @@ use App\Models\Kunjungan;
 use App\Models\Obat;
 use App\Models\Outlet;
 use App\Models\Resep;
+use App\Models\ResepItem;
 use App\Models\RevisiTransaksi;
 use App\Models\Tindakan;
 use Illuminate\Validation\ValidationException;
@@ -110,6 +111,31 @@ class RevisiPelayanan
         $this->tandaiUlangSatuSehat($kunjungan, ['medication', 'medication_request']);
 
         return $resep?->fresh('items.obat');
+    }
+
+    /**
+     * Ganti merek satu obat resep yang stoknya kurang (belum dibayar). Jumlah dan aturan pakai tetap.
+     */
+    public function gantiObat(Kunjungan $kunjungan, ResepItem $item, int $obatId): Obat
+    {
+        $lama = $item->obat;
+        if ($lama->stok >= $item->qty) {
+            throw ValidationException::withMessages(['ganti' => "Stok {$lama->nama} masih cukup."]);
+        }
+
+        $baru = $lama->pengganti((int) $item->qty)->firstWhere('id', $obatId);
+        if (! $baru) {
+            throw ValidationException::withMessages(['ganti' => 'Obat pengganti harus sama kandungan, dosis, dan bentuknya, dengan stok cukup.']);
+        }
+
+        $sebelum = $this->snapshotResep($kunjungan->resep);
+        $harga = Tarif::kunjungan($kunjungan)->obat($baru);
+        $item->update(['obat_id' => $baru->id, 'harga' => $harga, 'subtotal' => round($harga * $item->qty, 2)]);
+        $sesudah = $this->snapshotResep($kunjungan->resep->fresh('items.obat'));
+        $this->catat('resep', "Ganti obat: {$lama->nama} → {$baru->nama} (stok tidak cukup)", $sebelum, $sesudah, $kunjungan->id);
+        $this->tandaiUlangSatuSehat($kunjungan, ['medication', 'medication_request']);
+
+        return $baru;
     }
 
     /**

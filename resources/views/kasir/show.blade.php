@@ -46,6 +46,9 @@
                             @endforeach
                             @foreach($kunjungan->resep?->items ?? [] as $r)
                                 <tr><td><span class="text-slate-400">Obat ·</span> {{ $r->obat->nama }}</td><td class="text-center">{{ $r->qty }} {{ $r->obat->satuan }}</td><td class="text-right">{{ $rp($r->harga) }}</td><td class="text-right">{{ $rp($r->subtotal) }}</td></tr>
+                                @if($r->obat->stok < $r->qty)
+                                    <tr><td colspan="4" class="bg-amber-50">@include('kasir.ganti-obat', ['item' => $r])</td></tr>
+                                @endif
                             @endforeach
                             @if($rincian['admin'] > 0)
                                 <tr><td>Biaya administrasi @if($rincian['layanan_eksekutif'] > 0)<span class="text-xs text-amber-700">(termasuk layanan {{ $kunjungan->poli->nama }} {{ $rp($rincian['layanan_eksekutif']) }})</span>@endif</td><td class="text-center">1</td><td class="text-right">{{ $rp($rincian['admin']) }}</td><td class="text-right">{{ $rp($rincian['admin']) }}</td></tr>

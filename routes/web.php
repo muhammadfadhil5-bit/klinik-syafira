@@ -285,6 +285,7 @@ Route::middleware('auth')->group(function () {
         Route::get('kasir/{kunjungan}', [Controllers\KasirController::class, 'show'])->name('kasir.show');
         Route::put('kasir/{kunjungan}/revisi', [Controllers\KasirController::class, 'revisiTagihan'])->name('kasir.revisi-tagihan');
         Route::post('kasir/{kunjungan}', [Controllers\KasirController::class, 'store'])->name('kasir.store');
+        Route::post('kasir/{kunjungan}/ganti-obat/{item}', [Controllers\KasirController::class, 'gantiObat'])->name('kasir.ganti-obat');
     });
 
     // Laporan

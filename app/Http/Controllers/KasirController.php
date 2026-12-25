@@ -64,6 +64,24 @@ class KasirController extends Controller
         ]);
     }
 
+    /** Kasir mengganti merek obat yang stoknya kurang, sebelum pembayaran disimpan. */
+    public function gantiObat(Request $request, Kunjungan $kunjungan, int $item, RevisiPelayanan $revisi)
+    {
+        $data = $request->validate(['obat_id' => 'required|integer']);
+
+        $baru = DB::transaction(function () use ($kunjungan, $item, $data, $revisi) {
+            // Kunci kunjungan agar tidak bentrok dengan pembayaran yang sedang disimpan
+            $terkunci = Kunjungan::whereKey($kunjungan->id)->lockForUpdate()->firstOrFail();
+            abort_if($terkunci->pembayaran()->exists() || $terkunci->status !== 'kasir', 422, 'Kunjungan sudah dibayar atau belum siap.');
+            $baris = $terkunci->resep?->items()->with('obat')->findOrFail($item);
+            abort_unless($baris !== null, 404);
+
+            return $revisi->gantiObat($terkunci, $baris, (int) $data['obat_id']);
+        });
+
+        return back()->with('success', "Obat diganti dengan {$baru->nama}. Tagihan sudah dihitung ulang.");
+    }
+
     /** Revisi resep, tindakan, dan penjamin oleh kasir sebelum pembayaran disimpan. */
     public function revisiTagihan(Request $request, Kunjungan $kunjungan, RevisiPelayanan $revisi)
     {
