@@ -6,7 +6,7 @@
     <title>{{ $title ?? 'Cetak' }}</title>
     @fonts
     @vite(['resources/css/app.css'])
-    <style>@page { margin: 8mm; }</style>
+    <style>@page { margin: 8mm; @isset($kertas) size: {{ $kertas }} portrait; @endisset }</style>
 </head>
 <body class="bg-slate-100 font-sans text-slate-800 antialiased print:bg-white">
     <div class="no-print sticky top-0 z-10 flex justify-center gap-2 bg-white/90 p-3 shadow-sm backdrop-blur">

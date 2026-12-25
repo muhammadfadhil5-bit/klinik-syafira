@@ -1,19 +1,21 @@
-<x-layouts.print title="Invoice {{ $p->no_invoice }}">
+<x-layouts.print title="Invoice {{ $p->no_invoice }}" :kertas="$bentuk['kertas']">
     @php $rp = fn ($n) => number_format($n, 0, ',', '.'); $k = $p->kunjungan; @endphp
     @if(session('info'))
         <div class="mx-auto mt-6 max-w-2xl rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800 ring-1 ring-amber-200 print:hidden" role="status">{{ session('info') }}</div>
     @endif
-    <div class="mx-auto my-6 max-w-2xl bg-white p-10 shadow print:my-0 print:p-0 print:shadow-none">
+    @if($bentuk['kertas'] === 'A5')<style>.kwitansi-a5 { zoom: .8; }</style>@endif
+    <div @class(['mx-auto my-6 max-w-2xl bg-white p-10 shadow print:my-0 print:p-0 print:shadow-none', 'kwitansi-a5' => $bentuk['kertas'] === 'A5'])>
         <div class="flex items-start justify-between">
             <div class="flex items-center gap-3">
-                @if($klinik['logo'])<img src="{{ $klinik['logo'] }}" alt="Logo" class="h-12 w-auto max-w-44 shrink-0 object-contain">@endif
+                @if($bentuk['logo'] && $klinik['logo'])<img src="{{ $klinik['logo'] }}" alt="Logo" class="h-12 w-auto max-w-44 shrink-0 object-contain">@endif
                 <div>
-                    <div class="flex items-center gap-2 text-lg font-extrabold text-brand-700">@unless($klinik['logo'])<x-icon name="heart" class="size-5" />@endunless {{ $klinik['nama'] }}</div>
+                    <div class="flex items-center gap-2 text-lg font-extrabold text-brand-700">@unless($klinik['logo'] || ! $bentuk['logo'])<x-icon name="heart" class="size-5" />@endunless {{ $klinik['nama'] }}</div>
                     <div class="text-xs text-slate-500">{{ $klinik['alamat'] }}<br>{{ $klinik['telepon'] }}</div>
+                    @if($bentuk['kop'] !== '')<div class="text-xs text-slate-500">{{ $bentuk['kop'] }}</div>@endif
                 </div>
             </div>
             <div class="text-right">
-                <div class="text-2xl font-black tracking-tight text-slate-800">KWITANSI</div>
+                <div class="text-2xl font-black tracking-tight text-slate-800">{{ $bentuk['judul'] }}</div>
                 <div class="font-mono text-sm text-slate-600">{{ $p->no_invoice }}</div>
                 <div class="text-xs text-slate-500">{{ $p->created_at->translatedFormat('d F Y, H:i') }}</div>
             </div>
@@ -41,8 +43,8 @@
             @if($p->kembali > 0)<div class="flex justify-between text-slate-500"><span>Kembali</span><span>{{ $rp($p->kembali) }}</span></div>@endif
         </div>
         <div class="mt-10 flex items-end justify-between text-xs text-slate-500">
-            <div class="max-w-xs">{{ \App\Models\Outlet::aktif()->setelan('catatan_invoice') }}</div>
-            <div class="text-center"><div>Kasir</div><div class="mt-10 font-bold text-slate-700">{{ $p->kasir?->name }}</div></div>
+            <div class="max-w-xs">{{ $bentuk['catatan'] }}</div>
+            <div class="text-center"><div>{{ $bentuk['penanda'] }}</div><div class="mt-10 font-bold text-slate-700">{{ $p->kasir?->name }}</div></div>
         </div>
     </div>
     @if($k->rujukan || $k->mcu)

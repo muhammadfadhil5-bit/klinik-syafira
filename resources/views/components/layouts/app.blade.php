@@ -176,6 +176,10 @@
             @endif
         @endforeach
 
+        @if($op && $u->hasRole('admin_outlet', 'kwitansi'))
+            <a href="{{ route('kwitansi.edit') }}" @class(['nav-link', 'active' => request()->is('pengaturan/kwitansi')])><x-icon name="printer" class="size-[18px]" /> Kwitansi</a>
+        @endif
+
         @if($u->hasRole('admin_outlet') && ($u->hasRole('admin') || $op))
             <div class="nav-group">Administrasi</div>
             <div x-data="{ open: {{ request()->is('master*') ? 'true' : 'false' }} }">
@@ -258,7 +262,7 @@
         @php
             $kanalNotif = array_values(array_filter([
                 'user.'.$u->id,
-                'outlet.'.$oa->id.'.'.$u->role,
+                ...array_map(fn ($peran) => 'outlet.'.$oa->id.'.'.$peran, $u->peranAktif()),
             ]));
         @endphp
         <div class="relative ml-auto" x-data="notifikasi(@js([

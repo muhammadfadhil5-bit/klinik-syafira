@@ -11,7 +11,7 @@ class User extends Authenticatable
 {
     use HasGlobalId, Notifiable;
 
-    protected $fillable = ['name', 'username', 'email', 'password', 'role', 'is_active', 'last_login_at'];
+    protected $fillable = ['name', 'username', 'email', 'password', 'role', 'akses_tambahan', 'is_active', 'last_login_at'];
 
     protected $hidden = ['password', 'remember_token'];
 
@@ -46,9 +46,12 @@ class User extends Authenticatable
     /** Peran yang boleh dibuat / diubah Admin Outlet (PIC) untuk petugas di outletnya. */
     public const PERAN_DIKELOLA_PIC = ['pendaftaran', 'perawat', 'bidan', 'dokter', 'apoteker', 'analis', 'radiografer', 'fisioterapis', 'kasir', 'inventory', 'purchasing'];
 
+    /** Akses yang boleh ditambahkan admin ke satu akun, di luar peran utamanya. */
+    public const AKSES_TAMBAHAN = ['kasir' => 'Kasir', 'pendaftaran' => 'Pendaftaran', 'perawat' => 'Perawat', 'kwitansi' => 'Atur kwitansi'];
+
     protected function casts(): array
     {
-        return ['password' => 'hashed', 'is_active' => 'boolean', 'last_login_at' => 'datetime'];
+        return ['password' => 'hashed', 'is_active' => 'boolean', 'last_login_at' => 'datetime', 'akses_tambahan' => 'array'];
     }
 
     protected static function booted(): void
@@ -98,11 +101,27 @@ class User extends Authenticatable
 
     public function hasRole(string ...$roles): bool
     {
-        if ($this->role === 'admin' || in_array($this->role, $roles, true)) {
+        if ($this->role === 'admin' || array_intersect($roles, $this->peranAktif()) !== []) {
             return true;
         }
 
         return $this->role === 'admin_outlet' && array_intersect($roles, self::PERAN_OPERASIONAL_PIC) !== [];
+    }
+
+    /**
+     * Peran utama ditambah akses yang dicentang admin.
+     *
+     * @return array<int, string>
+     */
+    public function peranAktif(): array
+    {
+        return array_merge([$this->role], array_intersect($this->akses_tambahan ?? [], array_keys(self::AKSES_TAMBAHAN)));
+    }
+
+    /** Administrator, PIC outlet ini, atau petugas outlet ini yang diberi akses "Atur kwitansi". */
+    public function bisaAturKwitansi(Outlet $outlet): bool
+    {
+        return $this->bisaKelolaOutlet($outlet) || ($this->hasRole('kwitansi') && $this->bolehAksesOutlet($outlet));
     }
 
     public function isAdminOutlet(): bool

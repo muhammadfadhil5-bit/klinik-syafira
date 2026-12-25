@@ -11,5 +11,5 @@ Broadcast::channel('user.{id}', fn (User $user, int $id) => $user->id === $id);
 Broadcast::channel('outlet.{outletId}.{role}', function (User $user, int $outletId, string $role) {
     $outlet = Outlet::find($outletId);
 
-    return $outlet !== null && $user->is_active && $user->bolehAksesOutlet($outlet) && ($user->role === $role || $user->role === 'admin');
+    return $outlet !== null && $user->is_active && $user->bolehAksesOutlet($outlet) && (in_array($role, $user->peranAktif(), true) || $user->role === 'admin');
 });

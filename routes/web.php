@@ -457,6 +457,11 @@ Route::middleware('auth')->group(function () {
         Route::post('sinkron/tarik', [Controllers\SinkronStatusController::class, 'tarik'])->name('sinkron.tarik');
     });
 
+    Route::middleware('role:admin_outlet,kwitansi')->group(function () {
+        Route::get('pengaturan/kwitansi', [Controllers\KwitansiController::class, 'edit'])->name('kwitansi.edit');
+        Route::put('pengaturan/kwitansi', [Controllers\KwitansiController::class, 'update'])->name('kwitansi.update');
+    });
+
     // Admin pusat & Admin Outlet (PIC): data master milik outlet, petugas, dan setelan operasional outlet yang ditugaskan
     Route::middleware('role:admin_outlet')->group(function () {
         Route::get('master/{entity}', [Controllers\MasterController::class, 'index'])->name('master.index');

@@ -402,6 +402,7 @@ class KasirController extends Controller
         return view('kasir.invoice', [
             'p' => $pembayaran,
             'klinik' => Outlet::aktif()->identitas(),
+            'bentuk' => Outlet::aktif()->kwitansi(),
         ]);
     }
 

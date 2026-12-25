@@ -23,7 +23,7 @@ class Notifikasi extends Model
     public function scopeUntuk(Builder $q, User $user): Builder
     {
         return $q->where('outlet_id', Outlet::aktif()->id)->where(fn ($w) => $w->where('user_id', $user->id)
-            ->orWhere(fn ($r) => $r->whereNull('user_id')->when($user->role !== 'admin', fn ($x) => $x->where('role', $user->role))));
+            ->orWhere(fn ($r) => $r->whereNull('user_id')->when($user->role !== 'admin', fn ($x) => $x->whereIn('role', $user->peranAktif()))));
     }
 
     public function scopeBelumDibaca(Builder $q, User $user): Builder

@@ -20,6 +20,15 @@
                 <p class="hint">Administrator dapat membuka semua outlet. Petugas hanya dapat masuk ke outlet yang dicentang.</p>
                 @error('outlets')<p class="error">{{ $message }}</p>@enderror
             </div>
+            <div class="sm:col-span-2">
+                <span class="label">Akses tambahan</span>
+                <div class="mt-1 grid gap-2 sm:grid-cols-2">
+                    @foreach(\App\Models\User::AKSES_TAMBAHAN as $kunci => $label)
+                        <label class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" name="akses_tambahan[]" value="{{ $kunci }}" class="size-4 rounded border-slate-300 text-brand-600" @checked(in_array($kunci, old('akses_tambahan', $user->akses_tambahan ?? [])))> {{ $label }}</label>
+                    @endforeach
+                </div>
+                <p class="hint">Untuk petugas yang merangkap. Peran utama tetap, centang hanya menambah akses.</p>
+            </div>
             <x-field name="password" label="Password" type="password" :required="! $user->exists" :hint="$user->exists ? 'Kosongkan bila tidak diubah.' : 'Minimal 8 karakter.'" />
             <x-field name="password_confirmation" label="Ulangi password" type="password" />
             <label class="flex items-center gap-2 text-sm font-medium"><input type="hidden" name="is_active" value="0"><input type="checkbox" name="is_active" value="1" class="size-4 rounded border-slate-300 text-brand-600" @checked(old('is_active', $user->is_active))> Akun aktif</label>

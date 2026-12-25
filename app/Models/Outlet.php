@@ -257,6 +257,23 @@ class Outlet extends Model
         return ['kode' => $this->kode, 'nama' => $this->nama, 'alamat' => $this->alamat, 'telepon' => $this->telepon, 'email' => $this->email, 'logo' => $this->logoUrl()];
     }
 
+    /**
+     * Bentuk kwitansi kasir. Bawaannya sama dengan kwitansi sebelum bisa diatur.
+     *
+     * @return array{kertas: string, judul: string, logo: bool, kop: string, catatan: string, penanda: string}
+     */
+    public function kwitansi(): array
+    {
+        return [
+            'kertas' => (string) $this->setelan('kwitansi_kertas', 'A4'),
+            'judul' => (string) $this->setelan('kwitansi_judul', 'KWITANSI'),
+            'logo' => (bool) $this->setelan('kwitansi_logo', true),
+            'kop' => (string) $this->setelan('kwitansi_kop', ''),
+            'catatan' => (string) $this->setelan('catatan_invoice'),
+            'penanda' => (string) $this->setelan('kwitansi_penanda', 'Kasir'),
+        ];
+    }
+
     /** URL logo outlet (versi ikut waktu ubah agar cache browser diperbarui), null bila belum diunggah. */
     public function logoUrl(): ?string
     {

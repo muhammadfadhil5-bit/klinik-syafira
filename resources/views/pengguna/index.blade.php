@@ -16,7 +16,7 @@
                     <tr>
                         <td><div class="flex items-center gap-3"><span class="grid size-9 place-items-center rounded-xl bg-brand-100 text-xs font-bold text-brand-700">{{ $u->initials() }}</span><div><div class="font-semibold text-slate-800">{{ $u->name }}</div><div class="text-xs text-slate-400">{{ $u->email }}</div></div></div></td>
                         <td class="font-mono text-sm">{{ $u->username }}</td>
-                        <td><x-badge :color="$u->role === 'admin' ? 'violet' : 'brand'">{{ $u->roleLabel() }}</x-badge></td>
+                        <td><x-badge :color="$u->role === 'admin' ? 'violet' : 'brand'">{{ $u->roleLabel() }}</x-badge>@foreach($u->akses_tambahan ?? [] as $akses) <x-badge>+ {{ \App\Models\User::AKSES_TAMBAHAN[$akses] ?? $akses }}</x-badge>@endforeach</td>
                         <td class="font-mono text-xs">{{ $u->role === 'admin' ? 'Semua' : ($u->outlets->pluck('kode')->join(', ') ?: '—') }}</td>
                         <td><x-badge :color="$u->is_active ? 'emerald' : 'slate'">{{ $u->is_active ? 'Aktif' : 'Nonaktif' }}</x-badge></td>
                         <td class="text-xs text-slate-500">{{ $u->last_login_at?->diffForHumans() ?? 'Belum pernah' }}</td>

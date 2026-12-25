@@ -112,7 +112,10 @@ class UserController extends Controller
             'password' => [$user ? 'nullable' : 'required', 'confirmed', Password::min(8)],
             'outlets' => [in_array($request->role, ['admin', 'auditor'], true) ? 'nullable' : 'required', 'array'],
             'outlets.*' => ['integer', Rule::in($this->outletDikelola($saya)->pluck('id')->all())],
+            'akses_tambahan' => 'array',
+            'akses_tambahan.*' => [Rule::in(array_keys(User::AKSES_TAMBAHAN))],
         ], ['outlets.required' => 'Pilih minimal satu outlet tempat petugas bertugas.', 'outlets.*.in' => 'Outlet yang dipilih di luar outlet yang Anda kelola.'])
-            + ['is_active' => $request->boolean('is_active')];
+            // Kotak yang tidak dicentang tidak terkirim: kosong berarti semua akses tambahan dicabut
+            + ['is_active' => $request->boolean('is_active'), 'akses_tambahan' => array_values((array) $request->input('akses_tambahan', []))];
     }
 }

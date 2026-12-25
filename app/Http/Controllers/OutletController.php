@@ -78,7 +78,8 @@ class OutletController extends Controller
             return back()->with('error', 'Outlet yang sedang Anda buka tidak dapat dinonaktifkan. Pindah ke outlet lain terlebih dahulu.');
         }
         $outlet->fill($data);
-        $outlet->pengaturan = $this->setelan($request);
+        // Digabung agar pengaturan dari halaman lain (mis. kwitansi) tidak ikut terhapus
+        $outlet->pengaturan = array_merge($outlet->pengaturan ?? [], $this->setelan($request));
         $outlet->simpanKredensial($request->input('kredensial', []));
         $outlet->save();
         $this->simpanLogo($request, $outlet);
