@@ -318,6 +318,7 @@ class McuController extends Controller
     public function cetak(McuPemeriksaan $mcu): View
     {
         abort_unless($mcu->tervalidasi(), 404);
+        $mcu->kunjungan->pastikanBolehCetakSurat(request()->user());
         $mcu->load(['kunjungan.pasien', 'kunjungan.dokter', 'paket', 'validator']);
 
         return view('mcu.cetak', ['m' => $mcu, 'k' => $mcu->kunjungan, 'orders' => $mcu->orders(), 'klinik' => Outlet::aktif()->identitas()]);

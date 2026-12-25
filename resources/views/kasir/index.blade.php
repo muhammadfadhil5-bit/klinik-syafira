@@ -32,6 +32,7 @@
                         <td class="text-right">
                             @if($tab === 'lunas')
                                 <div class="flex justify-end gap-1.5">
+                                    @include('kasir.surat', ['k' => $k, 'ringkas' => true])
                                     <a href="{{ route('kasir.revisi', $k->pembayaran) }}" class="btn btn-ghost btn-sm"><x-icon name="edit" class="size-4" /> Revisi</a>
                                     <a href="{{ route('kasir.invoice', $k->pembayaran) }}" class="btn btn-secondary btn-sm"><x-icon name="printer" class="size-4" /> Invoice</a>
                                 </div>

@@ -24,6 +24,8 @@ class RujukanController extends Controller
 
     public function cetak(Rujukan $rujukan)
     {
+        $rujukan->kunjungan->pastikanBolehCetakSurat(request()->user());
+
         $rujukan->load(['kunjungan.pasien.penjamin', 'kunjungan.poli', 'kunjungan.dokter', 'kunjungan.pemeriksaan',
             'kunjungan.diagnosas.icd10', 'kunjungan.resep.items.obat', 'kunjungan.tindakans.tindakan']);
 

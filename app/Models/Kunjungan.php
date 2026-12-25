@@ -110,6 +110,12 @@ class Kunjungan extends Model
         return $this->hasOne(Resep::class);
     }
 
+    /** Kasir hanya boleh mencetak surat (rujukan, hasil MCU) untuk tagihan yang sudah lunas. */
+    public function pastikanBolehCetakSurat(User $user): void
+    {
+        abort_if($user->role === 'kasir' && ! $this->pembayaran()->exists(), 403, 'Surat dicetak setelah tagihan dibayar.');
+    }
+
     public function pembayaran()
     {
         return $this->hasOne(Pembayaran::class);

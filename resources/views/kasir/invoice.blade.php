@@ -45,6 +45,11 @@
             <div class="text-center"><div>Kasir</div><div class="mt-10 font-bold text-slate-700">{{ $p->kasir?->name }}</div></div>
         </div>
     </div>
+    @if($k->rujukan || $k->mcu)
+        <div class="no-print mb-4 flex flex-wrap justify-center gap-2">
+            @include('kasir.surat', ['k' => $k, 'ringkas' => false])
+        </div>
+    @endif
     <div class="no-print mb-8 flex items-center justify-center gap-4">
         <a href="{{ route('kasir.index') }}" class="text-sm font-semibold text-brand-700 hover:underline">← Kembali ke daftar kasir</a>
         @if(auth()->user()->hasRole('kasir'))

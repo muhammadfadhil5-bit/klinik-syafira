@@ -26,7 +26,7 @@ class KasirController extends Controller
         $tab = $request->get('tab', 'belum');
         $tanggal = $request->date('tanggal') ?? today();
 
-        $kunjungans = Kunjungan::with(['pasien', 'poli', 'dokter', 'penjamin', 'pembayaran'])
+        $kunjungans = Kunjungan::with(['pasien', 'poli', 'dokter', 'penjamin', 'pembayaran', 'rujukan', 'mcu'])
             ->whereDate('tanggal', $tanggal)
             ->when($tab === 'belum', fn ($q) => $q->where('status', 'kasir')->whereDoesntHave('pembayaran'))
             ->when($tab === 'lunas', fn ($q) => $q->whereHas('pembayaran'))
@@ -376,6 +376,8 @@ class KasirController extends Controller
             'kunjungan.penjamin',
             'kunjungan.tindakans.tindakan',
             'kunjungan.resep.items.obat',
+            'kunjungan.rujukan',
+            'kunjungan.mcu',
             'kasir',
         ]);
 

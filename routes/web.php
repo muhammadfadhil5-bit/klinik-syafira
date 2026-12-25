@@ -145,8 +145,9 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('role:perawat,bidan,dokter,pendaftaran')->group(function () {
         Route::get('rujukan', [Controllers\RujukanController::class, 'index'])->name('rujukan.index');
-        Route::get('rujukan/{rujukan}/cetak', [Controllers\RujukanController::class, 'cetak'])->name('rujukan.cetak');
     });
+    Route::get('rujukan/{rujukan}/cetak', [Controllers\RujukanController::class, 'cetak'])
+        ->middleware('role:perawat,bidan,dokter,pendaftaran,kasir')->name('rujukan.cetak');
 
     // Farmasi
     Route::middleware(['role:apoteker', 'layanan:farmasi'])->group(function () {
