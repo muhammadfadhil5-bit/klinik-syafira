@@ -18,6 +18,13 @@ return [
     'default' => env('CACHE_STORE', 'database'),
 
     /*
+    | Hitungan pembatas permintaan (throttle). Sengaja tidak di database: antrean halaman depan
+    | diperbarui banyak pengunjung sekaligus dan penulisannya pernah saling mengunci (deadlock).
+    */
+
+    'limiter' => env('CACHE_LIMITER', 'file'),
+
+    /*
     |--------------------------------------------------------------------------
     | Cache Stores
     |--------------------------------------------------------------------------
