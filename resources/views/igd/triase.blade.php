@@ -56,7 +56,7 @@
                     return s >= batas[0] ? 'Tinggi' : (batas[1] !== null && s >= batas[1] ? 'Sedang' : 'Rendah');
                 },
                 get levelAkhir() { return this.pilihManual && this.level !== null && this.level !== '' ? Number(this.level) : this.saran },
-                get lebihRingan() { return this.levelAkhir !== 0 && this.levelAkhir > this.saran } }">
+                get lebihRingan() { return this.levelAkhir !== 0 && this.levelAkhir > this.saran } }"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
         @csrf @method('PUT')
         <input type="hidden" name="level" :value="levelAkhir">
         <div class="space-y-6 xl:col-span-2">
@@ -179,5 +179,5 @@
             <button class="btn btn-primary w-full py-3"><x-icon name="check" class="size-4" /> Simpan triase</button>
             @if($t->triase_at)<p class="text-center text-xs text-slate-500">Triase pertama {{ $t->triase_at->format('H:i') }} oleh {{ $t->petugas?->name }}</p>@endif
         </div>
-    </form>
+    </fieldset></form>
 </x-layouts.app>

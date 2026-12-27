@@ -62,7 +62,7 @@
             </div>
 
             @if($aktif)
-                <form method="POST" action="{{ route('persalinan.observasi', $p) }}" class="card">
+                <form method="POST" action="{{ route('persalinan.observasi', $p) }}" class="card"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
                     @csrf
                     <div class="card-head"><div class="card-title">{{ $kala4 ? 'Pemantauan kala IV' : 'Observasi partograf' }}</div>
                         <span class="hint">{{ $kala4 ? 'Tiap 15 menit pada jam ke-1, tiap 30 menit pada jam ke-2' : 'DJJ, his & nadi tiap 30 menit; pembukaan, penurunan & TD tiap 4 jam' }}</span></div>
@@ -88,7 +88,7 @@
                         <x-field name="catatan" label="Catatan" class="sm:col-span-4" />
                     </div>
                     <div class="flex justify-end border-t border-slate-100 p-4"><button class="btn btn-primary"><x-icon name="plus" class="size-4" /> Simpan observasi</button></div>
-                </form>
+                </fieldset></form>
             @endif
 
             <div class="card">
@@ -112,7 +112,7 @@
                                 <td class="text-xs">{{ $o->petugas?->name }}@if($o->catatan)<div class="text-slate-500">{{ $o->catatan }}</div>@endif</td>
                                 <td>
                                     @if($aktif && $o->petugas_id === auth()->id() && $o->created_at->gt(now()->subHour()))
-                                        <form method="POST" action="{{ route('persalinan.observasi.hapus', [$p, $o]) }}" onsubmit="return confirm('Hapus observasi ini?')">@csrf @method('DELETE')<button class="btn btn-ghost btn-sm text-rose-600"><x-icon name="trash" class="size-4" /></button></form>
+                                        <form method="POST" action="{{ route('persalinan.observasi.hapus', [$p, $o]) }}" onsubmit="return confirm('Hapus observasi ini?')"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>@csrf @method('DELETE')<button class="btn btn-ghost btn-sm text-rose-600"><x-icon name="trash" class="size-4" /></button></fieldset></form>
                                     @endif
                                 </td>
                             </tr>
@@ -126,7 +126,7 @@
         </div>
 
         <div class="space-y-6">
-            <form method="POST" action="{{ route('persalinan.obstetri', $p) }}" class="card" x-data="{ ketuban: @js(old('ketuban', $p->ketuban)) }">
+            <form method="POST" action="{{ route('persalinan.obstetri', $p) }}" class="card" x-data="{ ketuban: @js(old('ketuban', $p->ketuban)) }"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
                 @csrf @method('PUT')
                 <div class="card-head"><div class="card-title">Data obstetri</div></div>
                 <div class="card-body grid grid-cols-3 gap-3">
@@ -139,10 +139,10 @@
                     <x-field name="kala1_at" label="Mulai kala I (his teratur)" type="datetime-local" :value="$p->kala1_at?->format('Y-m-d\TH:i')" class="col-span-3" />
                 </div>
                 <div class="flex justify-end border-t border-slate-100 p-3"><button class="btn btn-secondary btn-sm">Simpan</button></div>
-            </form>
+            </fieldset></form>
 
             @if($p->status === 'kala1')
-                <form method="POST" action="{{ route('persalinan.kala', $p) }}" class="card">
+                <form method="POST" action="{{ route('persalinan.kala', $p) }}" class="card"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
                     @csrf <input type="hidden" name="kejadian" value="lengkap">
                     <div class="card-head"><div class="card-title">Pembukaan lengkap</div></div>
                     <div class="card-body space-y-3">
@@ -150,11 +150,11 @@
                         <button class="btn btn-secondary w-full">Mulai kala II</button>
                         <p class="hint">Otomatis tercatat bila observasi pembukaan 10 cm.</p>
                     </div>
-                </form>
+                </fieldset></form>
             @endif
 
             @if($aktif && in_array($p->status, ['kala1', 'kala2', 'kala3'], true))
-                <form method="POST" action="{{ route('persalinan.bayi', $p) }}" class="card" x-data="{ keadaan: @js(old('keadaan', 'hidup')) }">
+                <form method="POST" action="{{ route('persalinan.bayi', $p) }}" class="card" x-data="{ keadaan: @js(old('keadaan', 'hidup')) }"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
                     @csrf
                     <div class="card-head"><div class="card-title">{{ $p->bayis->isEmpty() ? 'Bayi lahir' : 'Bayi berikutnya (gemelli)' }}</div></div>
                     <div class="card-body grid grid-cols-2 gap-3">
@@ -177,11 +177,11 @@
                     </div>
                     <div class="border-t border-slate-100 p-3"><button class="btn btn-primary w-full">Catat bayi lahir</button>
                         <p class="hint mt-2">Bayi lahir hidup otomatis didaftarkan sebagai pasien "By. Ny. {{ $ibu->nama }}" dengan No. KK & alamat ibu.</p></div>
-                </form>
+                </fieldset></form>
             @endif
 
             @if($p->status === 'kala3')
-                <form method="POST" action="{{ route('persalinan.kala', $p) }}" class="card">
+                <form method="POST" action="{{ route('persalinan.kala', $p) }}" class="card"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
                     @csrf <input type="hidden" name="kejadian" value="plasenta">
                     <div class="card-head"><div class="card-title">Plasenta lahir</div></div>
                     <div class="card-body grid grid-cols-2 gap-3">
@@ -191,7 +191,7 @@
                         <x-field name="perdarahan_ml" label="Perdarahan (ml)" type="number" min="0" max="5000" class="col-span-2" />
                     </div>
                     <div class="border-t border-slate-100 p-3"><button class="btn btn-primary w-full">Plasenta lahir — mulai kala IV</button></div>
-                </form>
+                </fieldset></form>
             @endif
 
             @if($p->bayis->isNotEmpty())
@@ -220,7 +220,7 @@
             @endif
 
             @if($aktif)
-                <form method="POST" action="{{ route('persalinan.selesai', $p) }}" class="card" x-data="{ d: @js(old('disposisi', $kala4 ? 'nifas' : 'rujuk')) }">
+                <form method="POST" action="{{ route('persalinan.selesai', $p) }}" class="card" x-data="{ d: @js(old('disposisi', $kala4 ? 'nifas' : 'rujuk')) }"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
                     @csrf
                     <div class="card-head"><div class="card-title">{{ $kala4 ? 'Selesai kala IV' : 'Rujuk / akhiri' }}</div></div>
                     <div class="card-body space-y-3">
@@ -230,7 +230,7 @@
                         <x-field name="catatan" label="Keterangan" type="textarea" rows="2" x-bind:placeholder="{ rujuk: 'Tujuan & alasan rujukan (mis. partus lama, KPD > 24 jam, preeklamsia)', meninggal: 'Waktu & sebab kematian' }[d] || 'Opsional'" />
                         <button class="btn w-full" :class="d === 'rujuk' || d === 'meninggal' ? 'btn-danger' : 'btn-primary'" x-text="d === 'rawat_inap' ? 'Selesai & admisi rawat inap' : 'Simpan & tutup persalinan'"></button>
                     </div>
-                </form>
+                </fieldset></form>
             @else
                 <div class="card"><div class="card-body text-sm">
                     <div><span class="text-slate-500">Keadaan ibu:</span> {{ \App\Models\Persalinan::KEADAAN_IBU[$p->keadaan_ibu] ?? '—' }}</div>

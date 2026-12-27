@@ -57,7 +57,7 @@
                           x-data="{ rx: @js($resepInit),
                                     addObat(o) { const ex = this.rx.find(x => x.obat_id === o.id); if (ex) { ex.qty++ } else { this.rx.push({ obat_id: o.id, nama: o.nama, satuan: o.satuan, stok: Number(o.stok), harga: Number(o.harga_jual), qty: 1, aturan_pakai: '3 x 1 sesudah makan' }) } },
                                     get total() { return this.rx.reduce((s, r) => s + (Number(r.harga) || 0) * (Number(r.qty) || 0), 0) } }"
-                          class="border-t border-slate-100 p-5 space-y-4">
+                          class="border-t border-slate-100 p-5 space-y-4"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
                         @csrf @method('PUT')
                         <div class="flex items-center justify-between gap-2">
                             <div class="text-sm font-bold text-slate-800">Revisi item obat (sebelum dibayar di kasir)</div>
@@ -119,9 +119,9 @@
                             <button type="button" @click="edit=false" class="btn btn-secondary">Batal</button>
                             <button class="btn btn-primary"><x-icon name="check" class="size-4" /> Simpan Revisi Resep</button>
                         </div>
-                    </form>
+                    </fieldset></form>
                 @elseif($bolehRevisi && $lunas)
-                    <form method="POST" action="{{ route('farmasi.revisi', $resep) }}" x-show="edit" @if(! $errors->any()) x-cloak @endif class="border-t border-slate-100 p-5 space-y-4">
+                    <form method="POST" action="{{ route('farmasi.revisi', $resep) }}" x-show="edit" @if(! $errors->any()) x-cloak @endif class="border-t border-slate-100 p-5 space-y-4"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
                         @csrf @method('PUT')
                         <div class="rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 ring-1 ring-amber-200">
                             <b>Resep sudah dibayar ({{ $k->pembayaran->no_invoice }}).</b> Farmasi tetap dapat merevisi aturan pakai &amp; catatan. Untuk mengubah jenis atau jumlah obat yang memengaruhi tagihan, minta Kasir melakukan <b>Revisi Pembayaran</b>.
@@ -143,7 +143,7 @@
                             <button type="button" @click="edit=false" class="btn btn-secondary">Batal</button>
                             <button class="btn btn-primary"><x-icon name="check" class="size-4" /> Simpan Revisi Aturan Pakai</button>
                         </div>
-                    </form>
+                    </fieldset></form>
                 @endif
 
                 <div class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Diagnosa: @foreach($k->diagnosas as $d)<b class="font-mono">{{ $d->icd10->kode }}</b> {{ $d->icd10->nama }}@if(!$loop->last), @endif @endforeach</div>
@@ -177,12 +177,12 @@
                 @if($resep->diserahkan_at)<div class="flex justify-between"><span class="text-slate-500">Diserahkan</span><b>{{ $resep->diserahkan_at->format('d/m H:i') }} · {{ $resep->apoteker?->name }}</b></div>@endif
             </div>
             @if($resep->status === 'menunggu' && $resep->items->isNotEmpty())
-                <form method="POST" action="{{ route('farmasi.siapkan', $resep) }}">@csrf @method('PATCH')<button class="btn btn-secondary w-full py-3"><x-icon name="box" class="size-4" /> Mulai siapkan obat</button></form>
+                <form method="POST" action="{{ route('farmasi.siapkan', $resep) }}"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>@csrf @method('PATCH')<button class="btn btn-secondary w-full py-3"><x-icon name="box" class="size-4" /> Mulai siapkan obat</button></fieldset></form>
             @endif
             @if($resep->status !== 'diserahkan' && $resep->items->isNotEmpty())
-                <form method="POST" action="{{ route('farmasi.serahkan', $resep) }}" onsubmit="return confirm('Serahkan obat ke pasien? Stok akan dikurangi.')">@csrf @method('PATCH')
+                <form method="POST" action="{{ route('farmasi.serahkan', $resep) }}" onsubmit="return confirm('Serahkan obat ke pasien? Stok akan dikurangi.')"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>@csrf @method('PATCH')
                     <button class="btn btn-primary w-full py-3" @disabled(! $lunas)><x-icon name="check" class="size-4" /> Serahkan obat ke pasien</button>
-                </form>
+                </fieldset></form>
                 @unless($lunas)<p class="text-center text-xs text-amber-600">Pasien harus menyelesaikan pembayaran di kasir terlebih dahulu.</p>@endunless
             @endif
         </div>

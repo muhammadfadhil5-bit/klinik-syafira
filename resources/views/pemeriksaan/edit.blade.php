@@ -67,7 +67,7 @@
     @endif
 
     @php
-        $lihatSaja = auth()->user()->hanyaLihatPemeriksaan();
+        $lihatSaja = auth()->user()->hanyaLihatMedis();
         $bukanDokter = $lihatSaja || auth()->user()->pemeriksaanSebatasObjektif();
     @endphp
     @if($bukanDokter && ! $terkunci)

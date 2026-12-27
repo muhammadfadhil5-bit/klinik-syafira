@@ -92,7 +92,7 @@
                                     <span class="ml-auto">
                                         @if($c->verifikasi_dpjp_at)<x-badge color="emerald">✓ DPJP {{ $c->verifikasi_dpjp_at->translatedFormat('d M H:i') }}</x-badge>
                                         @elseif($c->profesi !== 'dokter' && $isDpjp && $u->hasRole('dokter'))
-                                            <form method="POST" action="{{ route('rawat-inap.cppt.verifikasi', [$ri, $c]) }}" class="inline">@csrf<button class="btn btn-ghost btn-sm">Verifikasi DPJP</button></form>
+                                            <form method="POST" action="{{ route('rawat-inap.cppt.verifikasi', [$ri, $c]) }}" class="inline"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>@csrf<button class="btn btn-ghost btn-sm">Verifikasi DPJP</button></fieldset></form>
                                         @endif
                                     </span>
                                 </div>
@@ -116,7 +116,7 @@
                 </div>
             </div>
             @if($aktif && $u->hasRole('perawat', 'bidan', 'dokter'))
-                <form method="POST" action="{{ route('rawat-inap.cppt', $ri) }}" class="card self-start">@csrf
+                <form method="POST" action="{{ route('rawat-inap.cppt', $ri) }}" class="card self-start"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>@csrf
                     <div class="card-head"><div class="card-title">Tambah CPPT</div></div>
                     <div class="card-body grid gap-3">
                         <div class="grid grid-cols-2 gap-3">
@@ -137,7 +137,7 @@
                         <x-field name="instruksi" label="Instruksi (PPA)" type="textarea" placeholder="Instruksi dokter untuk perawat/farmasi" />
                         <button class="btn btn-primary justify-center">Simpan CPPT</button>
                     </div>
-                </form>
+                </fieldset></form>
             @endif
         </div>
         @if($vital->count() > 1)
@@ -357,7 +357,7 @@
     @if($tab === 'pulang')
         @if($aktif)
             @if($u->hasRole('dokter'))
-                <form method="POST" action="{{ route('rawat-inap.pulang', $ri) }}" class="card max-w-3xl" onsubmit="return confirm('Pulangkan pasien? Data klinis akan dikunci dan tagihan diteruskan ke kasir.')">@csrf
+                <form method="POST" action="{{ route('rawat-inap.pulang', $ri) }}" class="card max-w-3xl" onsubmit="return confirm('Pulangkan pasien? Data klinis akan dikunci dan tagihan diteruskan ke kasir.')"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>@csrf
                     <div class="card-head"><div class="card-title">Pemulangan & resume medis</div></div>
                     <div class="card-body grid gap-4 sm:grid-cols-2">
                         <x-field name="cara_pulang" label="Cara pulang" type="select" :options="\App\Models\RawatInap::CARA_PULANG" required />
@@ -368,7 +368,7 @@
                         <x-field name="tanggal_kontrol" label="Tanggal kontrol" type="date" :min="today()->addDay()->format('Y-m-d')" />
                     </div>
                     <div class="flex justify-end border-t border-slate-100 px-5 py-4"><button class="btn btn-primary">Pulangkan Pasien</button></div>
-                </form>
+                </fieldset></form>
             @else
                 <div class="card"><x-empty icon="info" text="Pemulangan dilakukan oleh dokter (DPJP)." /></div>
             @endif

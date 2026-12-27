@@ -20,7 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->alias(['role' => RoleMiddleware::class, 'layanan' => LayananOutlet::class]);
+        $middleware->alias(['role' => RoleMiddleware::class, 'layanan' => LayananOutlet::class, 'medis' => \App\Http\Middleware\TenagaKesehatan::class]);
         // Outlet aktif dari sesi harus ditetapkan sebelum route model binding (data ber-scope outlet)
         // Akun nonaktif / password diganti → sesi lama berakhir (lihat AkunAktif)
         $middleware->web(append: [AkunAktif::class, OutletAktif::class, CatatAktivitas::class]);

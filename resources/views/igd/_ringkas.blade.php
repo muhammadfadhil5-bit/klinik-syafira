@@ -19,7 +19,7 @@
             <div><span class="text-slate-500">Suhu</span> {{ $t->suhu ?? '—' }} · <span class="text-slate-500">SpO₂</span> {{ $t->spo2 ?? '—' }}</div>
             <div class="text-xs text-slate-500">{{ \App\Models\IgdTriase::CARA_DATANG[$t->cara_datang] ?? '' }}@if($t->rujukan_dari) · dari {{ $t->rujukan_dari }}@endif</div>
         </div>
-        <form method="POST" action="{{ route('igd.disposisi', $kunjungan) }}" class="space-y-2" x-data="{ d: @js(old('disposisi', $t->disposisi ?? 'pulang')) }">
+        <form method="POST" action="{{ route('igd.disposisi', $kunjungan) }}" class="space-y-2" x-data="{ d: @js(old('disposisi', $t->disposisi ?? 'pulang')) }"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>
             @csrf @method('PATCH')
             <label class="label">Disposisi</label>
             <select name="disposisi" x-model="d" class="input py-1.5">
@@ -39,6 +39,6 @@
             <textarea name="rencana_pulang" rows="2" class="input py-1.5" placeholder="Rencana pemulangan (opsional)">{{ old('rencana_pulang', $t->rencana_pulang) }}</textarea>
             <button class="btn btn-secondary btn-sm w-full" x-text="d === 'rawat_inap' ? 'Simpan & admisi rawat inap' : 'Simpan disposisi'"></button>
             @if($t->disposisi_at)<p class="text-xs text-slate-500">Dicatat {{ $t->disposisi_at->format('d/m H:i') }}</p>@endif
-        </form>
+        </fieldset></form>
     </div>
 </div>

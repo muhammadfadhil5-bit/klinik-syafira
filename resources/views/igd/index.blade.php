@@ -51,7 +51,7 @@
                                 @if(auth()->user()->hasRole('perawat', 'dokter'))
                                     <a href="{{ route('igd.triase', $k) }}" class="btn btn-secondary btn-sm">{{ $t?->level === null ? 'Triase' : 'Ubah triase' }}</a>
                                     @if($t?->level && in_array($k->status, ['menunggu', 'dipanggil', 'diperiksa'], true))
-                                        <form method="POST" action="{{ route('igd.tangani', $k) }}">@csrf<button class="btn btn-primary btn-sm">{{ $k->status === 'menunggu' ? 'Tangani' : 'Pemeriksaan' }}</button></form>
+                                        <form method="POST" action="{{ route('igd.tangani', $k) }}"><fieldset class="contents" @disabled(auth()->user()->hanyaLihatMedis())>@csrf<button class="btn btn-primary btn-sm">{{ $k->status === 'menunggu' ? 'Tangani' : 'Pemeriksaan' }}</button></fieldset></form>
                                     @endif
                                 @endif
                             </div>

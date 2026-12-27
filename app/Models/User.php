@@ -118,8 +118,8 @@ class User extends Authenticatable
         return array_merge([$this->role], array_intersect($this->akses_tambahan ?? [], array_keys(self::AKSES_TAMBAHAN)));
     }
 
-    /** Admin boleh membuka lembar pemeriksaan, tetapi isian medis hanya oleh tenaga kesehatan. */
-    public function hanyaLihatPemeriksaan(): bool
+    /** Admin boleh membuka halaman medis, tetapi isian medis hanya oleh tenaga kesehatan. */
+    public function hanyaLihatMedis(): bool
     {
         return $this->role === 'admin';
     }

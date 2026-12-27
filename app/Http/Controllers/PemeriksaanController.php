@@ -90,7 +90,7 @@ class PemeriksaanController extends Controller
 
     public function update(Request $request, Kunjungan $kunjungan, BpjsService $bpjs, SatuSehatService $satusehat)
     {
-        abort_if($request->user()?->hanyaLihatPemeriksaan(), 403, 'Admin hanya dapat melihat lembar pemeriksaan.');
+        abort_if($request->user()?->hanyaLihatMedis(), 403, 'Admin hanya dapat melihat lembar pemeriksaan.');
         if ($kunjungan->poli()->value('mcu') && $kunjungan->mcu()->exists()) {
             return redirect()->route('mcu.show', $kunjungan->mcu()->first())->with('error', 'Peserta MCU diisi melalui lembar MCU.');
         }

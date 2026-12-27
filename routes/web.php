@@ -153,9 +153,9 @@ Route::middleware('auth')->group(function () {
     Route::middleware(['role:apoteker', 'layanan:farmasi'])->group(function () {
         Route::get('farmasi', [Controllers\FarmasiController::class, 'index'])->name('farmasi.index');
         Route::get('farmasi/{resep}', [Controllers\FarmasiController::class, 'show'])->name('farmasi.show');
-        Route::put('farmasi/{resep}/revisi', [Controllers\FarmasiController::class, 'revisi'])->name('farmasi.revisi');
-        Route::patch('farmasi/{resep}/siapkan', [Controllers\FarmasiController::class, 'siapkan'])->name('farmasi.siapkan');
-        Route::patch('farmasi/{resep}/serahkan', [Controllers\FarmasiController::class, 'serahkan'])->name('farmasi.serahkan');
+        Route::put('farmasi/{resep}/revisi', [Controllers\FarmasiController::class, 'revisi'])->middleware('medis')->name('farmasi.revisi');
+        Route::patch('farmasi/{resep}/siapkan', [Controllers\FarmasiController::class, 'siapkan'])->middleware('medis')->name('farmasi.siapkan');
+        Route::patch('farmasi/{resep}/serahkan', [Controllers\FarmasiController::class, 'serahkan'])->middleware('medis')->name('farmasi.serahkan');
         Route::get('farmasi/{resep}/etiket', [Controllers\FarmasiController::class, 'etiket'])->name('farmasi.etiket');
     });
     // Kasir apotek (POS): penjualan bebas ke pembeli umum
@@ -180,9 +180,9 @@ Route::middleware('auth')->group(function () {
         Route::post('daftar', [Controllers\IgdController::class, 'store'])->name('store');
         Route::middleware('role:perawat,dokter')->group(function () {
             Route::get('{kunjungan}/triase', [Controllers\IgdController::class, 'triase'])->name('triase');
-            Route::put('{kunjungan}/triase', [Controllers\IgdController::class, 'simpanTriase'])->name('triase.simpan');
-            Route::post('{kunjungan}/tangani', [Controllers\IgdController::class, 'tangani'])->name('tangani');
-            Route::patch('{kunjungan}/disposisi', [Controllers\IgdController::class, 'disposisi'])->name('disposisi');
+            Route::put('{kunjungan}/triase', [Controllers\IgdController::class, 'simpanTriase'])->middleware('medis')->name('triase.simpan');
+            Route::post('{kunjungan}/tangani', [Controllers\IgdController::class, 'tangani'])->middleware('medis')->name('tangani');
+            Route::patch('{kunjungan}/disposisi', [Controllers\IgdController::class, 'disposisi'])->middleware('medis')->name('disposisi');
         });
     });
 
@@ -197,12 +197,12 @@ Route::middleware('auth')->group(function () {
             ->middleware('role:pendaftaran,bidan,perawat,dokter,kasir')->name('cetak');
         Route::middleware('role:bidan,perawat,dokter')->group(function () {
             Route::get('{persalinan}', [Controllers\PersalinanController::class, 'show'])->name('show');
-            Route::put('{persalinan}/obstetri', [Controllers\PersalinanController::class, 'obstetri'])->name('obstetri');
-            Route::post('{persalinan}/observasi', [Controllers\PersalinanController::class, 'observasi'])->name('observasi');
-            Route::delete('{persalinan}/observasi/{observasi}', [Controllers\PersalinanController::class, 'hapusObservasi'])->name('observasi.hapus');
-            Route::post('{persalinan}/kala', [Controllers\PersalinanController::class, 'kala'])->name('kala');
-            Route::post('{persalinan}/bayi', [Controllers\PersalinanController::class, 'bayi'])->name('bayi');
-            Route::post('{persalinan}/selesai', [Controllers\PersalinanController::class, 'selesai'])->name('selesai');
+            Route::put('{persalinan}/obstetri', [Controllers\PersalinanController::class, 'obstetri'])->middleware('medis')->name('obstetri');
+            Route::post('{persalinan}/observasi', [Controllers\PersalinanController::class, 'observasi'])->middleware('medis')->name('observasi');
+            Route::delete('{persalinan}/observasi/{observasi}', [Controllers\PersalinanController::class, 'hapusObservasi'])->middleware('medis')->name('observasi.hapus');
+            Route::post('{persalinan}/kala', [Controllers\PersalinanController::class, 'kala'])->middleware('medis')->name('kala');
+            Route::post('{persalinan}/bayi', [Controllers\PersalinanController::class, 'bayi'])->middleware('medis')->name('bayi');
+            Route::post('{persalinan}/selesai', [Controllers\PersalinanController::class, 'selesai'])->middleware('medis')->name('selesai');
         });
     });
 
@@ -311,7 +311,7 @@ Route::middleware('auth')->group(function () {
             Route::patch('bed/{bed}', [Controllers\RawatInapController::class, 'statusBed'])->name('bed');
         });
         Route::middleware('role:perawat,bidan,dokter')->group(function () {
-            Route::post('{rawatInap}/cppt', [Controllers\RawatInapController::class, 'cppt'])->name('cppt');
+            Route::post('{rawatInap}/cppt', [Controllers\RawatInapController::class, 'cppt'])->middleware('medis')->name('cppt');
             Route::get('{rawatInap}/resume', [Controllers\RawatInapController::class, 'cetakResume'])->name('resume');
             Route::post('{rawatInap}/satusehat', [Controllers\RawatInapController::class, 'kirimSatuSehat'])->middleware('throttle:30,1')->name('satusehat');
         });
@@ -320,8 +320,8 @@ Route::middleware('auth')->group(function () {
             Route::put('{rawatInap}/order/{tagihan}', [Controllers\RawatInapController::class, 'ubahOrder'])->name('order.update');
             Route::delete('{rawatInap}/order/{tagihan}', [Controllers\RawatInapController::class, 'hapusOrder'])->name('order.hapus');
         });
-        Route::post('{rawatInap}/cppt/{cppt}/verifikasi', [Controllers\RawatInapController::class, 'verifikasiCppt'])->middleware('role:dokter')->name('cppt.verifikasi');
-        Route::post('{rawatInap}/pulang', [Controllers\RawatInapController::class, 'pulang'])->middleware('role:dokter')->name('pulang');
+        Route::post('{rawatInap}/cppt/{cppt}/verifikasi', [Controllers\RawatInapController::class, 'verifikasiCppt'])->middleware('role:dokter')->middleware('medis')->name('cppt.verifikasi');
+        Route::post('{rawatInap}/pulang', [Controllers\RawatInapController::class, 'pulang'])->middleware('role:dokter')->middleware('medis')->name('pulang');
         Route::middleware('role:kasir')->group(function () {
             Route::post('{rawatInap}/deposit', [Controllers\RawatInapController::class, 'deposit'])->name('deposit');
             Route::post('{rawatInap}/lunasi', [Controllers\RawatInapController::class, 'lunasi'])->name('lunasi');
