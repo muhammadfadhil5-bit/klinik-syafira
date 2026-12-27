@@ -43,6 +43,7 @@ class PcareSimulator
     {
         return match (true) {
             $method === 'GET' && $seg[0] === 'peserta' => $this->peserta(($seg[1] ?? '') === 'nik' ? 'nik' : 'kartu', ($seg[1] ?? '') === 'nik' ? ($seg[2] ?? '') : ($seg[1] ?? '')),
+            $method === 'GET' && $seg[0] === 'kunjungan' && ($seg[1] ?? '') === 'peserta' => $this->riwayat(),
             $method === 'GET' && $seg[0] === 'dokter' => $this->dokter(),
             $method === 'GET' && $seg[0] === 'poli' => $this->poli(),
             $method === 'GET' && $seg[0] === 'spesialis' => $this->spesialis(array_slice($seg, 1)),
@@ -54,6 +55,17 @@ class PcareSimulator
             $method === 'POST' && $seg[0] === 'antrean' => $this->antrean($seg[1] ?? '', $body),
             default => [404, 'Endpoint tidak dikenal (simulasi)', null],
         };
+    }
+
+    private function riwayat(): array
+    {
+        return [200, 'OK', ['count' => 1, 'list' => [[
+            'noKunjungan' => 'SIMULASI-1', 'tglKunjungan' => now()->subMonth()->format('d-m-Y'),
+            'providerPelayanan' => ['nmProvider' => 'KLINIK SIMULASI'], 'poli' => ['nmPoli' => 'POLI UMUM'], 'keluhan' => 'Batuk pilek',
+            'diagnosa1' => ['kdDiag' => 'J06.9', 'nmDiag' => 'Acute upper respiratory infection'],
+            'sistole' => 120, 'diastole' => 80, 'beratBadan' => 55, 'tinggiBadan' => 160, 'respRate' => 20, 'heartRate' => 80,
+            'dokter' => ['nmDokter' => 'dr. Simulasi'], 'statusPulang' => ['nmStatusPulang' => 'Berobat Jalan'],
+        ]]]];
     }
 
     private function peserta(string $jenis, string $no): array

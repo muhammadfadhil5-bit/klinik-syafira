@@ -4,6 +4,8 @@
         <div class="flex flex-wrap gap-2">
             <a href="{{ route('pasien.kartu', $pasien) }}" target="_blank" class="btn btn-secondary"><x-icon name="printer" class="size-4" /> Kartu Pasien</a>
             @if(auth()->user()->hasRole('perawat', 'bidan', 'dokter', 'fisioterapis'))<a href="{{ route('rekam-medis.pasien', $pasien) }}" class="btn btn-secondary"><x-icon name="file" class="size-4" /> Rekam Medis</a>@endif
+            @if(auth()->user()->role === 'admin' && \App\Models\Outlet::aktif()->modul('satusehat'))<a href="{{ route('ssrme.index', $pasien) }}" class="btn btn-secondary" title="Riwayat pasien dari seluruh fasyankes lewat SATUSEHAT (perlu persetujuan pasien)"><x-icon name="shield" class="size-4" /> RME Nasional</a>@endif
+            @if(auth()->user()->role === 'admin' && \App\Models\Outlet::aktif()->modul('bpjs') && $pasien->kartuBpjs())<button type="button" x-data @click="$dispatch('tarik-riwayat')" class="btn btn-secondary"><x-icon name="download" class="size-4" /> Tarik riwayat PCare</button>@endif
             <a href="{{ route('pasien.edit', $pasien) }}" class="btn btn-secondary"><x-icon name="edit" class="size-4" /> Ubah</a>
             @if(auth()->user()->hasRole('pendaftaran'))
                 <a href="{{ route('pendaftaran.index', ['pasien_id' => $pasien->id]) }}" class="btn btn-primary"><x-icon name="user-plus" class="size-4" /> Daftarkan ke Poli</a>
@@ -17,6 +19,8 @@
             <a href="{{ route('pasien.edit', $pasien) }}" class="btn btn-secondary btn-sm">Lengkapi data</a>
         </div>
     @endif
+
+    @include('pasien._riwayat-pcare')
 
     <div class="grid gap-6 xl:grid-cols-3">
         <div class="card overflow-hidden">

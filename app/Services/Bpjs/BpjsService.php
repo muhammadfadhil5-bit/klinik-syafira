@@ -2,6 +2,7 @@
 
 namespace App\Services\Bpjs;
 
+use App\Models\Pasien;
 use App\Models\Kunjungan;
 use Illuminate\Support\Carbon;
 
@@ -222,6 +223,46 @@ class BpjsService
         if ($res->code === 204 || ($res->ok() && empty($res->data['list']))) return [];
         if (! $res->ok()) throw new PcareException($res->error());
         return $res->data['list'];
+    }
+
+    /**
+     * Riwayat kunjungan peserta dari PCare untuk ditampilkan (baca saja, tidak disimpan).
+     *
+     * @return list<array<string, mixed>>
+     *
+     * @throws PcareException
+     */
+    public function riwayatKunjungan(Pasien $pasien): array
+    {
+        $noKartu = (string) $pasien->kartuBpjs();
+        if (! preg_match('/^\d{13}$/', $noKartu)) {
+            throw new PcareException('Nomor kartu BPJS pasien belum diisi / tidak 13 digit.');
+        }
+
+        $res = $this->client->get("kunjungan/peserta/$noKartu");
+        if (in_array($res->code, [204, 404], true)) {
+            return [];
+        }
+        if (! $res->ok()) {
+            throw new PcareException($res->error());
+        }
+
+        return collect($res->data['list'] ?? [])->map(fn (array $r) => [
+            'tanggal' => data_get($r, 'tglKunjungan'),
+            'faskes' => data_get($r, 'providerPelayanan.nmProvider'),
+            'poli' => data_get($r, 'poli.nmPoli'),
+            'keluhan' => data_get($r, 'keluhan'),
+            'diagnosa' => collect([1, 2, 3])->filter(fn ($i) => filled(data_get($r, "diagnosa$i.kdDiag")))
+                ->map(fn ($i) => data_get($r, "diagnosa$i.kdDiag").' - '.data_get($r, "diagnosa$i.nmDiag"))->values()->all(),
+            'tensi' => data_get($r, 'sistole') ? data_get($r, 'sistole').'/'.data_get($r, 'diastole') : null,
+            'nadi' => data_get($r, 'heartRate') ?: null,
+            'napas' => data_get($r, 'respRate') ?: null,
+            'berat' => data_get($r, 'beratBadan') ?: null,
+            'tinggi' => data_get($r, 'tinggiBadan') ?: null,
+            'dokter' => data_get($r, 'dokter.nmDokter'),
+            'rujukan' => collect([data_get($r, 'providerRujukLanjut.nmProvider'), data_get($r, 'poliRujukLanjut.nmPoli')])->filter()->implode(' · ') ?: null,
+            'status' => data_get($r, 'statusPulang.nmStatusPulang'),
+        ])->values()->all();
     }
 
     public function referensi(string $jenis): array

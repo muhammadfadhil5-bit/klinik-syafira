@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Audit;
 use App\Models\BpjsLog;
 use App\Models\Dokter;
 use App\Models\Kunjungan;
@@ -11,6 +12,7 @@ use App\Models\Poli;
 use App\Services\Bpjs\AntreanFktpService;
 use App\Services\Bpjs\BpjsService;
 use App\Services\Bpjs\PcareException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class BpjsController extends Controller
@@ -18,6 +20,17 @@ class BpjsController extends Controller
     public function __construct(private BpjsService $bpjs) {}
 
     /** Cek kepesertaan (JSON) — dipakai form pasien & pendaftaran. */
+    public function riwayat(Pasien $pasien): JsonResponse
+    {
+        Audit::catat('bpjs', 'tarik_riwayat', ['objek_tipe' => Pasien::class, 'objek_id' => $pasien->id,
+            'keterangan' => "Tarik riwayat PCare {$pasien->nama} ({$pasien->no_rm})"]);
+        try {
+            return response()->json(['riwayat' => $this->bpjs->riwayatKunjungan($pasien), 'simulasi' => $this->bpjs->client()->simulasi()]);
+        } catch (PcareException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+    }
+
     public function cekPeserta(Request $request)
     {
         $data = $request->validate([

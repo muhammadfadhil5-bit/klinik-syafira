@@ -178,6 +178,11 @@ class PcareClient
 
     private function log(string $method, string $path, ?array $body, ?int $http, ?int $code, ?string $message, mixed $data, float $start, ?int $kunjunganId): void
     {
+        // Riwayat medis peserta tidak disimpan di log; yang tercatat hanya siapa menarik, kapan, dan untuk kunjungan mana
+        if (str_starts_with($path, 'kunjungan/peserta/')) {
+            $data = null;
+        }
+
         BpjsLog::create([
             'mode' => $this->mode(),
             'method' => $method,

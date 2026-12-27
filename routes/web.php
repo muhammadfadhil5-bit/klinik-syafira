@@ -90,6 +90,7 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('role:admin')->group(function () {
         Route::get('bpjs/log/{log}', [Controllers\BpjsController::class, 'log'])->name('bpjs.log');
+        Route::get('bpjs/riwayat/{pasien}', [Controllers\BpjsController::class, 'riwayat'])->middleware('throttle:20,1')->name('bpjs.riwayat');
         Route::get('bpjs/referensi', [Controllers\BpjsController::class, 'referensi'])->name('bpjs.referensi');
         Route::put('bpjs/referensi', [Controllers\BpjsController::class, 'simpanReferensi']);
     });
